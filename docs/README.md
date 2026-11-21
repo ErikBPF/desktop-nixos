@@ -129,3 +129,4 @@ New design work: add an RFC under `proposals/` named
 - [Orion pqnld readiness](behaviors/orion-pqnld-readiness/one-pager.md) — required Strata dependency and loaded-model startup ordering.
 - [Local clipboard dictation](behaviors/voice-dictation/one-pager.md) — local models, capture shortcuts and validation record.
 - [LiteLLM voice migration](behaviors/voice-dictation/litellm-one-pager.md) — routing candidate, provisioned resources and rollout gates.
+- [Wazuh host-view FIM fixture](behaviors/wazuh-s07/one-pager.md) — isolated mutation/restoration proof and unresolved rollout gates.
