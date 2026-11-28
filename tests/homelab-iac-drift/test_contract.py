@@ -47,7 +47,7 @@ def test_drift_executes_the_pinned_iac_artifact_without_git():
 def test_pinned_iac_revision_matches_published_discovery_guard():
     root = Path(__file__).parents[2]
     flake = (root / "flake.nix").read_text()
-    revision = "163d0afcfbcbfb05b340e47874818312df34a5a6"
+    revision = "e0c53f6308256d2bbee49c119f47b53442e5a07e"
     pin = re.search(r"homelab-iac\s*=\s*\{([^}]+)\};", flake)
 
     assert pin is not None
