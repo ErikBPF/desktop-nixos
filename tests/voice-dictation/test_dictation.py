@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 import json
+import shutil
 import signal
 import sys
 import struct
@@ -330,26 +331,41 @@ class Corpus(unittest.TestCase):
             self.assertFalse(corpus.exists())
             self.assertFalse(pathlib.Path(directory, 'capture.wav').exists())
 
-    def test_archive_is_not_interrupted_by_sigterm(self):
+    def test_sigterm_during_copy_rolls_back(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
-            hits = []
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
             def handler(*_):
-                raise AssertionError('SIGTERM reached the archive')
-            def probe(_audio, _record):
+                raise voice.Cancelled()
+            def copy(source, target, *args, **kwargs):
                 os.kill(os.getpid(), signal.SIGTERM)
-                hits.append(True)
+                shutil.copyfileobj(source, target)
             previous = signal.signal(signal.SIGTERM, handler)
             try:
                 with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
-                        patch.object(voice, 'capture', side_effect=self.make_wav), \
-                        patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
-                        patch.object(voice, 'run', return_value=''), \
-                        patch.object(voice, 'archive', side_effect=probe), patch.object(voice, 'notify'):
-                    voice.dictate('plain', pathlib.Path(directory))
+                        patch.object(voice.shutil, 'copyfileobj', side_effect=copy):
+                    with self.assertRaises(voice.Cancelled):
+                        voice.archive(audio, {'status': 'ok'}, stem='fixed')
             finally:
                 signal.signal(signal.SIGTERM, previous)
-            self.assertTrue(hits)
+            self.assertEqual(list(corpus.iterdir()), [])
+
+    def test_publish_blocks_sigterm_between_link_and_registration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            real_link = os.link
+            def link(source, target, **kwargs):
+                blocked = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+                self.assertIn(signal.SIGTERM, blocked)
+                return real_link(source, target, **kwargs)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice.os, 'link', side_effect=link):
+                voice.archive(audio, {'status': 'ok'}, stem='fixed')
+            self.assertTrue((corpus / 'fixed.wav').exists())
+            self.assertTrue((corpus / 'fixed.json').exists())
 
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:

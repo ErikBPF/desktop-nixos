@@ -297,10 +297,15 @@ def write_private(directory_fd, name, data):
 
 
 def publish(directory_fd, temporary, final, paths):
-    os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
-    paths.append(final)
-    os.unlink(temporary, dir_fd=directory_fd)
-    paths.remove(temporary)
+    # Block SIGTERM only while linking and registering, not during the copy.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+        paths.append(final)
+        os.unlink(temporary, dir_fd=directory_fd)
+        paths.remove(temporary)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def corpus_directory():
@@ -397,16 +402,10 @@ def dictate(mode, directory):
         raise
     finally:
         if not cancelled:
-            # Ignore a stop signal while publishing: rollback bookkeeping must
-            # stay consistent between link creation and path registration.
-            previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
             try:
-                try:
-                    archive(audio, record)
-                except Exception:
-                    notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
-            finally:
-                signal.signal(signal.SIGTERM, previous)
+                archive(audio, record)
+            except Exception:
+                notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
         audio.unlink(missing_ok=True)
 
 
