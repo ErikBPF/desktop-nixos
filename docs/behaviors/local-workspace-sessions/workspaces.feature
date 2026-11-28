@@ -1,59 +1,56 @@
-Feature: Independent local project windows
-  Each application has its own desktop window and named tmux session.
+Feature: Desktop windows attached to Kepler sessions
+  Each application has its own desktop window and its matching Kepler tmux session.
 
   Scenario: Create independent default windows
-    Given each project's default tmux sessions are absent
+    Given Kepler's tmux server and its project directories are available
     When recovery initializes the desktop
-    Then workspace 2 has eight single-pane w1 through w8 windows
-    And workspace 7 has eight single-pane l1 through l8 windows
-    And each window attaches to a different tmux session
+    Then workspace 2 has eight single-window w1 through w8 entries
+    And workspace 7 has eight single-window l1 through l8 entries
+    And each window attaches to the Kepler session of the same name
     And workspaces 3 and 8 open nothing
-    And all sixteen sessions start as plain shells in their project's local directory
+    And w1 through w8 start in the dataplatform compute directory
+    And l1 through l8 start in the homelab compute directory
 
-  Scenario: Attach local sessions by name
-    Given the dedicated desktop tmux server is running
+  Scenario: Attach Kepler sessions by name
+    Given Kepler's tmux server is running
     When the w1 or l1 alias is invoked
-    Then the matching local tmux session is attached
-    And a missing session is created once before attaching
+    Then the matching Kepler session is attached
+    And a missing session is created once in its project compute directory
 
   Scenario: Persist sessions across a reboot
-    Given the desktop tmux server holds user work in its named sessions
-    When the periodic timer or shutdown saves the session state
-    Then a snapshot is written under the desktop server's own resurrect directory
-    And no other tmux server reads or writes that snapshot
-    When the desktop tmux server starts again
-    Then the snapshot is restored before any window initializes its session
-    And an absent snapshot leaves startup unchanged
+    Given Kepler holds user work in its named sessions
+    When Kepler restarts
+    Then the existing Kepler snapshot restore and boot-default seeding apply
+    And the desktop windows attach the restored sessions
 
   Scenario: Preserve existing work
-    Given a named tmux session already exists with user changes
-    When recovery is requested
+    Given a Kepler session already exists with user changes
+    When a window or alias attaches it
     Then the session's processes and layout are preserved
     And no commands are replayed into its panes
 
-  Scenario: Keep the backend independent of windows
-    Given the dedicated tmux service is not yet ready
-    When a frontend initializes its session
-    Then it waits for the backend within a fixed bound
-    And it never starts another tmux daemon
-    And closing a frontend does not terminate its session
+  Scenario: Keep the local desktop independent
+    Given the local desktop has no project tmux server
+    When a window opens or closes
+    Then no local w1/l1 session is created or copied
+    And closing a window does not terminate the Kepler session
 
   Scenario: Route new terminal applications
     When shell, Neovim, or Yazi is launched through a desktop shortcut
-    Then workspaces 2 through 4 use the dataplatform directory
-    And workspaces 5 through 12 use the homelab directory
+    Then workspaces 2 through 4 use the local dataplatform directory
+    And workspaces 5 through 12 use the local homelab directory
     And other workspaces retain their previous behavior
     And mapped Yazi launches ignore the global saved directory
 
   Scenario: Recover windows without duplicates
     Given some or all default windows are already open
     When login or Super+Shift+R requests recovery repeatedly or concurrently
-    Then existing window and session identities remain unchanged
-    And missing windows attach to their named sessions
+    Then existing window identities remain unchanged
+    And missing windows attach to their named Kepler sessions
 
   Scenario: Preserve deployed Herdr work during the correction
     Given the previous four Herdr backends are running
-    When the independent tmux configuration is activated
+    When the remote-attach configuration is activated
     Then the old Herdr attachment windows may close
     But the old Herdr backend processes are not stopped
     And other hosts and the default tmux socket are unchanged

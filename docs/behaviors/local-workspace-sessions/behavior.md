@@ -23,3 +23,7 @@ lets change the 8 windows to w1-w8 on workspace 2 and l1-l8 on workspace 7, all 
 no need to repoen 7. Lets explore how to make our tmux sessions be reboot persistent
 
 a with 2
+
+## Remote Kepler attachments
+
+> check our desktop-nixos implementation opening the 8 sessions on dataplatform and homelab. Lets change them to open sessions tmux kepler w1-8 on workspace 2 and l1-8 on workspace 7

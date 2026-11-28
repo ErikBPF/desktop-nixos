@@ -45,15 +45,10 @@ in {
     sessions = lib.concatMap (project:
       map (index: {
         name = "${project.prefix}${toString index}";
-        inherit (project) directory workspace;
+        inherit (project) workspace;
       }) (lib.range 1 project.count))
     projects;
-    # Session state (scrollback, cwd, running programs, pane layout) is saved
-    # here by tmux-resurrect and restored when desktop-tmux.service starts.
-    resurrect = "${pkgs.tmuxPlugins.resurrect}/share/tmux-plugins/resurrect";
-    resurrectDir = "${config.xdg.dataHome}/tmux/workspace-desktop";
     manifest = pkgs.writeText "desktop-workspaces.json" (builtins.toJSON {
-      inherit resurrect resurrectDir;
       remoteHome = "/home/${flakeConfig.username}";
       projects = map (project:
         project
@@ -61,13 +56,11 @@ in {
           remoteDirectory = "/fast/compute/${flakeConfig.username}/Documents/${lib.removePrefix "${config.home.homeDirectory}/Documents/" project.directory}";
         })
       projects;
-      shell = "${pkgs.zsh}/bin/zsh";
     });
     coordinator = pkgs.writeShellApplication {
       name = "desktop-workspaces";
       runtimeInputs =
         [
-          pkgs.tmux
           pkgs.python3
           pkgs.openssh
           pkgs.systemd
@@ -346,7 +339,7 @@ in {
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Enable the graphical desktop windows and desktop tmux server.";
+        description = "Enable the graphical desktop windows that attach Kepler sessions.";
       };
       homelabDirectory = lib.mkOption {
         type = lib.types.str;
@@ -411,64 +404,16 @@ in {
           })
         backends;
 
-      # Bare w1..w8 / l1..l8 attach this machine's persistent tmux session.
-      # Reuses the same exact-name bootstrap the desktop windows use, so a
-      # missing session is created (never a duplicate) before attaching.
+      # Bare w1..w8 / l1..l8 attach the same Kepler tmux session as the
+      # desktop windows. `new-session -A` creates it only when absent.
       programs.zsh.shellAliases = lib.mkIf config.homelab.desktopWorkspaces.enable (lib.listToAttrs (map (session: {
           inherit (session) name;
-          value = "${command} bootstrap ${session.name} && exec tmux -N -L workspace-desktop attach-session -t =${session.name}";
+          value = "${command} attach ${session.name}";
         })
         sessions));
 
-      xdg.configFile."tmux/desktop-workspaces.conf".text = ''
-        source-file "${config.xdg.configHome}/tmux/tmux.conf"
-        set-option -s exit-empty off
-        set-option -s exit-unattached off
-        set-option -g destroy-unattached off
-        set-option -g @resurrect-dir "${resurrectDir}"
-        set-option -g @resurrect-processes '"nvim->nvim" ssh'
-        run-shell "${resurrect}/resurrect.tmux"
-      '';
-
       systemd.user.services =
-        {
-          desktop-tmux = {
-            Unit = {
-              Description = "Persistent desktop tmux server";
-              X-SwitchMethod = "keep-old";
-            };
-            Service = {
-              ExecStart = "${pkgs.tmux}/bin/tmux -D -L workspace-desktop -f ${config.xdg.configHome}/tmux/desktop-workspaces.conf";
-              # Restore the last resurrect snapshot before any window unit's
-              # bootstrap runs (a unit is only active once ExecStartPost exits).
-              ExecStartPost = "-${command} restore";
-              Environment = ["PATH=${servicePath}"];
-              UnsetEnvironment = ["TMUX"];
-              Restart = "on-failure";
-              RestartSec = 2;
-            };
-          };
-          tmux-save = {
-            Unit.Description = "Save desktop tmux session state";
-            Service = {
-              Type = "oneshot";
-              ExecStart = "${command} save";
-            };
-          };
-          tmux-save-shutdown = {
-            Unit = {
-              Description = "Save desktop tmux session state before shutdown";
-              DefaultDependencies = false;
-              Before = ["shutdown.target"];
-            };
-            Service = {
-              Type = "oneshot";
-              ExecStart = "${command} save";
-            };
-            Install.WantedBy = lib.optional config.homelab.desktopWorkspaces.enable "shutdown.target";
-          };
-        }
-        // builtins.listToAttrs (map ({
+        builtins.listToAttrs (map ({
           project,
           package,
         }:
@@ -517,30 +462,16 @@ in {
           lib.nameValuePair "desktop-window-${session.name}" {
             Unit = {
               Description = "Desktop window for ${session.name}";
-              Requires = ["desktop-tmux.service"];
-              After = ["desktop-tmux.service"];
               PartOf = ["graphical-session.target"];
             };
             Service = {
-              ExecStartPre = "${command} bootstrap ${session.name}";
-              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${pkgs.tmux}/bin/tmux -N -L workspace-desktop attach-session -t =${session.name}";
-              WorkingDirectory = session.directory;
+              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name}";
               UnsetEnvironment = ["TMUX"];
               TimeoutStartSec = 240;
               Restart = "no";
             };
           })
         sessions);
-
-      systemd.user.timers.tmux-save = {
-        Unit.Description = "Periodically save desktop tmux session state";
-        Timer = {
-          OnStartupSec = "5min";
-          OnUnitActiveSec = "5min";
-          Unit = "tmux-save.service";
-        };
-        Install.WantedBy = lib.optional config.homelab.desktopWorkspaces.enable "timers.target";
-      };
 
       wayland.windowManager.hyprland.settings = lib.mkIf (config.wayland.windowManager.hyprland.enable or false) {
         terminal = lib.mkForce {_var = "${command} launch shell";};

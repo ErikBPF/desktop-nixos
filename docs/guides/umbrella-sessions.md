@@ -3,6 +3,9 @@
 **Status:** Workflow agreed; terminal alternatives reviewed 2026-09-07.
 Apollo has native Herdr/tmux. Native Orion Herdr/tmux and agent tools were activated
 2026-09-07; Gemini was removed. Client shortcut deployment remains host-specific.
+On 2026-11-28 Endeavour's desktop windows were repointed from local tmux
+sessions to the matching Kepler sessions (`w1`–`w8` on workspace 2,
+`l1`–`l8` on workspace 7); Kepler owns their persistence.
 
 Personal sessions start in `~/Documents/erik/homelab` on Orion. Work sessions
 start in `~/Documents/nstech/dataplatform` on Apollo. These umbrella repos hold
@@ -111,8 +114,9 @@ reboot disabled. Maintenance must account for sessions. Closing a laptop should 
 work; rebooting its execution host interrupts processes.
 
 Gemini retirement is authorized. The legacy `hg`, `hgs`, `hlab`, `hr` and `hdap`
-entrypoints were removed once the local desktop `w1..w8`/`l1..l8` tmux sessions
-became the canonical workspaces; use those, or `snix`/`sdp` for a plain remote
+entrypoints were removed once the desktop `w1..w8`/`l1..l8` windows became the
+canonical workspaces; those windows now attach the matching Kepler tmux
+sessions, and bare `w1`/`l1` do the same. Use `snix`/`sdp` for a plain remote
 shell. The per-repository Gemini launcher is removed.
 
 ## Isolated disconnect smoke check
