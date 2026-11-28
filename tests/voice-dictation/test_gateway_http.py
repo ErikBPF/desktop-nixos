@@ -18,7 +18,7 @@ class Wire(unittest.TestCase):
             audio=directory/'audio.wav';audio.write_bytes(b'RIFF-test-audio')
             response=MagicMock();response.__enter__.return_value.read.return_value=b'{"text":"result"}'
             opener=MagicMock();opener.open.return_value=response
-            with patch.dict(voice.os.environ,{'CREDENTIALS_DIRECTORY':str(directory)}),patch.object(voice.urllib.request,'build_opener',return_value=opener):
+            with patch.dict(voice.os.environ,{'CREDENTIALS_DIRECTORY':str(directory),'VOICE_ASR_GLOSSARY':'0'}),patch.object(voice.urllib.request,'build_opener',return_value=opener):
                 self.assertEqual(voice.transcribe(audio),'result')
             req=opener.open.call_args.args[0]
             self.assertEqual(req.full_url,voice.GATEWAY+'/audio/transcriptions')
@@ -31,6 +31,19 @@ class Wire(unittest.TestCase):
             self.assertEqual(req.get_header('X-litellm-num-retries'),'0')
             self.assertEqual(req.get_header('X-litellm-timeout'),'25')
             self.assertEqual(opener.open.call_args.kwargs['timeout'],30)
+
+    def test_glossary_prompt_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory)
+            (directory/'litellm-api-key').write_text('test-only-key')
+            audio=directory/'audio.wav';audio.write_bytes(b'RIFF-test-audio')
+            response=MagicMock();response.__enter__.return_value.read.return_value=b'{"text":"result"}'
+            opener=MagicMock();opener.open.return_value=response
+            with patch.dict(voice.os.environ,{'CREDENTIALS_DIRECTORY':str(directory),'VOICE_ASR_GLOSSARY':'1'}),patch.object(voice.urllib.request,'build_opener',return_value=opener):
+                self.assertEqual(voice.transcribe(audio),'result')
+            req=opener.open.call_args.args[0]
+            self.assertIn(b'name="prompt"\r\n\r\nDitado t\xc3\xa9cnico',req.data)
+            self.assertIn(b'Azure CLI',req.data)
 
     def test_redirect_handler_refuses_credential_forwarding(self):
         with tempfile.TemporaryDirectory() as directory:
