@@ -19,6 +19,12 @@ import wave
 STOP = threading.Event()
 MODEL = 'qwen3.5:4b'
 ASR_MODEL = 'whisper-pt-br'
+ASR_PROMPT = ('Ditado técnico em português com termos em inglês: Azure CLI, Spark, '
+              'PySpark, Spark Connect, Databricks, Unity Catalog, metastore, Delta Lake, '
+              'Iceberg, Airflow, Kafka, Kubernetes, AKS, Argo CD, Terraform, Terragrunt, '
+              'OpenTofu, Helm, kubectl, Key Vault, Managed Identity, Service Principal, '
+              'Entra ID, storage account, private endpoint, Redis, Valkey, LiteLLM, '
+              'OpenBao, Harbor, Grafana, NixOS, Hyprland, bronze, silver, gold.')
 GATEWAY = 'https://litellm.homelab.pastelariadev.com/v1'
 NOTIFICATION_ID = '0'
 
@@ -144,7 +150,12 @@ def degraded(error):
 
 def transcribe(audio):
     try:
-        result = gateway('audio/transcriptions', {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}, audio)
+        payload = {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}
+        # Off by default: enable only after the documented 10-20 utterance
+        # human-speech comparison shows it helps without hurting everyday speech.
+        if os.environ.get('VOICE_ASR_GLOSSARY') == '1':
+            payload['prompt'] = ASR_PROMPT
+        result = gateway('audio/transcriptions', payload, audio)
         text = result['text']
         if not isinstance(text, str) or len(text) > 20000:
             raise ValueError('Invalid gateway transcript')
