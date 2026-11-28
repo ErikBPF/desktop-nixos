@@ -85,3 +85,19 @@ The `whisper-pt-br` route is a name, not a language constraint: Speaches sets no
 A rewrite example ("Az CLI" must not become "CLI do Azure") was tested and rejected: it made `qwen3.8-flash-next` return degenerate text in 6/6 trials. The existing language-mix clause stays and preserved "Az cli" in 6/6 trials.
 
 Evidence: 18 gateway tests, 16 controller tests, three wire tests, Alejandra formatting. The live gateway accepted the opt-in glossary prompt and returned the expected transcript.
+
+## Voice corpus on Documents — 2026-11-28
+
+Dictation can keep each capture for later correction and retraining. It is opt-in (`VOICE_CORPUS=1`). `VOICE_CORPUS_DIR` defaults to `~/Documents/voice-corpus`, which the existing Documents Syncthing folder carries to Kepler at `/fast/compute/erik/Documents/voice-corpus`.
+
+Each record is a `<UTC>-<id>.wav` plus a `<UTC>-<id>.json` sidecar with: timestamp, mode, ASR model, whether the glossary prompt was used, the ASR text, the rewrite text in context mode, duration, sample rate, status and a static error. Clipboard context is never written. Files are 0600 in a 0700 directory. A failed transcription still archives the audio and the error. An archive failure never blocks the clipboard.
+
+Enable for the current user manager session:
+
+```sh
+systemctl --user set-environment VOICE_CORPUS=1
+```
+
+Disable with `unset-environment VOICE_CORPUS`. Add a `corrected_text` field to a sidecar to record a human correction. This is a private archive on a synced folder, not an anonymised dataset.
+
+Evidence: 21 controller tests, 18 gateway tests, three wire tests and ten microphone-priority tests pass; Alejandra formatting passes. No recording has been archived yet.

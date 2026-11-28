@@ -3,8 +3,10 @@ import fcntl
 import http.client
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -247,6 +249,31 @@ def capture(audio):
             raise RuntimeError('Recording is empty, truncated or too long')
 
 
+def corpus_directory():
+    return Path(os.environ.get('VOICE_CORPUS_DIR') or Path.home() / 'Documents' / 'voice-corpus')
+
+
+def archive(audio, record):
+    """Best-effort private copy of one capture plus its result metadata.
+
+    Disabled unless VOICE_CORPUS=1. Clipboard context is never recorded.
+    """
+    if os.environ.get('VOICE_CORPUS') != '1':
+        return
+    directory = corpus_directory()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stem = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    if audio.exists():
+        shutil.copyfile(audio, directory / f'{stem}.wav')
+        try:
+            with wave.open(str(audio), 'rb') as recording:
+                record['duration_s'] = round(recording.getnframes() / recording.getframerate(), 2)
+                record['sample_rate'] = recording.getframerate()
+        except (wave.Error, EOFError, OSError):
+            pass
+    (directory / f'{stem}.json').write_text(json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+
+
 def dictate(mode, directory):
     if STOP.is_set():
         raise Cancelled()
@@ -256,16 +283,26 @@ def dictate(mode, directory):
         if not context or len(context) > 12000:
             raise RuntimeError('Copy 1–12000 characters of context first')
     audio = directory / 'capture.wav'
+    record = {
+        'created_at': datetime.now(timezone.utc).isoformat(),
+        'mode': mode,
+        'status': 'failed',
+        'asr_model': ASR_MODEL,
+        'asr_prompt': os.environ.get('VOICE_ASR_GLOSSARY') == '1',
+    }
     try:
         capture(audio)
         notify('Processing', 'Clipboard changes only when the result is ready.')
         text = transcribe(audio)
         if not text.strip():
             raise RuntimeError('No speech detected')
+        record['asr_text'] = text
         if mode == 'context':
             text = rewrite(text, context)
+            record['rewrite_text'] = text
         if not text.strip():
             raise RuntimeError('Empty result')
+        record['status'] = 'ok'
         # The selection owner must outlive this worker's systemd service.
         # Commit begins here. Cancellation cannot revoke an owned clipboard.
         previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -274,7 +311,14 @@ def dictate(mode, directory):
         finally:
             signal.signal(signal.SIGTERM, previous)
         notify('Copied', 'Dictation is ready to paste.')
+    except Exception as error:
+        record['error'] = (str(error) if isinstance(error, RuntimeError) else type(error).__name__) or type(error).__name__
+        raise
     finally:
+        try:
+            archive(audio, record)
+        except Exception:
+            pass
         audio.unlink(missing_ok=True)
 
 

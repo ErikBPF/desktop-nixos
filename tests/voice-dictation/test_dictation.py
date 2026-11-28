@@ -6,6 +6,7 @@ from unittest.mock import patch, MagicMock
 import json
 import sys
 import subprocess
+import wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('voice', ROOT / 'modules/desktop/_voice_dictation.py')
@@ -161,6 +162,86 @@ class Control(unittest.TestCase):
         calls = self.exercise('inactive', ready=True)
         self.assertTrue(any('start' in call for call in calls), calls)
         self.assertFalse(self.ready_left)
+
+class Corpus(unittest.TestCase):
+    def make_wav(self, path):
+        with wave.open(str(path), 'wb') as recording:
+            recording.setnchannels(1)
+            recording.setsampwidth(2)
+            recording.setframerate(16000)
+            recording.writeframes(b'\x00\x00' * 16000)
+
+    def run_dictation(self, corpus, mode='plain', run=None, transcribe=None, archive_fails=False):
+        def default_run(args, **kwargs):
+            return 'contexto secreto' if args[0] == 'wl-paste' else ''
+        def default_transcribe(_audio):
+            return 'texto final'
+        with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                patch.object(voice, 'capture', side_effect=self.make_wav), \
+                patch.object(voice, 'transcribe', side_effect=transcribe or default_transcribe), \
+                patch.object(voice, 'rewrite', return_value='reescrito'), \
+                patch.object(voice, 'run', side_effect=run or default_run), \
+                patch.object(voice, 'notify'):
+            if archive_fails:
+                with patch.object(voice, 'archive', side_effect=RuntimeError('disk full')):
+                    voice.dictate(mode, pathlib.Path(corpus).parent)
+            else:
+                voice.dictate(mode, pathlib.Path(corpus).parent)
+
+    def test_plain_archives_audio_and_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            self.run_dictation(corpus)
+            wavs, metadata = list(corpus.glob('*.wav')), list(corpus.glob('*.json'))
+            self.assertEqual((len(wavs), len(metadata)), (1, 1))
+            record = json.loads(metadata[0].read_text())
+            self.assertEqual(record['mode'], 'plain')
+            self.assertEqual(record['status'], 'ok')
+            self.assertEqual(record['asr_text'], 'texto final')
+            self.assertEqual(record['duration_s'], 1.0)
+            self.assertNotIn('rewrite_text', record)
+            self.assertNotIn('contexto secreto', metadata[0].read_text())
+
+    def test_context_archives_rewrite_but_not_clipboard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            self.run_dictation(corpus, mode='context')
+            record = json.loads(next(corpus.glob('*.json')).read_text())
+            self.assertEqual(record['rewrite_text'], 'reescrito')
+            self.assertNotIn('contexto secreto', json.dumps(record))
+
+    def test_disabled_keeps_no_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '0', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice, 'capture', side_effect=self.make_wav), \
+                    patch.object(voice, 'transcribe', return_value='texto'), \
+                    patch.object(voice, 'run', return_value=''), patch.object(voice, 'notify'):
+                voice.dictate('plain', pathlib.Path(directory))
+            self.assertFalse(corpus.exists())
+
+    def test_failed_transcription_archives_audio_and_error(self):
+        def fail(_audio):
+            raise RuntimeError('No speech detected')
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            with self.assertRaises(RuntimeError):
+                self.run_dictation(corpus, transcribe=fail)
+            record = json.loads(next(corpus.glob('*.json')).read_text())
+            self.assertEqual(record['status'], 'failed')
+            self.assertEqual(record['error'], 'No speech detected')
+            self.assertEqual(len(list(corpus.glob('*.wav'))), 1)
+
+    def test_archive_failure_does_not_block_clipboard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            copies = []
+            def run(args, **kwargs):
+                copies.append(args)
+                return ''
+            self.run_dictation(corpus, run=run, archive_fails=True)
+            self.assertTrue(any('wl-copy' in call for call in copies))
+
 
 if __name__ == '__main__':
     unittest.main()
