@@ -45,14 +45,16 @@
           iptables -A kepler-ipfix -i ${uplink} -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT
           iptables -A kepler-ipfix -j REJECT --reject-with icmp-port-unreachable
           iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix
-          iptables -t raw -D PREROUTING -p udp -m udp --dport 2055 ! -s 192.168.10.1/32 -j DROP 2>/dev/null || true
-          iptables -t raw -D PREROUTING -p udp -m udp --dport 2055 ! -i ${uplink} -j DROP 2>/dev/null || true
-          iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -s 192.168.10.1/32 -j DROP
-          iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -i ${uplink} -j DROP
+          iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055 ! -s 192.168.10.1/32 -j DROP 2>/dev/null || true
+          iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055 ! -i ${uplink} -j DROP 2>/dev/null || true
+          iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -s 192.168.10.1/32 -j DROP
+          iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -i ${uplink} -j DROP
         '';
         # The jump sits in INPUT, outside the chains the firewall module owns,
         # so switching to a generation without this module has to remove it.
         extraStopCommands = ''
+          iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055 ! -s 192.168.10.1/32 -j DROP 2>/dev/null || true
+          iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055 ! -i ${uplink} -j DROP 2>/dev/null || true
           iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true
           iptables -F kepler-ipfix 2>/dev/null || true
           iptables -X kepler-ipfix 2>/dev/null || true

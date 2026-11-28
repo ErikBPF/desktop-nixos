@@ -61,9 +61,12 @@ def test_firewall_rules_are_removed_when_the_module_is_dropped():
 
 def test_raw_table_drops_foreign_ipfix_before_any_accept():
     """raw PREROUTING runs before every filter accept, including ts-input."""
-    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -s 192.168.10.1/32 -j DROP" in NETWORKING
-    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -i ${uplink} -j DROP" in NETWORKING
-    assert "iptables -t raw -D PREROUTING" in NETWORKING
+    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -s 192.168.10.1/32 -j DROP" in NETWORKING
+    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -i ${uplink} -j DROP" in NETWORKING
+    assert "iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055" in NETWORKING
+    # stop must remove both raw rules as well
+    stop = NETWORKING.split("extraStopCommands = ''")[1].split("'';")[0]
+    assert stop.count("iptables -t raw -D PREROUTING") == 2
 
 
 def test_startup_hook_does_not_gate_tailscaled():
