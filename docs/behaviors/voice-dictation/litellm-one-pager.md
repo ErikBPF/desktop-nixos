@@ -90,7 +90,9 @@ Evidence: 18 gateway tests, 16 controller tests, three wire tests, Alejandra for
 
 Dictation can keep each capture for later correction and retraining. It is opt-in (`VOICE_CORPUS=1`). `VOICE_CORPUS_DIR` defaults to `~/Documents/voice-corpus`, which the existing Documents Syncthing folder carries to Kepler at `/fast/compute/erik/Documents/voice-corpus`.
 
-Each record is a `<UTC>-<id>.wav` plus a `<UTC>-<id>.json` sidecar with: timestamp, mode, ASR model, whether the glossary prompt was used, the ASR text, the rewrite text in context mode, duration, sample rate, status and a static error. Clipboard context is never written. Files are 0600 in a 0700 directory. A failed transcription still archives the audio and the error. An archive failure never blocks the clipboard.
+Each record is a `<UTC>-<id>.wav` plus a `<UTC>-<id>.json` sidecar with: timestamp, mode, ASR backend, whether the glossary prompt was used, the ASR text, duration, sample rate, status and a static error. Context-mode rewrites are excluded by default because a rewrite can quote the clipboard. `VOICE_CORPUS_REWRITE=1` stores `rewrite_text` and sets `rewrite_may_include_context`; enable it only if that retention is acceptable.
+
+The archive enforces mode 0700 on the directory and 0600 on both files, even when the directory pre-exists with broader permissions or the process umask is 022. Clipboard context is never written. A failed transcription still archives the audio and the error. A clipboard failure leaves the record `failed`. An archive failure keeps the clipboard and posts a content-free "Corpus not saved" warning.
 
 Enable for the current user manager session:
 
@@ -100,4 +102,4 @@ systemctl --user set-environment VOICE_CORPUS=1
 
 Disable with `unset-environment VOICE_CORPUS`. Add a `corrected_text` field to a sidecar to record a human correction. This is a private archive on a synced folder, not an anonymised dataset.
 
-Evidence: 21 controller tests, 18 gateway tests, three wire tests and ten microphone-priority tests pass; Alejandra formatting passes. No recording has been archived yet.
+Evidence: 24 controller tests, 19 gateway tests, three wire tests and ten microphone-priority tests pass; Alejandra formatting passes. No recording has been archived yet.

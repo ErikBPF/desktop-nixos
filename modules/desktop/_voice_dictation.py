@@ -150,12 +150,13 @@ def degraded(error):
     notify('Using local fallback', 'Check the LiteLLM credential.' if auth else 'LiteLLM unavailable or returned an invalid result.')
 
 
-def transcribe(audio):
+def transcribe_with_metadata(audio):
+    prompt_used = os.environ.get('VOICE_ASR_GLOSSARY') == '1'
     try:
         payload = {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}
         # Off by default: enable only after the documented 10-20 utterance
         # human-speech comparison shows it helps without hurting everyday speech.
-        if os.environ.get('VOICE_ASR_GLOSSARY') == '1':
+        if prompt_used:
             payload['prompt'] = ASR_PROMPT
         result = gateway('audio/transcriptions', payload, audio)
         text = result['text']
@@ -163,10 +164,14 @@ def transcribe(audio):
             raise ValueError('Invalid gateway transcript')
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         degraded(error)
-        return local_transcribe(audio)
+        return local_transcribe(audio), 'local-parakeet', False
     if not text.strip():
         raise RuntimeError('No speech detected')
-    return text.strip()
+    return text.strip(), ASR_MODEL, prompt_used
+
+
+def transcribe(audio):
+    return transcribe_with_metadata(audio)[0]
 
 
 def local_transcribe(audio):
@@ -249,6 +254,28 @@ def capture(audio):
             raise RuntimeError('Recording is empty, truncated or too long')
 
 
+def copy_private(source, target):
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+    except Exception:
+        os.close(descriptor)
+        raise
+    with open(source, 'rb') as reader, os.fdopen(descriptor, 'wb') as writer:
+        shutil.copyfileobj(reader, writer)
+
+
+def write_private(target, data):
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+    except Exception:
+        os.close(descriptor)
+        raise
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as writer:
+        writer.write(data)
+
+
 def corpus_directory():
     return Path(os.environ.get('VOICE_CORPUS_DIR') or Path.home() / 'Documents' / 'voice-corpus')
 
@@ -262,16 +289,17 @@ def archive(audio, record):
         return
     directory = corpus_directory()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    directory.chmod(0o700)
     stem = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
     if audio.exists():
-        shutil.copyfile(audio, directory / f'{stem}.wav')
+        copy_private(audio, directory / f'{stem}.wav')
         try:
             with wave.open(str(audio), 'rb') as recording:
                 record['duration_s'] = round(recording.getnframes() / recording.getframerate(), 2)
                 record['sample_rate'] = recording.getframerate()
         except (wave.Error, EOFError, OSError):
             pass
-    (directory / f'{stem}.json').write_text(json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+    write_private(directory / f'{stem}.json', json.dumps(record, ensure_ascii=False, indent=1) + '\n')
 
 
 def dictate(mode, directory):
@@ -287,22 +315,24 @@ def dictate(mode, directory):
         'created_at': datetime.now(timezone.utc).isoformat(),
         'mode': mode,
         'status': 'failed',
-        'asr_model': ASR_MODEL,
-        'asr_prompt': os.environ.get('VOICE_ASR_GLOSSARY') == '1',
     }
     try:
         capture(audio)
         notify('Processing', 'Clipboard changes only when the result is ready.')
-        text = transcribe(audio)
+        text, backend, prompt_used = transcribe_with_metadata(audio)
         if not text.strip():
             raise RuntimeError('No speech detected')
+        record['asr_model'] = backend
+        record['asr_prompt'] = prompt_used
         record['asr_text'] = text
         if mode == 'context':
             text = rewrite(text, context)
-            record['rewrite_text'] = text
+            if os.environ.get('VOICE_CORPUS_REWRITE') == '1':
+                # Opt-in only: a rewrite can quote the copied context.
+                record['rewrite_text'] = text
+                record['rewrite_may_include_context'] = True
         if not text.strip():
             raise RuntimeError('Empty result')
-        record['status'] = 'ok'
         # The selection owner must outlive this worker's systemd service.
         # Commit begins here. Cancellation cannot revoke an owned clipboard.
         previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -310,6 +340,7 @@ def dictate(mode, directory):
             run(['systemd-run', '--user', '--scope', '--quiet', '--collect', 'wl-copy'], input=text, discard=True)
         finally:
             signal.signal(signal.SIGTERM, previous)
+        record['status'] = 'ok'
         notify('Copied', 'Dictation is ready to paste.')
     except Exception as error:
         record['error'] = (str(error) if isinstance(error, RuntimeError) else type(error).__name__) or type(error).__name__
@@ -318,7 +349,7 @@ def dictate(mode, directory):
         try:
             archive(audio, record)
         except Exception:
-            pass
+            notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
         audio.unlink(missing_ok=True)
 
 

@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import stat
 import pathlib
 import tempfile
 import unittest
@@ -27,7 +29,11 @@ class Dictation(unittest.TestCase):
             def capture(path):
                 calls.append((['capture', str(path)], {}))
                 path.write_bytes(b'private audio')
-            with patch.object(voice, 'run', run), patch.object(voice, 'capture', capture), patch.object(voice, 'transcribe', side_effect=RuntimeError('transcription failed') if failure else None, return_value=transcript), patch.object(voice, 'rewrite', return_value=rewrite) as transform:
+            def transcribe(_audio):
+                if failure:
+                    raise RuntimeError('transcription failed')
+                return transcript, 'test-model', False
+            with patch.object(voice, 'run', run), patch.object(voice, 'capture', capture), patch.object(voice, 'transcribe_with_metadata', side_effect=transcribe), patch.object(voice, 'rewrite', return_value=rewrite) as transform:
                 try:
                     voice.dictate(mode, pathlib.Path(directory))
                 except (RuntimeError, voice.Cancelled):
@@ -107,7 +113,7 @@ class Dictation(unittest.TestCase):
 
     def test_cancellation_during_rewrite_does_not_copy(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture'), patch.object(voice, 'transcribe', return_value='dictation'), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
+            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture'), patch.object(voice, 'transcribe_with_metadata', return_value=('dictation', 'test-model', False)), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
                 with self.assertRaises(voice.Cancelled):
                     voice.dictate('context', pathlib.Path(directory))
             self.assertFalse(any('wl-copy' in call.args[0] for call in run.call_args_list))
@@ -164,6 +170,9 @@ class Control(unittest.TestCase):
         self.assertFalse(self.ready_left)
 
 class Corpus(unittest.TestCase):
+    def setUp(self):
+        voice.STOP.clear()
+
     def make_wav(self, path):
         with wave.open(str(path), 'wb') as recording:
             recording.setnchannels(1)
@@ -171,15 +180,16 @@ class Corpus(unittest.TestCase):
             recording.setframerate(16000)
             recording.writeframes(b'\x00\x00' * 16000)
 
-    def run_dictation(self, corpus, mode='plain', run=None, transcribe=None, archive_fails=False):
+    def run_dictation(self, corpus, mode='plain', run=None, transcribe=None, rewrite='reescrito', archive_fails=False, env=None):
         def default_run(args, **kwargs):
             return 'contexto secreto' if args[0] == 'wl-paste' else ''
         def default_transcribe(_audio):
-            return 'texto final'
-        with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+            return 'texto final', 'test-model', False
+        environment = {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus), **(env or {})}
+        with patch.dict(voice.os.environ, environment), \
                 patch.object(voice, 'capture', side_effect=self.make_wav), \
-                patch.object(voice, 'transcribe', side_effect=transcribe or default_transcribe), \
-                patch.object(voice, 'rewrite', return_value='reescrito'), \
+                patch.object(voice, 'transcribe_with_metadata', side_effect=transcribe or default_transcribe), \
+                patch.object(voice, 'rewrite', return_value=rewrite), \
                 patch.object(voice, 'run', side_effect=run or default_run), \
                 patch.object(voice, 'notify'):
             if archive_fails:
@@ -198,24 +208,49 @@ class Corpus(unittest.TestCase):
             self.assertEqual(record['mode'], 'plain')
             self.assertEqual(record['status'], 'ok')
             self.assertEqual(record['asr_text'], 'texto final')
+            self.assertEqual(record['asr_model'], 'test-model')
+            self.assertFalse(record['asr_prompt'])
             self.assertEqual(record['duration_s'], 1.0)
             self.assertNotIn('rewrite_text', record)
             self.assertNotIn('contexto secreto', metadata[0].read_text())
 
-    def test_context_archives_rewrite_but_not_clipboard(self):
+    def test_context_rewrite_is_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
             self.run_dictation(corpus, mode='context')
             record = json.loads(next(corpus.glob('*.json')).read_text())
-            self.assertEqual(record['rewrite_text'], 'reescrito')
+            self.assertNotIn('rewrite_text', record)
             self.assertNotIn('contexto secreto', json.dumps(record))
+
+    def test_context_rewrite_opt_in_discloses_clipboard_retention(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            self.run_dictation(corpus, mode='context', rewrite='contexto secreto reescrito',
+                               env={'VOICE_CORPUS_REWRITE': '1'})
+            record = json.loads(next(corpus.glob('*.json')).read_text())
+            self.assertEqual(record['rewrite_text'], 'contexto secreto reescrito')
+            self.assertTrue(record['rewrite_may_include_context'])
+
+    def test_permissions_are_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            corpus.mkdir()
+            corpus.chmod(0o755)
+            previous = os.umask(0o022)
+            try:
+                self.run_dictation(corpus)
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(corpus.stat().st_mode), 0o700)
+            for path in corpus.iterdir():
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_disabled_keeps_no_audio(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
             with patch.dict(voice.os.environ, {'VOICE_CORPUS': '0', 'VOICE_CORPUS_DIR': str(corpus)}), \
                     patch.object(voice, 'capture', side_effect=self.make_wav), \
-                    patch.object(voice, 'transcribe', return_value='texto'), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
                     patch.object(voice, 'run', return_value=''), patch.object(voice, 'notify'):
                 voice.dictate('plain', pathlib.Path(directory))
             self.assertFalse(corpus.exists())
@@ -230,17 +265,39 @@ class Corpus(unittest.TestCase):
             record = json.loads(next(corpus.glob('*.json')).read_text())
             self.assertEqual(record['status'], 'failed')
             self.assertEqual(record['error'], 'No speech detected')
+            self.assertNotIn('asr_model', record)
             self.assertEqual(len(list(corpus.glob('*.wav'))), 1)
 
-    def test_archive_failure_does_not_block_clipboard(self):
+    def test_clipboard_failure_marks_record_failed(self):
+        def run(args, **kwargs):
+            if 'wl-copy' in args:
+                raise RuntimeError('clipboard failed')
+            return ''
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
-            copies = []
+            with self.assertRaises(RuntimeError):
+                self.run_dictation(corpus, run=run)
+            record = json.loads(next(corpus.glob('*.json')).read_text())
+            self.assertEqual(record['status'], 'failed')
+            self.assertEqual(record['error'], 'clipboard failed')
+            self.assertEqual(record['asr_text'], 'texto final')
+
+    def test_archive_failure_warns_and_keeps_clipboard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            copies, notices = [], []
             def run(args, **kwargs):
                 copies.append(args)
                 return ''
-            self.run_dictation(corpus, run=run, archive_fails=True)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice, 'capture', side_effect=self.make_wav), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
+                    patch.object(voice, 'run', side_effect=run), \
+                    patch.object(voice, 'archive', side_effect=RuntimeError('disk full')), \
+                    patch.object(voice, 'notify', side_effect=lambda *args: notices.append(args)):
+                voice.dictate('plain', pathlib.Path(directory))
             self.assertTrue(any('wl-copy' in call for call in copies))
+            self.assertTrue(any('Corpus not saved' in call[0] for call in notices), notices)
 
 
 if __name__ == '__main__':
