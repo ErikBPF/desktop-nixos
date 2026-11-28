@@ -384,6 +384,19 @@ class Corpus(unittest.TestCase):
             self.assertTrue((corpus / 'fixed.wav').exists())
             self.assertTrue((corpus / 'fixed.json').exists())
 
+    def test_stop_during_archive_is_not_a_storage_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            notices = []
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice, 'capture', side_effect=self.make_wav), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
+                    patch.object(voice, 'run', return_value=''), \
+                    patch.object(voice, 'archive', side_effect=voice.Cancelled), \
+                    patch.object(voice, 'notify', side_effect=lambda *args: notices.append(args)):
+                voice.dictate('plain', pathlib.Path(directory))
+            self.assertFalse(any('Corpus not saved' in call[0] for call in notices), notices)
+
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')

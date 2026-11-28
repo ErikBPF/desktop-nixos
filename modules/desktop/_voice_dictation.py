@@ -412,6 +412,8 @@ def dictate(mode, directory):
         if not cancelled:
             try:
                 archive(audio, record)
+            except Cancelled:
+                pass
             except Exception:
                 notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
         audio.unlink(missing_ok=True)
