@@ -314,6 +314,21 @@ class Corpus(unittest.TestCase):
             self.assertTrue(failed[0])
             self.assertEqual(list(corpus.iterdir()), [])
 
+    def test_cancelled_dictation_is_not_archived(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            def run(args, **kwargs):
+                return 'contexto secreto' if args[0] == 'wl-paste' else ''
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice, 'capture', side_effect=self.make_wav), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
+                    patch.object(voice, 'rewrite', side_effect=voice.Cancelled), \
+                    patch.object(voice, 'run', side_effect=run), patch.object(voice, 'notify'):
+                with self.assertRaises(voice.Cancelled):
+                    voice.dictate('context', pathlib.Path(directory))
+            self.assertFalse(corpus.exists())
+            self.assertFalse(pathlib.Path(directory, 'capture.wav').exists())
+
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')

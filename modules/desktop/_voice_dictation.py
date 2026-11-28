@@ -362,6 +362,7 @@ def dictate(mode, directory):
         'mode': mode,
         'status': 'failed',
     }
+    cancelled = False
     try:
         capture(audio)
         notify('Processing', 'Clipboard changes only when the result is ready.')
@@ -388,14 +389,18 @@ def dictate(mode, directory):
             signal.signal(signal.SIGTERM, previous)
         record['status'] = 'ok'
         notify('Copied', 'Dictation is ready to paste.')
+    except Cancelled:
+        cancelled = True
+        raise
     except Exception as error:
         record['error'] = (str(error) if isinstance(error, RuntimeError) else type(error).__name__) or type(error).__name__
         raise
     finally:
-        try:
-            archive(audio, record)
-        except Exception:
-            notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
+        if not cancelled:
+            try:
+                archive(audio, record)
+            except Exception:
+                notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
         audio.unlink(missing_ok=True)
 
 
