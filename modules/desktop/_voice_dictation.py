@@ -254,8 +254,18 @@ def capture(audio):
             raise RuntimeError('Recording is empty, truncated or too long')
 
 
-def copy_private(source, target):
-    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+def open_corpus_directory():
+    directory = corpus_directory()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        return os.open(directory, flags)
+    except FileNotFoundError:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return os.open(directory, flags)
+
+
+def copy_private(directory_fd, source, name):
+    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
     try:
         os.fchmod(descriptor, 0o600)
     except Exception:
@@ -265,8 +275,8 @@ def copy_private(source, target):
         shutil.copyfileobj(reader, writer)
 
 
-def write_private(target, data):
-    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+def write_private(directory_fd, name, data):
+    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
     try:
         os.fchmod(descriptor, 0o600)
     except Exception:
@@ -287,19 +297,38 @@ def archive(audio, record):
     """
     if os.environ.get('VOICE_CORPUS') != '1':
         return
-    directory = corpus_directory()
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    directory.chmod(0o700)
+    directory_fd = open_corpus_directory()
     stem = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
-    if audio.exists():
-        copy_private(audio, directory / f'{stem}.wav')
-        try:
-            with wave.open(str(audio), 'rb') as recording:
-                record['duration_s'] = round(recording.getnframes() / recording.getframerate(), 2)
-                record['sample_rate'] = recording.getframerate()
-        except (wave.Error, EOFError, OSError):
-            pass
-    write_private(directory / f'{stem}.json', json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+    wav_name, json_name = f'{stem}.wav', f'{stem}.json'
+    wav_tmp, json_tmp = f'.{stem}.wav.tmp', f'.{stem}.json.tmp'
+    paths = []
+    try:
+        os.fchmod(directory_fd, 0o700)
+        if audio.exists():
+            paths.append(wav_tmp)
+            copy_private(directory_fd, audio, wav_tmp)
+            try:
+                with wave.open(str(audio), 'rb') as recording:
+                    record['duration_s'] = round(recording.getnframes() / recording.getframerate(), 2)
+                    record['sample_rate'] = recording.getframerate()
+            except (wave.Error, EOFError, OSError):
+                pass
+        paths.append(json_tmp)
+        write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+        if wav_tmp in paths:
+            os.rename(wav_tmp, wav_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+            paths[paths.index(wav_tmp)] = wav_name
+        os.rename(json_tmp, json_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        paths[paths.index(json_tmp)] = json_name
+    except Exception:
+        for name in paths:
+            try:
+                os.unlink(name, dir_fd=directory_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(directory_fd)
 
 
 def dictate(mode, directory):

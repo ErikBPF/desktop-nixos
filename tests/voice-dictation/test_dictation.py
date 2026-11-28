@@ -245,6 +245,30 @@ class Corpus(unittest.TestCase):
             for path in corpus.iterdir():
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
+    def test_corpus_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory, 'target')
+            target.mkdir()
+            target.chmod(0o755)
+            link = pathlib.Path(directory, 'corpus')
+            link.symlink_to(target)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(link)}):
+                with self.assertRaises(OSError):
+                    voice.archive(pathlib.Path(directory, 'capture.wav'), {})
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+            self.assertEqual(list(target.iterdir()), [])
+
+    def test_sidecar_failure_leaves_no_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice, 'write_private', side_effect=RuntimeError('disk full')):
+                with self.assertRaises(RuntimeError):
+                    voice.archive(audio, {'status': 'ok'})
+            self.assertEqual(list(corpus.iterdir()), [])
+
     def test_disabled_keeps_no_audio(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
