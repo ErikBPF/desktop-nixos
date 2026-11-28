@@ -264,8 +264,13 @@ def open_corpus_directory():
         return os.open(directory, flags)
 
 
-def copy_private(directory_fd, source, name):
-    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+def copy_private(directory_fd, source, name, paths):
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+        paths.append(name)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
     try:
         os.fchmod(descriptor, 0o600)
     except Exception:
@@ -280,8 +285,13 @@ def copy_private(directory_fd, source, name):
         raise
 
 
-def write_private(directory_fd, name, data):
-    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+def write_private(directory_fd, name, data, paths):
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+        paths.append(name)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
     try:
         os.fchmod(descriptor, 0o600)
     except Exception:
@@ -327,8 +337,7 @@ def archive(audio, record, stem=None):
     try:
         os.fchmod(directory_fd, 0o700)
         if audio.exists():
-            copy_private(directory_fd, audio, wav_tmp)
-            paths.append(wav_tmp)
+            copy_private(directory_fd, audio, wav_tmp, paths)
             try:
                 with wave.open(str(audio), 'rb') as recording:
                     rate = recording.getframerate()
@@ -337,8 +346,7 @@ def archive(audio, record, stem=None):
                         record['sample_rate'] = rate
             except (wave.Error, EOFError, OSError):
                 pass
-        write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
-        paths.append(json_tmp)
+        write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n', paths)
         if wav_tmp in paths:
             publish(directory_fd, wav_tmp, wav_name, paths)
         publish(directory_fd, json_tmp, json_name, paths)

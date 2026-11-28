@@ -367,6 +367,23 @@ class Corpus(unittest.TestCase):
             self.assertTrue((corpus / 'fixed.wav').exists())
             self.assertTrue((corpus / 'fixed.json').exists())
 
+    def test_temp_registration_happens_while_sigterm_is_blocked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            real_open = os.open
+            def checked_open(path, flags, *args, **kwargs):
+                if flags & os.O_EXCL:
+                    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+                    self.assertIn(signal.SIGTERM, blocked)
+                return real_open(path, flags, *args, **kwargs)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice.os, 'open', side_effect=checked_open):
+                voice.archive(audio, {'status': 'ok'}, stem='fixed')
+            self.assertTrue((corpus / 'fixed.wav').exists())
+            self.assertTrue((corpus / 'fixed.json').exists())
+
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')
