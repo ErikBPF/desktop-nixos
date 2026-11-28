@@ -20,10 +20,12 @@ STOP = threading.Event()
 MODEL = 'qwen3.5:4b'
 ASR_MODEL = 'whisper-pt-br'
 ASR_PROMPT = ('Ditado técnico em português com termos em inglês: Azure CLI, Spark, '
-              'PySpark, Spark Connect, Databricks, Delta Lake, Iceberg, Airflow, '
-              'Kafka, Kubernetes, Argo CD, Terraform, Helm, kubectl, LiteLLM, '
-              'OpenBao, Harbor, Grafana, NixOS, Hyprland, DataPlatform, UDR, EDR, '
-              'GDR, PDL, PBI, Cube, ODCS, bronze, silver, gold, dagfactory.')
+              'PySpark, Spark Connect, Databricks, Unity Catalog, metastore, Delta Lake, '
+              'Iceberg, Airflow, Kafka, Kubernetes, AKS, Argo CD, Terraform, Terragrunt, '
+              'OpenTofu, Helm, kubectl, Key Vault, Managed Identity, Service Principal, '
+              'RBAC, Entra ID, storage account, private endpoint, Redis, Valkey, LiteLLM, '
+              'OpenBao, Harbor, Grafana, NixOS, Hyprland, DataPlatform, UDR, EDR, GDR, '
+              'PDL, PBI, Cube, ODCS, bronze, silver, gold, dagfactory.')
 GATEWAY = 'https://litellm.homelab.pastelariadev.com/v1'
 NOTIFICATION_ID = '0'
 
