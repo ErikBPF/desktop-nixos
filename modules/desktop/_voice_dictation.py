@@ -299,10 +299,7 @@ def write_private(directory_fd, name, data):
 def publish(directory_fd, temporary, final, paths):
     os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
     paths.append(final)
-    try:
-        os.unlink(temporary, dir_fd=directory_fd)
-    except OSError:
-        return
+    os.unlink(temporary, dir_fd=directory_fd)
     paths.remove(temporary)
 
 
