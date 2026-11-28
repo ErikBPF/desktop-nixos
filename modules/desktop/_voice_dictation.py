@@ -23,9 +23,8 @@ ASR_PROMPT = ('Ditado técnico em português com termos em inglês: Azure CLI, S
               'PySpark, Spark Connect, Databricks, Unity Catalog, metastore, Delta Lake, '
               'Iceberg, Airflow, Kafka, Kubernetes, AKS, Argo CD, Terraform, Terragrunt, '
               'OpenTofu, Helm, kubectl, Key Vault, Managed Identity, Service Principal, '
-              'RBAC, Entra ID, storage account, private endpoint, Redis, Valkey, LiteLLM, '
-              'OpenBao, Harbor, Grafana, NixOS, Hyprland, DataPlatform, UDR, EDR, GDR, '
-              'PDL, PBI, Cube, ODCS, bronze, silver, gold, dagfactory.')
+              'Entra ID, storage account, private endpoint, Redis, Valkey, LiteLLM, '
+              'OpenBao, Harbor, Grafana, NixOS, Hyprland, bronze, silver, gold.')
 GATEWAY = 'https://litellm.homelab.pastelariadev.com/v1'
 NOTIFICATION_ID = '0'
 
