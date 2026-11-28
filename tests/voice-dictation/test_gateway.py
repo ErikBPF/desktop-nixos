@@ -91,6 +91,16 @@ class Gateway(unittest.TestCase):
         with patch.object(voice, 'run', return_value=output):
             self.assertEqual(voice.local_transcribe(Path('capture.wav')), 'texto final')
 
+    def test_local_transcribe_skips_a_processing_diagnostic(self):
+        # "Processing configuration..." is a diagnostic, not the sample banner;
+        # selecting it would return the real banner together with the transcript.
+        banner = ('Loading audio file: "capture.wav"\n'
+                  'Audio format: 16000 Hz, 1 channel(s), Int\n'
+                  'Processing 16000 samples (1.00s)...\n\n')
+        output = 'Processing configuration: parakeet\n\n' + banner + 'texto final'
+        with patch.object(voice, 'run', return_value=output):
+            self.assertEqual(voice.local_transcribe(Path('capture.wav')), 'texto final')
+
     def test_local_transcript_may_quote_the_no_speech_diagnostic(self):
         preamble = 'Loading audio file: "capture.wav"\nAudio format: 16000 Hz, 1 channel(s), Int\nProcessing 16000 samples (1.00s)...\n\n'
         with patch.object(voice, 'run', return_value=preamble + 'The log says No speech detected, skipping transcription.'):

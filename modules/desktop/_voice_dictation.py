@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -162,7 +163,8 @@ def local_transcribe(audio):
     # Parsing from that marker tolerates extra warnings that a full-match
     # banner check discarded along with a good transcript.
     lines = output.splitlines()
-    marker = next((index for index, line in enumerate(lines) if line.startswith('Processing ')), None)
+    marker = next((index for index, line in enumerate(lines)
+                   if re.fullmatch(r'Processing \d+ samples \(\d+(?:\.\d+)?s\)\.\.\.', line)), None)
     if marker is None:
         # No Processing line: either a no-speech diagnostic or a real failure.
         if 'No speech detected, skipping transcription.' in output:
