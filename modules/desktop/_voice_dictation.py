@@ -270,9 +270,14 @@ def copy_private(directory_fd, source, name):
         os.fchmod(descriptor, 0o600)
     except Exception:
         os.close(descriptor)
+        os.unlink(name, dir_fd=directory_fd)
         raise
-    with open(source, 'rb') as reader, os.fdopen(descriptor, 'wb') as writer:
-        shutil.copyfileobj(reader, writer)
+    try:
+        with open(source, 'rb') as reader, os.fdopen(descriptor, 'wb') as writer:
+            shutil.copyfileobj(reader, writer)
+    except Exception:
+        os.unlink(name, dir_fd=directory_fd)
+        raise
 
 
 def write_private(directory_fd, name, data):
@@ -281,16 +286,26 @@ def write_private(directory_fd, name, data):
         os.fchmod(descriptor, 0o600)
     except Exception:
         os.close(descriptor)
+        os.unlink(name, dir_fd=directory_fd)
         raise
-    with os.fdopen(descriptor, 'w', encoding='utf-8') as writer:
-        writer.write(data)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as writer:
+            writer.write(data)
+    except Exception:
+        os.unlink(name, dir_fd=directory_fd)
+        raise
+
+
+def publish(directory_fd, temporary, final):
+    os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+    os.unlink(temporary, dir_fd=directory_fd)
 
 
 def corpus_directory():
     return Path(os.environ.get('VOICE_CORPUS_DIR') or Path.home() / 'Documents' / 'voice-corpus')
 
 
-def archive(audio, record):
+def archive(audio, record, stem=None):
     """Best-effort private copy of one capture plus its result metadata.
 
     Disabled unless VOICE_CORPUS=1. Clipboard context is never recorded.
@@ -298,28 +313,32 @@ def archive(audio, record):
     if os.environ.get('VOICE_CORPUS') != '1':
         return
     directory_fd = open_corpus_directory()
-    stem = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    stem = stem or f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
     wav_name, json_name = f'{stem}.wav', f'{stem}.json'
     wav_tmp, json_tmp = f'.{stem}.wav.tmp', f'.{stem}.json.tmp'
     paths = []
     try:
         os.fchmod(directory_fd, 0o700)
         if audio.exists():
-            paths.append(wav_tmp)
             copy_private(directory_fd, audio, wav_tmp)
+            paths.append(wav_tmp)
             try:
                 with wave.open(str(audio), 'rb') as recording:
-                    record['duration_s'] = round(recording.getnframes() / recording.getframerate(), 2)
-                    record['sample_rate'] = recording.getframerate()
+                    rate = recording.getframerate()
+                    if rate > 0:
+                        record['duration_s'] = round(recording.getnframes() / rate, 2)
+                        record['sample_rate'] = rate
             except (wave.Error, EOFError, OSError):
                 pass
-        paths.append(json_tmp)
         write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
+        paths.append(json_tmp)
         if wav_tmp in paths:
-            os.rename(wav_tmp, wav_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
-            paths[paths.index(wav_tmp)] = wav_name
-        os.rename(json_tmp, json_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
-        paths[paths.index(json_tmp)] = json_name
+            publish(directory_fd, wav_tmp, wav_name)
+            paths.remove(wav_tmp)
+            paths.append(wav_name)
+        publish(directory_fd, json_tmp, json_name)
+        paths.remove(json_tmp)
+        paths.append(json_name)
     except Exception:
         for name in paths:
             try:

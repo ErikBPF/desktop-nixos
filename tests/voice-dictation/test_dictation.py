@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 import json
 import sys
+import struct
 import subprocess
 import wave
 
@@ -257,6 +258,54 @@ class Corpus(unittest.TestCase):
                     voice.archive(pathlib.Path(directory, 'capture.wav'), {})
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
             self.assertEqual(list(target.iterdir()), [])
+
+    def zero_rate_wav(self, path):
+        data = b'\x00\x00' * 100
+        fmt = struct.pack('<HHIIHH', 1, 1, 0, 0, 2, 16)
+        chunk = b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data
+        path.write_bytes(b'RIFF' + struct.pack('<I', len(chunk)) + chunk)
+
+    def test_existing_wav_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            corpus.mkdir()
+            existing = corpus / 'fixed.wav'
+            existing.write_bytes(b'keep')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}):
+                with self.assertRaises(FileExistsError):
+                    voice.archive(audio, {'status': 'ok'}, stem='fixed')
+            self.assertEqual(existing.read_bytes(), b'keep')
+            self.assertFalse((corpus / 'fixed.json').exists())
+            self.assertEqual([path.name for path in corpus.iterdir()], ['fixed.wav'])
+
+    def test_existing_json_is_not_replaced_and_wav_is_rolled_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            corpus.mkdir()
+            existing = corpus / 'fixed.json'
+            existing.write_text('keep')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}):
+                with self.assertRaises(FileExistsError):
+                    voice.archive(audio, {'status': 'ok'}, stem='fixed')
+            self.assertEqual(existing.read_text(), 'keep')
+            self.assertFalse((corpus / 'fixed.wav').exists())
+            self.assertEqual([path.name for path in corpus.iterdir()], ['fixed.json'])
+
+    def test_zero_rate_wav_keeps_audio_and_sidecar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.zero_rate_wav(audio)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}):
+                voice.archive(audio, {'status': 'failed'}, stem='zero')
+            self.assertTrue((corpus / 'zero.wav').exists())
+            record = json.loads((corpus / 'zero.json').read_text())
+            self.assertNotIn('duration_s', record)
+            self.assertNotIn('sample_rate', record)
 
     def test_sidecar_failure_leaves_no_record(self):
         with tempfile.TemporaryDirectory() as directory:
