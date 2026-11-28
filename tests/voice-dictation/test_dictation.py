@@ -295,6 +295,28 @@ class Corpus(unittest.TestCase):
             self.assertFalse((corpus / 'fixed.wav').exists())
             self.assertEqual([path.name for path in corpus.iterdir()], ['fixed.json'])
 
+    def test_failed_temp_unlink_still_rolls_back_half_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            corpus.mkdir()
+            existing = corpus / 'fixed.json'
+            existing.write_text('keep')
+            audio = pathlib.Path(directory, 'capture.wav')
+            self.make_wav(audio)
+            real_unlink = os.unlink
+            failed = [False]
+            def unlink(path, *args, **kwargs):
+                if not failed[0] and '.tmp' in str(path):
+                    failed[0] = True
+                    raise OSError('transient')
+                return real_unlink(path, *args, **kwargs)
+            with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                    patch.object(voice.os, 'unlink', side_effect=unlink):
+                with self.assertRaises(FileExistsError):
+                    voice.archive(audio, {'status': 'ok'}, stem='fixed')
+            self.assertEqual(existing.read_text(), 'keep')
+            self.assertEqual([path.name for path in corpus.iterdir()], ['fixed.json'])
+
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:
             corpus = pathlib.Path(directory, 'corpus')

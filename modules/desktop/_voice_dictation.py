@@ -296,9 +296,14 @@ def write_private(directory_fd, name, data):
         raise
 
 
-def publish(directory_fd, temporary, final):
+def publish(directory_fd, temporary, final, paths):
     os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
-    os.unlink(temporary, dir_fd=directory_fd)
+    paths.append(final)
+    try:
+        os.unlink(temporary, dir_fd=directory_fd)
+    except OSError:
+        return
+    paths.remove(temporary)
 
 
 def corpus_directory():
@@ -333,12 +338,8 @@ def archive(audio, record, stem=None):
         write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n')
         paths.append(json_tmp)
         if wav_tmp in paths:
-            publish(directory_fd, wav_tmp, wav_name)
-            paths.remove(wav_tmp)
-            paths.append(wav_name)
-        publish(directory_fd, json_tmp, json_name)
-        paths.remove(json_tmp)
-        paths.append(json_name)
+            publish(directory_fd, wav_tmp, wav_name, paths)
+        publish(directory_fd, json_tmp, json_name, paths)
     except Exception:
         for name in paths:
             try:

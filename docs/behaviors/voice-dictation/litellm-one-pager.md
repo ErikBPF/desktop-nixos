@@ -102,4 +102,4 @@ systemctl --user set-environment VOICE_CORPUS=1
 
 Disable with `unset-environment VOICE_CORPUS`. Add a `corrected_text` field to a sidecar to record a human correction. This is a private archive on a synced folder, not an anonymised dataset.
 
-Evidence: 29 controller tests, 19 gateway tests, three wire tests and ten microphone-priority tests pass; Alejandra formatting passes. No recording has been archived yet.
+Evidence: 30 controller tests, 19 gateway tests, three wire tests and ten microphone-priority tests pass; Alejandra formatting passes. No recording has been archived yet.
