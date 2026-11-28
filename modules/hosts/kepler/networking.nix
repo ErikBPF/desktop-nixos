@@ -8,6 +8,8 @@
     # gateway source, so loose reverse-path checking cannot admit a spoofed
     # 192.168.10.1 packet arriving on a VM bridge.
     uplink = "enp5s0";
+    # Collector address, used to scope the raw drops to this host only.
+    keplerIp = config.fleet.hosts.kepler.ip;
   in {
     networking = {
       hostName = "kepler";
