@@ -7,6 +7,12 @@
       "description": "Keep GitHub Actions pinned to immutable commits",
       "matchManagers": ["github-actions"],
       "pinDigests": true
+    },
+    {
+      "description": "Hold opencode-flake at the pinned FlakeHub release: later releases break the managed native RTK shell roundtrip (issue #490). Lift the pin in flake.nix before enabling updates.",
+      "matchManagers": ["nix"],
+      "matchDepNames": ["opencode-flake"],
+      "enabled": false
     }
   ]
 }
