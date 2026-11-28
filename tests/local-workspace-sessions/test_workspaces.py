@@ -216,7 +216,7 @@ class WorkspaceBehavior(unittest.TestCase):
 
 
 class RemoteCommand(unittest.TestCase):
-    def run_remote(self, states, server_ready=False, create_directory=True):
+    def run_remote(self, states, server_ready=False, create_directory=True, start_status=0):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -232,7 +232,10 @@ class RemoteCommand(unittest.TestCase):
         stubs = {
             "systemctl": f'''#!/bin/sh
 echo "systemctl $*" >> {calls}
-if [ "$1" = "--user" ]; then touch {server_ready_file}; exit 0; fi
+if [ "$1" = "--user" ]; then
+  if [ {start_status} -eq 0 ]; then touch {server_ready_file}; fi
+  exit {start_status}
+fi
 if [ "$1" = "is-active" ]; then
   state=$(head -n1 {state_file})
   tail -n +2 {state_file} > {state_file}.next && mv {state_file}.next {state_file}
@@ -285,11 +288,19 @@ exit 0
         self.assertIn("Kepler project directory is unavailable", result.stderr)
         self.assertEqual([call for call in calls if call.startswith("tmux")], [])
 
-    def test_ready_server_needs_no_restart(self):
+    def test_ready_server_still_starts_managed_service_before_attach(self):
         result, calls = self.run_remote(["active"], server_ready=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("systemctl --user start kepler-tmux.service", calls)
-        self.assertTrue(any(call.startswith("tmux -N new-session -A -s w1") for call in calls))
+        self.assertIn("systemctl --user start kepler-tmux.service", calls)
+        start = calls.index("systemctl --user start kepler-tmux.service")
+        attach = next(i for i, call in enumerate(calls) if call.startswith("tmux -N new-session -A -s w1"))
+        self.assertLess(start, attach)
+
+    def test_failed_managed_start_exits_before_attach(self):
+        result, calls = self.run_remote(["active"], start_status=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Kepler tmux server did not start", result.stderr)
+        self.assertFalse(any(call.startswith("tmux -N new-session") for call in calls))
 
 
 if __name__ == "__main__":

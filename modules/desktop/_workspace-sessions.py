@@ -38,9 +38,10 @@ def remote_command(project, session):
         f"directory={shlex.quote(directory)}; "
         'if [ ! -d "$directory" ]; then '
         'echo "Kepler project directory is unavailable: $directory" >&2; exit 1; fi; '
-        'if ! tmux -N list-sessions >/dev/null 2>&1; then systemctl --user start kepler-tmux.service; fi; '
-        'waited=0; '
-        'while ! tmux -N list-sessions >/dev/null 2>&1 && [ "$waited" -lt 240 ]; do sleep 0.5; waited=$((waited + 1)); done; '
+        # Start is a no-op for an active unit and blocks for a start already in
+        # progress, so restore always finishes before the first attach.
+        'if ! systemctl --user start kepler-tmux.service; then '
+        'echo "Kepler tmux server did not start" >&2; exit 1; fi; '
         'if ! tmux -N list-sessions >/dev/null 2>&1; then '
         'echo "Kepler tmux server is unavailable" >&2; exit 1; fi; '
         f'exec tmux -N new-session -A -s {shlex.quote(session)} -c "$directory"'

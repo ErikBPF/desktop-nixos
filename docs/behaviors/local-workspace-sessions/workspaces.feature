@@ -42,6 +42,8 @@ Feature: Desktop windows attached to Kepler sessions
     Then it waits through the queued and activating states
     And it fails promptly when the service fails
     And it checks the project directory only after the defaults are ready
+    And it starts the managed service even when the socket already responds
+    And a failed or still-running start is reported before any session is created
     And it uses only the managed tmux server, never starting a second one
 
   Scenario: Route new terminal applications

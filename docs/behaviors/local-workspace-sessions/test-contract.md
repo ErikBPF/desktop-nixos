@@ -25,6 +25,7 @@ intact.
 | Existing work | Existing exact named Kepler session | Attach preserves its processes, layout and starting folder |
 | Missing session | Name absent on Kepler | Created once in the project compute directory |
 | Restore race | Kepler boot defaults queued, activating or failed | Wait through queued/activating; fail promptly on failed; directory check runs after readiness; never start an unmanaged server |
+| Concurrent windows | Two windows, managed service already starting | Both run `systemctl --user start`; it joins the running job and returns only after restore; a failed start aborts before attach |
 | Missing directory | Remote project directory absent | Fail before tmux commands; do not create repos or silently use another root |
 | Remote target | Local checkout moved or overridden | Kepler path stays at the configured compute directory |
 | Routing | IDs 2–4, 5–12, negative/special/outside | Work root, lab root, previous behavior respectively; mapped Yazi receives root directly |
@@ -36,9 +37,11 @@ Readiness and persistence belong to Kepler (`kepler-tmux-persistence`): the
 managed server, snapshot restore and `l1`–`l10` / `w1`–`w10` boot defaults are
 tested by `tests/kepler-tmux-persistence`. The desktop waits through the queued
 `inactive` and `activating` states of `kepler-tmux-defaults.service` for a
-bounded 120 s, fails promptly on `failed`, then validates the directory and
-starts only the managed `kepler-tmux.service` when the server is absent. It uses
-`tmux -N` so it can never start a competing server.
+bounded 120 s and fails promptly on `failed`. It then validates the directory
+and always runs `systemctl --user start kepler-tmux.service`. A start on an
+active unit is a no-op. A start on an activating unit joins the running job and
+returns only after the restore finishes. A failed start aborts the attach. The
+desktop uses `tmux -N` so it can never start a competing server.
 
 Evaluated units must contain sixteen frontend services, no `tmux-save`/
 `tmux-save-shutdown` units or timer, and one not-started `desktop-tmux` migration
