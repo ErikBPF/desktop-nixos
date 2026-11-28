@@ -20,9 +20,9 @@ def test_firewall_chain_is_source_restricted_and_idempotent():
     assert "iptables -N kepler-ipfix" in NETWORKING
     assert "iptables -F kepler-ipfix 2>/dev/null || true" in NETWORKING
     assert "iptables -A kepler-ipfix -i ${uplink} -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT" in NETWORKING
-    assert "iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
+    assert "iptables -A INPUT -p udp -m udp -d ${keplerIp} --dport 2055 -j kepler-ipfix" in NETWORKING
     assert "iptables -A kepler-ipfix -j REJECT" in NETWORKING
-    assert "iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true" in NETWORKING
+    assert "iptables -D INPUT -p udp -m udp -d ${keplerIp} --dport 2055 -j kepler-ipfix 2>/dev/null || true" in NETWORKING
 
 
 def test_2055_is_not_a_generic_allowed_udp_port():
@@ -52,7 +52,7 @@ def test_firewall_rules_are_removed_when_the_module_is_dropped():
     """The INPUT jump is outside nixos-fw, so stopping must clean it up."""
     assert "extraStopCommands" in NETWORKING
     for rule in (
-        "iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix",
+        "iptables -D INPUT -p udp -m udp -d ${keplerIp} --dport 2055 -j kepler-ipfix",
         "iptables -F kepler-ipfix",
         "iptables -X kepler-ipfix",
     ):
@@ -63,7 +63,7 @@ def test_raw_table_drops_foreign_ipfix_before_any_accept():
     """raw PREROUTING runs before every filter accept, including ts-input."""
     assert "iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -s 192.168.10.1/32 -j DROP" in NETWORKING
     assert "iptables -t raw -I PREROUTING 1 -p udp -m udp -d ${keplerIp} --dport 2055 ! -i ${uplink} -j DROP" in NETWORKING
-    assert "iptables -t raw -D PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055" in NETWORKING
+    assert "iptables -t raw -C PREROUTING -p udp -m udp -d ${keplerIp} --dport 2055" in NETWORKING
     # stop must remove both raw rules as well
     stop = NETWORKING.split("extraStopCommands = ''")[1].split("'';")[0]
     assert stop.count("iptables -t raw -D PREROUTING") == 2
