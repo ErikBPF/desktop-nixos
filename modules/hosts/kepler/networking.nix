@@ -1,5 +1,9 @@
 {config, ...}: {
-  flake.modules.nixos.kepler-networking = {lib, ...}: let
+  flake.modules.nixos.kepler-networking = {
+    lib,
+    pkgs,
+    ...
+  }: let
     # Single LAN NIC; the IPFIX accept rule is bound to it as well as to the
     # gateway source, so loose reverse-path checking cannot admit a spoofed
     # 192.168.10.1 packet arriving on a VM bridge.
@@ -26,9 +30,8 @@
         # checkReversePath is "loose", so a source-only rule would admit a
         # packet carrying 192.168.10.1 that arrived on a VM bridge. The jump is
         # inserted at position 1 so no earlier INPUT accept can claim the
-        # traffic. Tailscale re-inserts its own ts-input chain at 1 when it
-        # restarts, which pushes this to 2 - still ahead of nixos-fw - and
-        # ts-input does not accept UDP 2055 from a non-tailnet source.
+        # traffic. tailscaled re-inserts its ts-input chain at 1 on every
+        # start; the ExecStartPost below puts this jump back in front of it.
         # 2055 must NOT move to allowedUDPPorts: that would accept every source.
         extraCommands = ''
           iptables -N kepler-ipfix 2>/dev/null || true
@@ -88,5 +91,15 @@
       useRoutingFeatures = lib.mkForce "client";
       extraSetFlags = lib.mkForce ["--accept-dns=true" "--accept-routes=false"];
     };
+
+    # tailscaled inserts ts-input at INPUT position 1 on every start, which
+    # would let a tailnet accept claim traffic aimed at the collector's LAN
+    # address before kepler-ipfix checks source and interface. Re-insert the
+    # jump after each start; on boot the firewall's extraCommands already
+    # place it at position 1.
+    systemd.services.tailscaled.serviceConfig.ExecStartPost = [
+      "-${pkgs.iptables}/bin/iptables -w -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix"
+      "${pkgs.iptables}/bin/iptables -w -I INPUT 1 -p udp -m udp --dport 2055 -j kepler-ipfix"
+    ];
   };
 }

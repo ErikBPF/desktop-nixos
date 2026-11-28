@@ -57,3 +57,9 @@ def test_firewall_rules_are_removed_when_the_module_is_dropped():
         "iptables -X kepler-ipfix",
     ):
         assert rule in NETWORKING
+
+
+def test_jump_is_reinserted_after_tailscaled_restarts():
+    """ts-input lands at INPUT position 1 on every start; ours must stay first."""
+    assert "systemd.services.tailscaled.serviceConfig.ExecStartPost" in NETWORKING
+    assert "-I INPUT 1 -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
