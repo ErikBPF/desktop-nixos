@@ -19,10 +19,10 @@ def test_service_runs_goflow2_on_ipfix_port():
 def test_firewall_chain_is_source_restricted_and_idempotent():
     assert "iptables -N kepler-ipfix 2>/dev/null || true" in NETWORKING
     assert "iptables -F kepler-ipfix" in NETWORKING
-    assert "iptables -A kepler-ipfix -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT" in NETWORKING
+    assert "iptables -A kepler-ipfix -i ${uplink} -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT" in NETWORKING
+    assert "iptables -I INPUT 1 -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
     assert "iptables -A kepler-ipfix -j REJECT" in NETWORKING
     assert "iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true" in NETWORKING
-    assert "iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
 
 
 def test_2055_is_not_a_generic_allowed_udp_port():
