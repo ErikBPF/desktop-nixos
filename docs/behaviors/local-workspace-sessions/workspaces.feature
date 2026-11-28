@@ -37,11 +37,12 @@ Feature: Desktop windows attached to Kepler sessions
     And closing a window does not terminate the Kepler session
 
   Scenario: Wait for Kepler restore before creating sessions
-    Given Kepler's boot defaults service is still restoring its snapshot
+    Given Kepler's boot defaults service is queued or still restoring its snapshot
     When a desktop window starts
-    Then it waits for that service to finish
+    Then it waits through the queued and activating states
+    And it fails promptly when the service fails
+    And it checks the project directory only after the defaults are ready
     And it uses only the managed tmux server, never starting a second one
-    And it fails visibly when the managed server or defaults never become ready
 
   Scenario: Route new terminal applications
     When shell, Neovim, or Yazi is launched through a desktop shortcut

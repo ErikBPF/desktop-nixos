@@ -216,12 +216,80 @@ class WorkspaceBehavior(unittest.TestCase):
 
 
 class RemoteCommand(unittest.TestCase):
-    def test_refuses_a_missing_project_directory_before_tmux(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            project = dict(name="work", remoteDirectory=str(Path(temporary) / "absent"))
-            result = subprocess.run(["sh", "-c", APP.remote_command(project, "w1")], capture_output=True, text=True)
+    def run_remote(self, states, server_ready=False, create_directory=True):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        binaries = root / "bin"
+        binaries.mkdir()
+        state_file = root / "states"
+        state_file.write_text("\n".join(states) + "\n")
+        server_ready_file = root / "server-ready"
+        if server_ready:
+            server_ready_file.touch()
+        calls = root / "calls"
+        calls.touch()
+        stubs = {
+            "systemctl": f'''#!/bin/sh
+echo "systemctl $*" >> {calls}
+if [ "$1" = "--user" ]; then touch {server_ready_file}; exit 0; fi
+if [ "$1" = "is-active" ]; then
+  state=$(head -n1 {state_file})
+  tail -n +2 {state_file} > {state_file}.next && mv {state_file}.next {state_file}
+  printf '%s\\n' "$state"
+  [ "$state" = active ] && exit 0
+  exit 3
+fi
+exit 0
+''',
+            "tmux": f'''#!/bin/sh
+echo "tmux $*" >> {calls}
+if [ "$1" = "-N" ] && [ "$2" = "list-sessions" ]; then
+  [ -f {server_ready_file} ] && exit 0
+  exit 1
+fi
+exit 0
+''',
+            "sleep": "#!/bin/sh\nexit 0\n",
+        }
+        for name, text in stubs.items():
+            path = binaries / name
+            path.write_text(text)
+            path.chmod(0o700)
+        project = dict(name="work", remoteDirectory=str(root / "project"))
+        if create_directory:
+            (root / "project").mkdir()
+        environment = {**os.environ, "PATH": str(binaries) + os.pathsep + os.environ["PATH"]}
+        result = subprocess.run(["sh", "-c", APP.remote_command(project, "w1")],
+                                env=environment, capture_output=True, text=True)
+        return result, calls.read_text().splitlines()
+
+    def test_waits_through_queued_and_activating_defaults(self):
+        result, calls = self.run_remote(["inactive", "activating", "active"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[0], "systemctl is-active kepler-tmux-defaults")
+        self.assertEqual(calls.count("systemctl is-active kepler-tmux-defaults"), 3)
+        self.assertIn("systemctl --user start kepler-tmux.service", calls)
+        self.assertTrue(calls[-1].startswith("tmux -N new-session -A -s w1 -c "), calls[-1])
+
+    def test_failed_defaults_fail_promptly_without_starting_a_server(self):
+        result, calls = self.run_remote(["failed"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Kepler tmux defaults are not ready: failed", result.stderr)
+        self.assertNotIn("systemctl --user start kepler-tmux.service", calls)
+        self.assertFalse(any(call.startswith("tmux") for call in calls))
+
+    def test_refuses_a_missing_project_directory_after_defaults_are_active(self):
+        result, calls = self.run_remote(["active"], create_directory=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("Kepler project directory is unavailable", result.stderr)
+        self.assertEqual([call for call in calls if call.startswith("tmux")], [])
+
+    def test_ready_server_needs_no_restart(self):
+        result, calls = self.run_remote(["active"], server_ready=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("systemctl --user start kepler-tmux.service", calls)
+        self.assertTrue(any(call.startswith("tmux -N new-session -A -s w1") for call in calls))
 
 
 if __name__ == "__main__":

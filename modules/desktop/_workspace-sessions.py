@@ -23,18 +23,21 @@ def sessions(config):
 def remote_command(project, session):
     directory = project["remoteDirectory"]
     return (
-        f"directory={shlex.quote(directory)}; "
-        'if [ ! -d "$directory" ]; then '
-        'echo "Kepler project directory is unavailable: $directory" >&2; exit 1; fi; '
-        # Desktop login can race Kepler's boot restore. Wait for the seeding
-        # service, then only ever use the managed server (tmux -N never
-        # starts a competing one).
+        # Desktop login can race Kepler's boot restore, and an early login can
+        # still see the seeding job queued as inactive. Wait through inactive
+        # and activating, fail promptly on failed, then only ever use the
+        # managed server (tmux -N never starts a competing one). The directory
+        # check runs after readiness because /fast may not be mounted yet.
         'state=$(systemctl is-active kepler-tmux-defaults 2>/dev/null || true); '
         'waited=0; '
-        'while [ "$state" = activating ] && [ "$waited" -lt 240 ]; do sleep 0.5; waited=$((waited + 1)); '
+        'while { [ "$state" = inactive ] || [ "$state" = activating ]; } && [ "$waited" -lt 240 ]; do '
+        'sleep 0.5; waited=$((waited + 1)); '
         'state=$(systemctl is-active kepler-tmux-defaults 2>/dev/null || true); done; '
         'if [ "$state" != active ]; then '
         'echo "Kepler tmux defaults are not ready: $state" >&2; exit 1; fi; '
+        f"directory={shlex.quote(directory)}; "
+        'if [ ! -d "$directory" ]; then '
+        'echo "Kepler project directory is unavailable: $directory" >&2; exit 1; fi; '
         'if ! tmux -N list-sessions >/dev/null 2>&1; then systemctl --user start kepler-tmux.service; fi; '
         'waited=0; '
         'while ! tmux -N list-sessions >/dev/null 2>&1 && [ "$waited" -lt 240 ]; do sleep 0.5; waited=$((waited + 1)); done; '

@@ -24,7 +24,7 @@ intact.
 | Attach by name | `w1`/`l1` alias or window unit | One `ssh -t kepler` running `tmux -N new-session -A -s NAME -c REMOTE_DIR` |
 | Existing work | Existing exact named Kepler session | Attach preserves its processes, layout and starting folder |
 | Missing session | Name absent on Kepler | Created once in the project compute directory |
-| Restore race | Kepler boot defaults still activating | Bounded wait, then attach; never start an unmanaged server |
+| Restore race | Kepler boot defaults queued, activating or failed | Wait through queued/activating; fail promptly on failed; directory check runs after readiness; never start an unmanaged server |
 | Missing directory | Remote project directory absent | Fail before tmux commands; do not create repos or silently use another root |
 | Remote target | Local checkout moved or overridden | Kepler path stays at the configured compute directory |
 | Routing | IDs 2–4, 5–12, negative/special/outside | Work root, lab root, previous behavior respectively; mapped Yazi receives root directly |
@@ -34,10 +34,11 @@ intact.
 
 Readiness and persistence belong to Kepler (`kepler-tmux-persistence`): the
 managed server, snapshot restore and `l1`–`l10` / `w1`–`w10` boot defaults are
-tested by `tests/kepler-tmux-persistence`. The desktop waits for
-`kepler-tmux-defaults.service`, starts only the managed `kepler-tmux.service`
-when the server is absent, and uses `tmux -N` so it can never start a competing
-server.
+tested by `tests/kepler-tmux-persistence`. The desktop waits through the queued
+`inactive` and `activating` states of `kepler-tmux-defaults.service` for a
+bounded 120 s, fails promptly on `failed`, then validates the directory and
+starts only the managed `kepler-tmux.service` when the server is absent. It uses
+`tmux -N` so it can never start a competing server.
 
 Evaluated units must contain sixteen frontend services, no `tmux-save`/
 `tmux-save-shutdown` units or timer, and one not-started `desktop-tmux` migration

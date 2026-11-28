@@ -18,10 +18,12 @@ directories and reboot persistence
 
 - `modules/desktop/_workspace-sessions.py`: `bootstrap`/`save`/`restore` are
   replaced by `attach`, which execs `ssh -t kepler` with a remote script that
-  validates the project directory, waits for `kepler-tmux-defaults.service`,
-  starts only the managed `kepler-tmux.service` when the server is absent, and
-  runs `tmux -N new-session -A -s NAME -c REMOTE_DIR`. `-N` prevents an
-  unmanaged server from racing Kepler's snapshot restore.
+  waits through the queued `inactive` and `activating` states of
+  `kepler-tmux-defaults.service` (120 s bound, prompt failure on `failed`),
+  validates the project directory, starts only the managed
+  `kepler-tmux.service` when the server is absent, and runs
+  `tmux -N new-session -A -s NAME -c REMOTE_DIR`. `-N` prevents an unmanaged
+  server from racing Kepler's snapshot restore.
 - `modules/desktop/workspace-sessions.nix`: window services run
   `desktop-workspaces attach NAME`. Local Kepler targets are now explicit
   `remoteHomelabDirectory` / `remoteDataplatformDirectory` options, independent
@@ -39,7 +41,9 @@ directories and reboot persistence
 
 ## Evidence and limits
 
-- `tests/local-workspace-sessions/test_workspaces.py`: 13/13 pass.
+- `tests/local-workspace-sessions/test_workspaces.py`: 16/16 pass, including
+  the queued→activating→active wait, prompt `failed` exit, directory check
+  after readiness, and no server restart when it is already up.
 - `test_configuration.py`: 10/10 pass, including the sixteen-window assertion,
   the migration unit, absent save timer, and unchanged remote targets when the
   local homelab checkout is overridden to `/srv/homelab`.
