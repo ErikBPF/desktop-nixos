@@ -136,13 +136,26 @@ class FailureBoundaries(unittest.TestCase):
             self.assertEqual(voice.transcribe(Path('audio')), 'transcript')
             local.assert_not_called()
 
+    def test_transcript_metadata_names_the_backend_and_prompt(self):
+        with patch.object(voice, 'gateway', return_value={'text': 'gateway text'}), patch.object(voice, 'notify'):
+            self.assertEqual(voice.transcribe_with_metadata(Path('audio')),
+                             ('gateway text', voice.ASR_MODEL, False))
+        with patch.dict(voice.os.environ, {'VOICE_ASR_GLOSSARY': '1'}), \
+                patch.object(voice, 'gateway', return_value={'text': 'prompted'}), patch.object(voice, 'notify'):
+            self.assertEqual(voice.transcribe_with_metadata(Path('audio')),
+                             ('prompted', voice.ASR_MODEL, True))
+        with patch.object(voice, 'gateway', side_effect=urllib.error.URLError('offline')), \
+                patch.object(voice, 'local_transcribe', return_value='local'), patch.object(voice, 'notify'):
+            self.assertEqual(voice.transcribe_with_metadata(Path('audio')),
+                             ('local', 'local-parakeet', False))
+
     def test_failure_or_cancel_at_each_boundary_preserves_clipboard_and_removes_audio(self):
         for boundary in ('capture', 'transcribe', 'rewrite'):
             for error in (RuntimeError('unavailable'), voice.Cancelled()):
                 with self.subTest(boundary=boundary, error=type(error)), tempfile.TemporaryDirectory() as directory:
                     audio = Path(directory) / 'capture.wav'
                     audio.write_bytes(b'private')
-                    with patch.object(voice, 'capture', side_effect=error if boundary == 'capture' else None), patch.object(voice, 'transcribe', return_value='text', side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
+                    with patch.object(voice, 'capture', side_effect=error if boundary == 'capture' else None), patch.object(voice, 'transcribe_with_metadata', return_value=('text', 'test-model', False), side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
                         with self.assertRaises(type(error)): voice.dictate('context', Path(directory))
                     self.assertFalse(audio.exists())
                     self.assertFalse(any('wl-copy' in c.args[0] for c in commands.call_args_list))
@@ -167,7 +180,7 @@ class Capture(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             audio = Path(directory) / 'capture.wav'
             audio.write_bytes(b'partial private audio')
-            with patch.object(voice.subprocess, 'Popen', return_value=process), patch.object(voice.time, 'sleep'), patch.object(voice.STOP, 'wait', side_effect=bounded_wait), patch.object(voice, 'notify'), patch.object(voice, 'run') as commands, patch.object(voice, 'transcribe') as transcribe:
+            with patch.object(voice.subprocess, 'Popen', return_value=process), patch.object(voice.time, 'sleep'), patch.object(voice.STOP, 'wait', side_effect=bounded_wait), patch.object(voice, 'notify'), patch.object(voice, 'run') as commands, patch.object(voice, 'transcribe_with_metadata') as transcribe:
                 with self.assertRaisesRegex(RuntimeError, 'Recorder exited'):
                     voice.dictate('plain', Path(directory))
             process.wait.assert_called_once_with(timeout=3)
@@ -194,8 +207,8 @@ class Capture(unittest.TestCase):
             def transcribe(path):
                 self.assertIn('reaped', events)
                 self.assertEqual(path, audio)
-                return 'voice result'
-            with patch.object(voice.subprocess, 'Popen', side_effect=launch), patch.object(voice, 'run', return_value='idle') as commands, patch.object(voice, 'wait_for_stop'), patch.object(voice, 'transcribe', side_effect=transcribe), patch.object(voice, 'notify'):
+                return 'voice result', 'test-model', False
+            with patch.object(voice.subprocess, 'Popen', side_effect=launch), patch.object(voice, 'run', return_value='idle') as commands, patch.object(voice, 'wait_for_stop'), patch.object(voice, 'transcribe_with_metadata', side_effect=transcribe), patch.object(voice, 'notify'):
                 voice.dictate('plain', Path(directory))
             self.assertIn('capture', events, 'Capture must retain WAV for both backends')
             self.assertEqual([c.kwargs['input'] for c in commands.call_args_list if 'wl-copy' in c.args[0]], ['voice result'])

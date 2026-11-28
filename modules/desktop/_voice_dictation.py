@@ -3,8 +3,10 @@ import fcntl
 import http.client
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -148,12 +150,13 @@ def degraded(error):
     notify('Using local fallback', 'Check the LiteLLM credential.' if auth else 'LiteLLM unavailable or returned an invalid result.')
 
 
-def transcribe(audio):
+def transcribe_with_metadata(audio):
+    prompt_used = os.environ.get('VOICE_ASR_GLOSSARY') == '1'
     try:
         payload = {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}
         # Off by default: enable only after the documented 10-20 utterance
         # human-speech comparison shows it helps without hurting everyday speech.
-        if os.environ.get('VOICE_ASR_GLOSSARY') == '1':
+        if prompt_used:
             payload['prompt'] = ASR_PROMPT
         result = gateway('audio/transcriptions', payload, audio)
         text = result['text']
@@ -161,10 +164,14 @@ def transcribe(audio):
             raise ValueError('Invalid gateway transcript')
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         degraded(error)
-        return local_transcribe(audio)
+        return local_transcribe(audio), 'local-parakeet', False
     if not text.strip():
         raise RuntimeError('No speech detected')
-    return text.strip()
+    return text.strip(), ASR_MODEL, prompt_used
+
+
+def transcribe(audio):
+    return transcribe_with_metadata(audio)[0]
 
 
 def local_transcribe(audio):
@@ -247,6 +254,113 @@ def capture(audio):
             raise RuntimeError('Recording is empty, truncated or too long')
 
 
+def open_corpus_directory():
+    directory = corpus_directory()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        return os.open(directory, flags)
+    except FileNotFoundError:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return os.open(directory, flags)
+
+
+def copy_private(directory_fd, source, name, paths):
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+        paths.append(name)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+    try:
+        os.fchmod(descriptor, 0o600)
+    except Exception:
+        os.close(descriptor)
+        os.unlink(name, dir_fd=directory_fd)
+        raise
+    try:
+        with open(source, 'rb') as reader, os.fdopen(descriptor, 'wb') as writer:
+            shutil.copyfileobj(reader, writer)
+    except Exception:
+        os.unlink(name, dir_fd=directory_fd)
+        raise
+
+
+def write_private(directory_fd, name, data, paths):
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+        paths.append(name)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+    try:
+        os.fchmod(descriptor, 0o600)
+    except Exception:
+        os.close(descriptor)
+        os.unlink(name, dir_fd=directory_fd)
+        raise
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as writer:
+            writer.write(data)
+    except Exception:
+        os.unlink(name, dir_fd=directory_fd)
+        raise
+
+
+def publish(directory_fd, temporary, final, paths):
+    # Block SIGTERM only while linking and registering, not during the copy.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        os.link(temporary, final, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
+        paths.append(final)
+        os.unlink(temporary, dir_fd=directory_fd)
+        paths.remove(temporary)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def corpus_directory():
+    return Path(os.environ.get('VOICE_CORPUS_DIR') or Path.home() / 'Documents' / 'voice-corpus')
+
+
+def archive(audio, record, stem=None):
+    """Best-effort private copy of one capture plus its result metadata.
+
+    Disabled unless VOICE_CORPUS=1. Clipboard context is never recorded.
+    """
+    if os.environ.get('VOICE_CORPUS') != '1':
+        return
+    directory_fd = open_corpus_directory()
+    stem = stem or f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    wav_name, json_name = f'{stem}.wav', f'{stem}.json'
+    wav_tmp, json_tmp = f'.{stem}.wav.tmp', f'.{stem}.json.tmp'
+    paths = []
+    try:
+        os.fchmod(directory_fd, 0o700)
+        if audio.exists():
+            copy_private(directory_fd, audio, wav_tmp, paths)
+            try:
+                with wave.open(str(audio), 'rb') as recording:
+                    rate = recording.getframerate()
+                    if rate > 0:
+                        record['duration_s'] = round(recording.getnframes() / rate, 2)
+                        record['sample_rate'] = rate
+            except (wave.Error, EOFError, OSError):
+                pass
+        write_private(directory_fd, json_tmp, json.dumps(record, ensure_ascii=False, indent=1) + '\n', paths)
+        if wav_tmp in paths:
+            publish(directory_fd, wav_tmp, wav_name, paths)
+        publish(directory_fd, json_tmp, json_name, paths)
+    except Exception:
+        for name in paths:
+            try:
+                os.unlink(name, dir_fd=directory_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(directory_fd)
+
+
 def dictate(mode, directory):
     if STOP.is_set():
         raise Cancelled()
@@ -256,14 +370,27 @@ def dictate(mode, directory):
         if not context or len(context) > 12000:
             raise RuntimeError('Copy 1–12000 characters of context first')
     audio = directory / 'capture.wav'
+    record = {
+        'created_at': datetime.now(timezone.utc).isoformat(),
+        'mode': mode,
+        'status': 'failed',
+    }
+    cancelled = False
     try:
         capture(audio)
         notify('Processing', 'Clipboard changes only when the result is ready.')
-        text = transcribe(audio)
+        text, backend, prompt_used = transcribe_with_metadata(audio)
         if not text.strip():
             raise RuntimeError('No speech detected')
+        record['asr_model'] = backend
+        record['asr_prompt'] = prompt_used
+        record['asr_text'] = text
         if mode == 'context':
             text = rewrite(text, context)
+            if os.environ.get('VOICE_CORPUS_REWRITE') == '1':
+                # Opt-in only: a rewrite can quote the copied context.
+                record['rewrite_text'] = text
+                record['rewrite_may_include_context'] = True
         if not text.strip():
             raise RuntimeError('Empty result')
         # The selection owner must outlive this worker's systemd service.
@@ -273,8 +400,22 @@ def dictate(mode, directory):
             run(['systemd-run', '--user', '--scope', '--quiet', '--collect', 'wl-copy'], input=text, discard=True)
         finally:
             signal.signal(signal.SIGTERM, previous)
+        record['status'] = 'ok'
         notify('Copied', 'Dictation is ready to paste.')
+    except Cancelled:
+        cancelled = True
+        raise
+    except Exception as error:
+        record['error'] = (str(error) if isinstance(error, RuntimeError) else type(error).__name__) or type(error).__name__
+        raise
     finally:
+        if not cancelled:
+            try:
+                archive(audio, record)
+            except Cancelled:
+                pass
+            except Exception:
+                notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
         audio.unlink(missing_ok=True)
 
 
