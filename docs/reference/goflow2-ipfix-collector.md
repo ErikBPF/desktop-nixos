@@ -150,7 +150,7 @@ counter does not:
 
 ```bash
 # On another LAN host.
-nc -u -w1 192.168.10.230 2055 </dev/null || true
+printf 'goflow2-probe' | nc -u -w1 192.168.10.230 2055 || true
 
 # On kepler.
 sudo iptables -L kepler-ipfix -v -n

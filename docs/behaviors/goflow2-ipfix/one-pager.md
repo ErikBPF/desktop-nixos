@@ -76,8 +76,10 @@ startup.
 
 The coordinator enables gateway IPFIX export to `192.168.10.230:2055` after
 this collector is deployed. Then run the on-host checks in the reference,
-confirm `version="10"` traffic, and compare the observed export volume with the
-gateway counters before treating the path as complete.
+confirm that the v10 template and data-flowset counters advance before treating
+receipt as complete. Traffic accounting cannot come from these counters: the
+collector discards records and `goflow2_flow_traffic_bytes_total` counts IPFIX
+envelope bytes, so volume agreement is deferred until record retention exists.
 
 ## Risks and recovery
 

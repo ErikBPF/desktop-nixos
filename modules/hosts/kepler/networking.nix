@@ -26,6 +26,13 @@
           iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true
           iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix
         '';
+        # The jump sits in INPUT, outside the chains the firewall module owns,
+        # so switching to a generation without this module has to remove it.
+        extraStopCommands = ''
+          iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true
+          iptables -F kepler-ipfix 2>/dev/null || true
+          iptables -X kepler-ipfix 2>/dev/null || true
+        '';
         allowedTCPPorts = [
           22 # SSH (already open via openssh module, explicit for clarity)
           22000 # syncthing

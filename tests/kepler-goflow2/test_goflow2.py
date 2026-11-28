@@ -46,3 +46,14 @@ def test_no_credentials_in_collector_sources():
     )
     assert not pattern.search(MODULE)
     assert not pattern.search(MONITORING)
+
+
+def test_firewall_rules_are_removed_when_the_module_is_dropped():
+    """The INPUT jump is outside nixos-fw, so stopping must clean it up."""
+    assert "extraStopCommands" in NETWORKING
+    for rule in (
+        "iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix",
+        "iptables -F kepler-ipfix",
+        "iptables -X kepler-ipfix",
+    ):
+        assert rule in NETWORKING
