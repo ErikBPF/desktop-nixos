@@ -30,10 +30,18 @@ Feature: Desktop windows attached to Kepler sessions
     And no commands are replayed into its panes
 
   Scenario: Keep the local desktop independent
-    Given the local desktop has no project tmux server
-    When a window opens or closes
-    Then no local w1/l1 session is created or copied
+    Given the pre-change local tmux server is still running
+    When the remote-attach configuration is activated
+    Then the local server keeps its panes as a not-started migration unit
+    And no window or alias requires that local server
     And closing a window does not terminate the Kepler session
+
+  Scenario: Wait for Kepler restore before creating sessions
+    Given Kepler's boot defaults service is still restoring its snapshot
+    When a desktop window starts
+    Then it waits for that service to finish
+    And it uses only the managed tmux server, never starting a second one
+    And it fails visibly when the managed server or defaults never become ready
 
   Scenario: Route new terminal applications
     When shell, Neovim, or Yazi is launched through a desktop shortcut

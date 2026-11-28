@@ -20,6 +20,7 @@ in {
       {
         name = "dataplatform";
         directory = config.homelab.desktopWorkspaces.dataplatformDirectory;
+        remoteDirectory = config.homelab.desktopWorkspaces.remoteDataplatformDirectory;
         # Routing range for `launch shell|nvim|yazi` by active workspace.
         workspaces = lib.range 2 4;
         # Workspace that owns this project's eight window sessions.
@@ -30,6 +31,7 @@ in {
       {
         name = "homelab";
         directory = config.homelab.desktopWorkspaces.homelabDirectory;
+        remoteDirectory = config.homelab.desktopWorkspaces.remoteHomelabDirectory;
         workspaces = lib.range 5 12;
         workspace = 7;
         prefix = "l";
@@ -50,12 +52,7 @@ in {
     projects;
     manifest = pkgs.writeText "desktop-workspaces.json" (builtins.toJSON {
       remoteHome = "/home/${flakeConfig.username}";
-      projects = map (project:
-        project
-        // {
-          remoteDirectory = "/fast/compute/${flakeConfig.username}/Documents/${lib.removePrefix "${config.home.homeDirectory}/Documents/" project.directory}";
-        })
-      projects;
+      inherit projects;
     });
     coordinator = pkgs.writeShellApplication {
       name = "desktop-workspaces";
@@ -351,6 +348,25 @@ in {
         default = "${config.home.homeDirectory}/Documents/nstech/dataplatform";
         description = "Dataplatform checkout used by the ow backend.";
       };
+      # Keep these in sync with the seeder paths in
+      # modules/hosts/kepler/tmux-persistence.nix. They are independent of the
+      # local checkout because the local desktop is only an SSH client here.
+      remoteHomelabDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "/fast/compute/${config.home.username}/Documents/erik/homelab";
+        description = "Homelab checkout on Kepler used by the l1..l8 sessions.";
+      };
+      remoteDataplatformDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "/fast/compute/${config.home.username}/Documents/nstech/dataplatform";
+        description = "Dataplatform checkout on Kepler used by the w1..w8 sessions.";
+      };
+      projects = lib.mkOption {
+        type = lib.types.listOf lib.types.raw;
+        internal = true;
+        readOnly = true;
+        description = "Generated project/window mapping handed to the coordinator.";
+      };
     };
 
     # Inspectable projection of the generated backend profiles (tests and ops).
@@ -361,6 +377,7 @@ in {
       description = "Generated three-level OpenCode profiles per workspace backend.";
     };
     config = {
+      homelab.desktopWorkspaces.projects = projects;
       programs.opencode-backends.profiles = profiles;
       # Permission-only repair: never create, open, or import the preserved V1 DB.
       home.activation.protectLegacyOpencodeHomelab = lib.hm.dag.entryAfter ["writeBoundary"] ''
@@ -412,8 +429,32 @@ in {
         })
         sessions));
 
+      # Migration unit: Home Manager's sd-switch stops removed units, so keep
+      # the pre-2026-11-28 local server and its panes alive across activation.
+      # Nothing starts or requires it; it is not part of the boot path.
+      xdg.configFile."tmux/desktop-workspaces.conf".text = ''
+        source-file "${config.xdg.configHome}/tmux/tmux.conf"
+        set-option -s exit-empty off
+        set-option -g destroy-unattached off
+      '';
+
       systemd.user.services =
-        builtins.listToAttrs (map ({
+        {
+          desktop-tmux = {
+            Unit = {
+              Description = "Persistent desktop tmux server (retired migration)";
+              X-SwitchMethod = "keep-old";
+            };
+            Service = {
+              ExecStart = "${pkgs.tmux}/bin/tmux -D -L workspace-desktop -f ${config.xdg.configHome}/tmux/desktop-workspaces.conf";
+              Environment = ["PATH=${servicePath}"];
+              UnsetEnvironment = ["TMUX"];
+              Restart = "on-failure";
+              RestartSec = 2;
+            };
+          };
+        }
+        // builtins.listToAttrs (map ({
           project,
           package,
         }:

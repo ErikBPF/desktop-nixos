@@ -12,7 +12,8 @@ intact.
 - `desktop-workspaces attach SESSION`, `recover`, `remote`, and
   `launch shell|nvim|yazi`.
 - Config: existing project/root/workspace mapping, per-project window `prefix`/`count`,
-  and each project's `remoteDirectory` on Kepler.
+  separate local checkout and Kepler `remoteHomelabDirectory` /
+  `remoteDataplatformDirectory`, plus the internal `projects` projection.
 - `python3 -m unittest discover -s tests/local-workspace-sessions -v` binds behavior
   and evaluated Nix configuration. No Gherkin parser or new test framework.
 
@@ -20,10 +21,12 @@ intact.
 
 | Scenario | Input | Observable result |
 | --- | --- | --- |
-| Attach by name | `w1`/`l1` alias or window unit | One `ssh -t kepler` running `tmux new-session -A -s NAME -c REMOTE_DIR` |
+| Attach by name | `w1`/`l1` alias or window unit | One `ssh -t kepler` running `tmux -N new-session -A -s NAME -c REMOTE_DIR` |
 | Existing work | Existing exact named Kepler session | Attach preserves its processes, layout and starting folder |
 | Missing session | Name absent on Kepler | Created once in the project compute directory |
+| Restore race | Kepler boot defaults still activating | Bounded wait, then attach; never start an unmanaged server |
 | Missing directory | Remote project directory absent | Fail before tmux commands; do not create repos or silently use another root |
+| Remote target | Local checkout moved or overridden | Kepler path stays at the configured compute directory |
 | Routing | IDs 2–4, 5–12, negative/special/outside | Work root, lab root, previous behavior respectively; mapped Yazi receives root directly |
 | Recovery | Login/shortcut repeated or concurrent | Same sixteen frontend unit names; one window per unit; no application restart |
 | Application exit | Window closes | Kepler session persists; no local copy or restart |
@@ -31,12 +34,18 @@ intact.
 
 Readiness and persistence belong to Kepler (`kepler-tmux-persistence`): the
 managed server, snapshot restore and `l1`–`l10` / `w1`–`w10` boot defaults are
-tested by `tests/kepler-tmux-persistence`. The desktop only composes the SSH
-command; it never starts, probes or snapshots a local tmux server.
+tested by `tests/kepler-tmux-persistence`. The desktop waits for
+`kepler-tmux-defaults.service`, starts only the managed `kepler-tmux.service`
+when the server is absent, and uses `tmux -N` so it can never start a competing
+server.
 
-Evaluated units must contain sixteen frontend services and no `desktop-tmux`,
-`tmux-save`, `tmux-save-shutdown` or `tmux-save` timer. Frontends are PartOf
-`graphical-session.target`, never restart on close, and carry no local
+Evaluated units must contain sixteen frontend services, no `tmux-save`/
+`tmux-save-shutdown` units or timer, and one not-started `desktop-tmux` migration
+unit. Home Manager's `sd-switch` stops removed units even when their old
+`X-SwitchMethod` is `keep-old`, so keeping that unit definition preserves the
+running local server and its panes through activation. The migration unit has no
+install target and no window requires it, so it never starts at boot. Frontends
+are PartOf `graphical-session.target`, never restart on close, and carry no local
 `Requires`/`After` backend. Only Endeavour and Challenger opt in; Kepler imports
 the module with `enable = false` for its backends.
 
@@ -51,8 +60,8 @@ Live acceptance requires Kepler reachable and `/fast` mounted; an unreachable
 host fails visibly in the window, with no local fallback. Kepler's own boot
 seeding means the first attach after boot may create a name that the seeder has
 not reached yet; the attach is idempotent either way. Local `w1`/`l1` sessions
-that are still running at activation are not killed; they remain on the old
-local server until the user retires them.
+that are still running at activation stay on the migration server until the user
+retires them (`tmux -L workspace-desktop attach`).
 
 Required checks: focused tests, `just lint`, `just fmt-check`,
 `just docs-check`, `just structure-check`, and the Endeavour dry-build. No local

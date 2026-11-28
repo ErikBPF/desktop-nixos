@@ -100,7 +100,8 @@ class WorkspaceBehavior(unittest.TestCase):
             command = execute.call_args.args[1]
             self.assertEqual(command[:3], ["ssh", "-t", "kepler"])
             self.assertIn(f"directory={shlex.quote(project['remoteDirectory'])}", command[3])
-            self.assertIn(f"new-session -A -s {shlex.quote(name)}", command[3])
+            self.assertIn(f"tmux -N new-session -A -s {shlex.quote(name)}", command[3])
+            self.assertIn("kepler-tmux-defaults", command[3])
             self.assertIn('-c "$directory"', command[3])
 
     def test_unknown_session_never_starts_ssh(self):
