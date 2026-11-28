@@ -74,10 +74,14 @@ Evidence: 10 microphone-priority tests, 18 gateway tests, 16 controller tests, t
 
 Multilingual probes through the gateway used synthetic espeak audio and are not a recognition claim. `whisper-pt-br` returned usable Portuguese and perfect English in 0.8–2.2 seconds; `parakeet-tdt-v3` was worse on the Portuguese sample and ignores `language` and `prompt` on this server. `qwen3.8-flash-next` rewrote the mixed Portuguese/English request in 0.9–1.1 seconds, preserving `Az CLI`, `Spark Connect`, `prod`, `tá`, and `sem alterar nada`, with zero reasoning tokens under `reasoning_effort: none`. No glossary prompt is shipped because no human-speech measurement supports it yet. Qualify a glossary with 10–20 recorded multilingual utterances before enabling one.
 
-## ASR term glossary — 2026-11-28
+## ASR glossary, language and dictionary — 2026-11-28
 
-Plain dictation now sends a Portuguese glossary as the whisper prompt: Azure CLI, az cli, Spark Connect, cluster de produção, kubectl, Kubernetes, LiteLLM, OpenBao, Terraform, Argo CD, NixOS, Hyprland. Measured on a neural pt-BR sample of the user's phrase: "Spark Connect" went 0/3 to 3/3 and "cluster" replaced "custeiro" in 3/3; a pure-PT control sentence was unchanged. "Az CLI" was still transcribed as "A151" on that synthetic voice, so term capture is not fixed for every brand name. Real-microphone qualification is pending.
+Plain dictation can send a Portuguese glossary as the whisper prompt, but it is opt-in (`VOICE_ASR_GLOSSARY=1`) pending the documented 10-20 recorded-utterance comparison. The candidate list comes from the `dataplatform` and homelab repositories: Azure CLI, Spark, PySpark, Spark Connect, Databricks, Delta Lake, Iceberg, Airflow, Kafka, Kubernetes, Argo CD, Terraform, Helm, kubectl, DataPlatform, UDR, EDR, GDR, PDL, PBI, Cube, ODCS, bronze, silver, gold, dagfactory, LiteLLM, OpenBao, Harbor, Grafana, NixOS, Hyprland.
 
-A rewrite example ("Az CLI" must not become "CLI do Azure") was tested and rejected: it made `qwen3.8-flash-next` return degenerate text in 6/6 trials. The existing language-mix clause stays and preserved "Az cli" in 6/6 trials. The remaining limitation is ASR capture, not rewrite translation.
+On a neural pt-BR sample of the reported phrase, enabling the glossary moved "Spark Connect" from 0/3 to 3/3 and "cluster" from 0/3 to 3/3; a pure-PT control sentence was unchanged. "Az CLI" was still transcribed as "A151" on that synthetic voice, so brand-name capture is not fixed. Real-microphone qualification is pending.
 
-Evidence: 18 gateway tests, 16 controller tests, two wire tests, Alejandra formatting. The live gateway accepted the glossary prompt and returned the expected transcript.
+The `whisper-pt-br` route is a name, not a language constraint: Speaches sets no `WHISPER__LANGUAGE`, and the client omits `language`. On the same neural samples, omitted, `auto`, and `pt` produced identical transcripts; only `en` forced English. No language parameter is added.
+
+A rewrite example ("Az CLI" must not become "CLI do Azure") was tested and rejected: it made `qwen3.8-flash-next` return degenerate text in 6/6 trials. The existing language-mix clause stays and preserved "Az cli" in 6/6 trials.
+
+Evidence: 18 gateway tests, 16 controller tests, two wire tests, Alejandra formatting. The live gateway accepted the opt-in glossary prompt and returned the expected transcript.
