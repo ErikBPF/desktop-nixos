@@ -397,10 +397,16 @@ def dictate(mode, directory):
         raise
     finally:
         if not cancelled:
+            # Ignore a stop signal while publishing: rollback bookkeeping must
+            # stay consistent between link creation and path registration.
+            previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
             try:
-                archive(audio, record)
-            except Exception:
-                notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
+                try:
+                    archive(audio, record)
+                except Exception:
+                    notify('Corpus not saved', 'Check the voice-corpus directory and free space.')
+            finally:
+                signal.signal(signal.SIGTERM, previous)
         audio.unlink(missing_ok=True)
 
 

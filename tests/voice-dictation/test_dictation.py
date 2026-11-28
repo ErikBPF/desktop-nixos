@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 import json
+import signal
 import sys
 import struct
 import subprocess
@@ -328,6 +329,27 @@ class Corpus(unittest.TestCase):
                     voice.dictate('context', pathlib.Path(directory))
             self.assertFalse(corpus.exists())
             self.assertFalse(pathlib.Path(directory, 'capture.wav').exists())
+
+    def test_archive_is_not_interrupted_by_sigterm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory, 'corpus')
+            hits = []
+            def handler(*_):
+                raise AssertionError('SIGTERM reached the archive')
+            def probe(_audio, _record):
+                os.kill(os.getpid(), signal.SIGTERM)
+                hits.append(True)
+            previous = signal.signal(signal.SIGTERM, handler)
+            try:
+                with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                        patch.object(voice, 'capture', side_effect=self.make_wav), \
+                        patch.object(voice, 'transcribe_with_metadata', return_value=('texto', 'test-model', False)), \
+                        patch.object(voice, 'run', return_value=''), \
+                        patch.object(voice, 'archive', side_effect=probe), patch.object(voice, 'notify'):
+                    voice.dictate('plain', pathlib.Path(directory))
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+            self.assertTrue(hits)
 
     def test_zero_rate_wav_keeps_audio_and_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:
