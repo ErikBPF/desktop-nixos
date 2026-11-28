@@ -17,10 +17,10 @@ def test_service_runs_goflow2_on_ipfix_port():
 
 
 def test_firewall_chain_is_source_restricted_and_idempotent():
-    assert "iptables -N kepler-ipfix 2>/dev/null || true" in NETWORKING
-    assert "iptables -F kepler-ipfix" in NETWORKING
+    assert "iptables -N kepler-ipfix" in NETWORKING
+    assert "iptables -F kepler-ipfix 2>/dev/null || true" in NETWORKING
     assert "iptables -A kepler-ipfix -i ${uplink} -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT" in NETWORKING
-    assert "iptables -I INPUT 1 -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
+    assert "iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
     assert "iptables -A kepler-ipfix -j REJECT" in NETWORKING
     assert "iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix 2>/dev/null || true" in NETWORKING
 
@@ -59,7 +59,13 @@ def test_firewall_rules_are_removed_when_the_module_is_dropped():
         assert rule in NETWORKING
 
 
-def test_jump_is_reinserted_after_tailscaled_restarts():
-    """ts-input lands at INPUT position 1 on every start; ours must stay first."""
-    assert "systemd.services.tailscaled.serviceConfig.ExecStartPost" in NETWORKING
-    assert "-I INPUT 1 -p udp -m udp --dport 2055 -j kepler-ipfix" in NETWORKING
+def test_raw_table_drops_foreign_ipfix_before_any_accept():
+    """raw PREROUTING runs before every filter accept, including ts-input."""
+    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -s 192.168.10.1/32 -j DROP" in NETWORKING
+    assert "iptables -t raw -I PREROUTING 1 -p udp -m udp --dport 2055 ! -i ${uplink} -j DROP" in NETWORKING
+    assert "iptables -t raw -D PREROUTING" in NETWORKING
+
+
+def test_startup_hook_does_not_gate_tailscaled():
+    """ExecStartPost must not be able to fail tailscaled when the chain is absent."""
+    assert "services.tailscaled.serviceConfig.ExecStartPost" not in NETWORKING

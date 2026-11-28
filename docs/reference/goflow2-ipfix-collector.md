@@ -144,17 +144,22 @@ journalctl -u alloy -n 50 --no-pager | grep -i goflow2
 curl -fsS 'https://prometheus.homelab.pastelariadev.com/api/v1/query?query=goflow2_flow_process_nf_total'
 ```
 
-A source that is not the gateway must be rejected. Run this on another LAN
-host, then check that the `REJECT` packet counter moves and the `ACCEPT`
-counter does not:
+A source that is not the gateway must be dropped. The raw table drops such
+packets before any filter accept, so the counter to watch is the `raw`
+`PREROUTING` DROP, not the filter chain's `REJECT`:
 
 ```bash
 # On another LAN host.
 printf 'goflow2-probe' | nc -u -w1 192.168.10.230 2055 || true
 
 # On kepler.
-sudo iptables -L kepler-ipfix -v -n
+sudo iptables -t raw -L PREROUTING -v -n
+sudo iptables -L kepler-ipfix -v -n   # ACCEPT counter must not move
 ```
+
+The raw rules make the restriction independent of INPUT ordering: even if
+another subsystem inserts an earlier accept, a packet that is not from
+192.168.10.1 on the LAN interface never reaches the filter table.
 
 Reverting the gateway export and stopping the unit leaves the host unchanged:
 `sudo systemctl stop goflow2`. The firewall chain remains declaratively managed
