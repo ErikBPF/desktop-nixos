@@ -3,8 +3,8 @@ import fcntl
 import http.client
 import json
 import os
-import re
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -18,6 +18,7 @@ import wave
 
 STOP = threading.Event()
 MODEL = 'qwen3.5:4b'
+ASR_MODEL = 'whisper-pt-br'
 GATEWAY = 'https://litellm.homelab.pastelariadev.com/v1'
 NOTIFICATION_ID = '0'
 
@@ -143,7 +144,7 @@ def degraded(error):
 
 def transcribe(audio):
     try:
-        result = gateway('audio/transcriptions', {'model': 'whisper-pt-br', 'response_format': 'json', 'max_fallbacks': '0'}, audio)
+        result = gateway('audio/transcriptions', {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}, audio)
         text = result['text']
         if not isinstance(text, str) or len(text) > 20000:
             raise ValueError('Invalid gateway transcript')
@@ -157,15 +158,38 @@ def transcribe(audio):
 
 def local_transcribe(audio):
     output = run(['voxtype', '--quiet', 'transcribe', str(audio)], timeout=120)
-    preamble, separator, text = output.partition('\n\n')
-    pattern = (r'Loading audio file: [^\n]+\nAudio format: 16000 Hz, 1 channel\(s\), Int\n'
-               r'Processing [0-9]+ samples \([0-9.]+s\)\.\.\.'
-               r'(?:\nVAD: [0-9.]+s speech \([0-9.]+% of audio\))?')
-    if 'No speech detected, skipping transcription.' in preamble:
-        raise RuntimeError('No speech detected')
-    if not separator or not re.fullmatch(pattern, preamble) or not text.strip() or len(text) > 20000:
+    # Voxtype prints a three-line banner, an optional VAD line, a blank line,
+    # then the transcript. Anything before the Processing line is diagnostic.
+    # Parsing from that marker tolerates extra warnings that a full-match
+    # banner check discarded along with a good transcript.
+    lines = output.splitlines()
+    marker = next((index for index, line in enumerate(lines)
+                   if re.fullmatch(r'Processing \d+ samples \(\d+(?:\.\d+)?s\)\.\.\.', line)), None)
+    if marker is None:
+        # No Processing line: either a no-speech diagnostic or a real failure.
+        if 'No speech detected, skipping transcription.' in output:
+            raise RuntimeError('No speech detected')
         raise RuntimeError('Local transcriber did not produce a valid result')
-    return text.strip()
+    banner = lines[:marker + 1]
+    if any('No speech detected, skipping transcription.' in line for line in banner):
+        raise RuntimeError('No speech detected')
+    rest = lines[marker + 1:]
+    # Consume diagnostic lines up to the blank separator. The phrase may appear
+    # in the banner or in a VAD diagnostic, but a transcript that quotes it
+    # must survive.
+    diagnostics = []
+    while rest and rest[0].strip():
+        diagnostics.append(rest.pop(0))
+    if any('No speech detected, skipping transcription.' in line for line in diagnostics):
+        raise RuntimeError('No speech detected')
+    # The banner block ends with a blank line. Without it, a runtime diagnostic
+    # would be copied as if it were the transcript.
+    if not rest:
+        raise RuntimeError('Local transcriber did not produce a valid result')
+    text = '\n'.join(rest[1:]).strip()
+    if not text or len(text) > 20000:
+        raise RuntimeError('Local transcriber did not produce a valid result')
+    return text
 
 
 def wait_for_stop(process):
@@ -186,6 +210,10 @@ def capture(audio):
         time.sleep(0.1)
         if process.poll() is not None:
             raise RuntimeError('Recorder did not start')
+        # A second shortcut press can arrive while the recorder is starting.
+        # Treat it as cancellation instead of recording an empty file.
+        if STOP.is_set():
+            raise Cancelled()
         notify('Recording', 'Press the shortcut again to stop; Super+Ctrl+I cancels.')
         wait_for_stop(process)
     finally:
@@ -209,6 +237,8 @@ def capture(audio):
 
 
 def dictate(mode, directory):
+    if STOP.is_set():
+        raise Cancelled()
     context = ''
     if mode == 'context':
         context = run(['wl-paste', '--no-newline', '--type', 'text'], timeout=3)
@@ -240,18 +270,28 @@ def dictate(mode, directory):
 def control(mode):
     runtime = Path(os.environ['XDG_RUNTIME_DIR']) / 'voice-dictation'
     runtime.mkdir(mode=0o700, exist_ok=True)
+    ready = runtime / 'ready'
     with (runtime / 'control.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         units = ['voice-dictation@plain.service', 'voice-dictation@context.service']
         if mode == 'cancel':
+            ready.unlink(missing_ok=True)
             run(['systemctl', '--user', 'stop', *units])
             return
         for unit in units:
             state = run(['systemctl', '--user', 'show', '-p', 'ActiveState', '--value', unit])
-            if state in ('active', 'activating'):
+            if state not in ('active', 'activating'):
+                continue
+            if state == 'active' and ready.exists():
                 # Signal only the Python worker; never its transcriber child.
                 run(['systemctl', '--user', 'kill', '--kill-whom=main', '--signal=SIGUSR1', unit])
-                return
+            else:
+                # The worker has not installed its SIGUSR1 handler yet, or is
+                # still activating. A signal now would kill it with the default
+                # disposition and trip the start limit; stop it instead.
+                run(['systemctl', '--user', 'stop', unit])
+            return
+        ready.unlink(missing_ok=True)
         run(['systemctl', '--user', 'start', f'voice-dictation@{mode}.service'])
 
 
@@ -269,10 +309,18 @@ def main():
     signal.signal(signal.SIGTERM, cancel)
     runtime = Path(os.environ['XDG_RUNTIME_DIR']) / 'voice-dictation'
     runtime.mkdir(mode=0o700, exist_ok=True)
+    ready = runtime / 'ready'
     with (runtime / 'capture.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with tempfile.TemporaryDirectory(prefix='capture-', dir=runtime) as directory:
-            dictate(mode, Path(directory))
+        # Published only after the SIGUSR1 handler exists and this worker owns
+        # capture, so the controller can tell "safe to signal" from "starting".
+        # The capture lock is held until exit, so no successor can share it.
+        try:
+            ready.touch(mode=0o600)
+            with tempfile.TemporaryDirectory(prefix='capture-', dir=runtime) as directory:
+                dictate(mode, Path(directory))
+        finally:
+            ready.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':
