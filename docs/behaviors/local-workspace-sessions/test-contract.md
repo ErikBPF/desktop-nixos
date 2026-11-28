@@ -1,70 +1,76 @@
-# Independent workspace sessions: test contract
+# Desktop workspace sessions: test contract
 
-**Status:** Corrected behavior authorized, RED anchored in `593b697`, GREEN and live recovery verified on 2026-09-12. Renamed to sixteen plain-shell windows (w1–w8 / l1–l8) and review windows removed on 2026-09-20. tmux-resurrect persistence (restore at server start, systemd timer and shutdown saves) added on 2026-09-20.
+**Status:** Local sessions replaced by Kepler attachments on 2026-11-28. The earlier independent-local-session behavior (2026-09-12) and tmux-resurrect persistence (2026-09-20) are retired. Kepler owns session creation, cwd and reboot persistence.
 
 Source: [human seed](behavior.md), [decision and plan](../../proposals/2026-09-12-local-workspace-sessions.md),
-and [scenarios](workspaces.feature). The latest user correction supersedes grouped
-Herdr panes and the coding-agent/review composition. Keep the original seed and
-current live work intact.
+and [scenarios](workspaces.feature). The latest user correction supersedes the
+local tmux server and its snapshots. Keep the original seed and current live work
+intact.
 
 ## Public seams
 
-- `desktop-workspaces bootstrap SESSION`, `recover`, `save`, `restore`, and
+- `desktop-workspaces attach SESSION`, `recover`, `remote`, and
   `launch shell|nvim|yazi`.
 - Config: existing project/root/workspace mapping, per-project window `prefix`/`count`,
-  explicit `shell` path, and the resurrect plugin/directory.
+  separate local checkout and Kepler `remoteHomelabDirectory` /
+  `remoteDataplatformDirectory`, plus the internal `projects` projection.
 - `python3 -m unittest discover -s tests/local-workspace-sessions -v` binds behavior
-  and evaluated Nix configuration. `smoke.py` uses an isolated native tmux server
-  and no real applications. No Gherkin parser or new test framework.
+  and evaluated Nix configuration. No Gherkin parser or new test framework.
 
 ## Examples and invariants
 
 | Scenario | Input | Observable result |
 | --- | --- | --- |
-| Independent default windows | Each project, prefix+1..8 | Sixteen exact named sessions; one initial pane each; correct project cwd |
-| Attach by name | `w1`/`l1` alias | Attaches the local session, creating it once via bootstrap if absent |
-| Preserve existing work | Existing exact named session, arbitrary layout/cwd | No new-session, kill, respawn, rename, send-keys, or layout replacement |
-| Backend ownership | Backend unavailable, then ready | Bounded show-options polling; every call uses -N and the dedicated socket |
+| Attach by name | `w1`/`l1` alias or window unit | One `ssh -t kepler` running `tmux -N new-session -A -s NAME -c REMOTE_DIR` |
+| Existing work | Existing exact named Kepler session | Attach preserves its processes, layout and starting folder |
+| Missing session | Name absent on Kepler | Created once in the project compute directory |
+| Restore race | Kepler boot defaults queued, activating or failed | Wait through queued/activating; fail promptly on failed; directory check runs after readiness; never start an unmanaged server |
+| Concurrent windows | Two windows, managed service already starting | Both run `systemctl --user start`; it joins the running job and returns only after restore; a failed start aborts before attach |
+| Missing directory | Remote project directory absent | Fail before tmux commands; do not create repos or silently use another root |
+| Remote target | Local checkout moved or overridden | Kepler path stays at the configured compute directory |
 | Routing | IDs 2–4, 5–12, negative/special/outside | Work root, lab root, previous behavior respectively; mapped Yazi receives root directly |
-| Recovery | Login/shortcut repeated or concurrent | Same sixteen frontend unit names; one process/window per unit; no application restart |
-| Missing root | Project directory absent | Fail before tmux commands; do not create repos or silently use another root |
-| Application exit | Shell exits normally | Session persists; no automatic restart |
-| Reboot persistence | Snapshot present, then server start | Restore runs in-server before window bootstrap; saves target the dedicated socket; absent snapshot is a no-op |
+| Recovery | Login/shortcut repeated or concurrent | Same sixteen frontend unit names; one window per unit; no application restart |
+| Application exit | Window closes | Kepler session persists; no local copy or restart |
 | Safe transition | Existing four Herdr backends | Same unit names and keep-old; old attachment clients may close, backends survive |
 
-The dedicated backend is `tmux -D -L workspace-desktop -f CONFIG`, without an
-extra command after `-D`. All clients/coordinator calls use `tmux -N -L workspace-desktop`.
-Readiness checks the server, not whether it already has sessions. Match session
-names exactly with `has-session -t =NAME`; creation is detached in an explicit cwd.
-Every session is a plain shell; no session starts an application.
+Readiness and persistence belong to Kepler (`kepler-tmux-persistence`): the
+managed server, snapshot restore and `l1`–`l10` / `w1`–`w10` boot defaults are
+tested by `tests/kepler-tmux-persistence`. The desktop waits through the queued
+`inactive` and `activating` states of `kepler-tmux-defaults.service` for a
+bounded 120 s and fails promptly on `failed`. It then validates the directory
+and always runs `systemctl --user start kepler-tmux.service`. A start on an
+active unit is a no-op. A start on an activating unit joins the running job and
+returns only after the restore finishes. A failed start aborts the attach. The
+desktop uses `tmux -N` so it can never start a competing server.
 
-Evaluated units must contain one tmux backend and sixteen frontend services.
-Frontends Require/After the backend, initialize in ExecStartPre, and never restart
-on close. Backend has keep-old and no graphical/frontend PartOf/BindsTo. Its
-config prevents exit on empty/unattached sessions. Retain four old Herdr backend
-units with keep-old; no old Herdr frontend units remain. Only Endeavour opts in.
+Evaluated units must contain sixteen frontend services, no `tmux-save`/
+`tmux-save-shutdown` units or timer, and one not-started `desktop-tmux` migration
+unit. Home Manager's `sd-switch` stops removed units even when their old
+`X-SwitchMethod` is `keep-old`, so keeping that unit definition preserves the
+running local server and its panes through activation. The migration unit has no
+install target and no window requires it, so it never starts at boot. Frontends
+are PartOf `graphical-session.target`, never restart on close, and carry no local
+`Requires`/`After` backend. Only Endeavour and Challenger opt in; Kepler imports
+the module with `enable = false` for its backends.
 
-The backend restores the last resurrect snapshot in ExecStartPost, before any
-frontend ExecStartPre bootstrap. `save`/`restore` run resurrect scripts inside
-the dedicated server via `tmux -N -L workspace-desktop run-shell`, so the default
-tmux socket is never touched. A periodic timer and a shutdown-ordered unit call
-`save`; both are no-ops when the server is down.
+`ssh` uses the fleet SSH config and deployed `~/.ssh/id_ed25519`; the remote
+command validates the compute directory before `new-session`. The default tmux
+socket is never touched locally, and no local project session is created,
+copied or restored.
 
 ## Limits and verification
 
-Frontend close/logout preserves processes. Reboot restores the last snapshot
-(timer interval and clean-shutdown timing bound what is captured); an absent or
-failed restore falls back to the declarative recreation of default sessions.
-Native smoke must not use real credentials
-or real project checkouts. Live acceptance checks actual process names/readiness
-without reading terminal text or prompts. Check no duplicates by comparing unit
-PIDs and window IDs before/after recovery. Preserve old Herdr PIDs during rollout.
+Live acceptance requires Kepler reachable and `/fast` mounted; an unreachable
+host fails visibly in the window, with no local fallback. Kepler's own boot
+seeding means the first attach after boot may create a name that the seeder has
+not reached yet; the attach is idempotent either way. Local `w1`/`l1` sessions
+that are still running at activation stay on the migration server until the user
+retires them (`tmux -L workspace-desktop attach`).
 
-Required checks: focused and native tests, existing startup tests, `just lint`,
-`just fmt-check`, `just docs-check`, `just structure-check`, and Endeavour dry-build.
-No local full-flake check. Deploy with `just home-switch endeavour` while existing
-lingering remains enabled. No backend stop or session deletion during rollback.
-
+Required checks: focused tests, `just lint`, `just fmt-check`,
+`just docs-check`, `just structure-check`, and the Endeavour dry-build. No local
+full-flake check. Rollback restores the previous module revision; a running
+Kepler server and its sessions are unaffected.
 
 ## Initial placement follow-up
 
@@ -78,4 +84,4 @@ lingering remains enabled. No backend stop or session deletion during rollback.
   elsewhere. Concurrent recovery is serialized with a runtime file lock.
 - Window discovery is bounded; restore the previously focused window/workspace
   after initial placement, including failure paths.
-- Existing monitor assignments and independent tmux process identities survive.
+- Existing monitor assignments and independent Kepler session identities survive.

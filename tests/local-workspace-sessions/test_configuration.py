@@ -23,6 +23,7 @@ class Configuration(unittest.TestCase):
             (builtins.attrNames h.systemd.user.services)));
           timers = h.systemd.user.timers;
           linger = c.users.users.erik.linger;
+          projects = h.homelab.desktopWorkspaces.projects;
           rules = h.wayland.windowManager.hyprland.settings.window_rule;
           workspaceRules = h.wayland.windowManager.hyprland.settings.workspace_rule;
           lua = h.xdg.configFile."hypr/hyprland.lua".text;
@@ -33,7 +34,6 @@ class Configuration(unittest.TestCase):
           keplerShortcuts = map toString (builtins.filter (p: p.name == "sk") h.home.packages);
           editor = h.wayland.windowManager.hyprland.settings.terminalEditor or {};
           yazi = h.wayland.windowManager.hyprland.settings.fileManagerTui;
-          tmuxConfig = h.xdg.configFile."tmux/desktop-workspaces.conf".text or "";
           opencode = toString h.programs.opencode.package;
           opencodeConfig = toString h.xdg.configFile."opencode/opencode.json".source;
           home = h.home.homeDirectory;
@@ -53,6 +53,14 @@ class Configuration(unittest.TestCase):
         if result.returncode:
             raise RuntimeError(result.stderr)
         cls.config = json.loads(result.stdout)
+        override = subprocess.run(["nix", "eval", "--json", "--impure", "--expr",
+            '''let f = builtins.getFlake (toString ./.); c = f.nixosConfigurations.endeavour.extendModules {
+              modules = [{home-manager.users.erik.homelab.desktopWorkspaces.homelabDirectory = "/srv/homelab";}];
+            }; in c.config.home-manager.users.erik.homelab.desktopWorkspaces.projects'''],
+            cwd=ROOT, capture_output=True, text=True)
+        if override.returncode:
+            raise RuntimeError(override.stderr)
+        cls.override_projects = json.loads(override.stdout)
 
     def test_activation_secures_only_existing_legacy_homelab_database(self):
         activation = self.config["legacyPrivacy"]
@@ -313,45 +321,35 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
         self.assertTrue(any(rule["workspace"] == "1" and rule.get("monitor") for rule in rules))
         self.assertNotIn("hl.layout.register(", self.config["lua"])
 
-    def test_one_server_and_sixteen_independent_window_units(self):
-        """Independent defaults and backend ownership."""
+    def test_sixteen_window_units_attach_kepler_sessions(self):
+        """Desktop windows attach remote sessions; local snapshots are retired."""
         units = self.config["units"]
-        self.assertIn("desktop-tmux", units, "foreground tmux backend missing")
-        backend = units["desktop-tmux"]
-        command = str(backend["Service"]["ExecStart"])
-        self.assertIn("tmux -D -L workspace-desktop", command)
-        self.assertNotIn("start-server", command)
-        self.assertEqual(backend["Unit"]["X-SwitchMethod"], "keep-old")
-        self.assertFalse(backend["Unit"].get("PartOf"))
-        self.assertFalse(backend["Unit"].get("BindsTo"))
         self.assertTrue(self.config["linger"])
-        for setting in ("exit-empty off", "exit-unattached off", "destroy-unattached off"):
-            self.assertIn(setting, self.config["tmuxConfig"])
+        # sd-switch stops removed units, so the old server survives as a
+        # migration unit: keep-old, not started, nothing requires it.
+        self.assertIn("desktop-tmux", units, "migration server unit missing")
+        self.assertEqual(units["desktop-tmux"]["Unit"]["X-SwitchMethod"], "keep-old")
+        self.assertFalse(units["desktop-tmux"].get("Install", {}).get("WantedBy"))
+        self.assertFalse([name for name in units if name.startswith("tmux-save")], "local snapshots must be retired")
+        self.assertNotIn("tmux-save", self.config["timers"])
         self.assertEqual({n for n in units if n.startswith("desktop-window-")},
                          {f"desktop-window-{n}" for n in SESSIONS})
         for name in SESSIONS:
             frontend = units[f"desktop-window-{name}"]
-            self.assertIn("desktop-tmux.service", frontend["Unit"]["Requires"])
-            self.assertIn("desktop-tmux.service", frontend["Unit"]["After"])
             self.assertIn("graphical-session.target", frontend["Unit"]["PartOf"])
+            self.assertNotIn("Requires", frontend["Unit"])
+            self.assertNotIn("After", frontend["Unit"])
             self.assertEqual(frontend["Service"].get("Restart", "no"), "no")
-            self.assertIn(f"bootstrap {name}", str(frontend["Service"]["ExecStartPre"]))
-            self.assertIn(f"tmux -N -L workspace-desktop attach-session -t ={name}",
-                          str(frontend["Service"]["ExecStart"]))
+            self.assertNotIn("ExecStartPre", frontend["Service"])
+            self.assertIn(f"desktop-workspaces attach {name}", str(frontend["Service"]["ExecStart"]))
+            self.assertNotIn("workspace-desktop", str(frontend["Service"]["ExecStart"]))
 
-    def test_sessions_are_saved_and_restored_across_reboots(self):
-        """Resurrect snapshot is restored at server start and saved periodically."""
-        backend = self.config["units"]["desktop-tmux"]
-        self.assertIn("desktop-workspaces restore", str(backend["Service"]["ExecStartPost"]))
-        self.assertIn("@resurrect-dir", self.config["tmuxConfig"])
-        self.assertIn("resurrect.tmux", self.config["tmuxConfig"])
-        self.assertIn("desktop-workspaces save", json.dumps(self.config["units"]["tmux-save"]["Service"]["ExecStart"]))
-        shutdown = self.config["units"]["tmux-save-shutdown"]
-        self.assertIn("shutdown.target", shutdown["Unit"]["Before"])
-        self.assertIn("shutdown.target", shutdown["Install"]["WantedBy"])
-        timer = self.config["timers"]["tmux-save"]
-        self.assertEqual(timer["Timer"]["Unit"], "tmux-save.service")
-        self.assertIn("timers.target", timer["Install"]["WantedBy"])
+    def test_remote_targets_ignore_the_local_checkout(self):
+        expected = {"dataplatform": "/fast/compute/erik/Documents/nstech/dataplatform",
+                    "homelab": "/fast/compute/erik/Documents/erik/homelab"}
+        self.assertEqual({p["name"]: p["remoteDirectory"] for p in self.config["projects"]}, expected)
+        self.assertEqual({p["name"]: p["remoteDirectory"] for p in self.override_projects}, expected,
+                         "overriding the local checkout must not move the remote target")
 
     def test_preserve_old_herdr_backends_during_transition(self):
         """Removing attachment windows must not remove the live servers."""

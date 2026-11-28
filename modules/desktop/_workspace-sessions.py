@@ -1,4 +1,4 @@
-"""Initialize independent local tmux sessions and route desktop terminal launches."""
+"""Open Kepler's tmux sessions for desktop windows and route terminal launches."""
 
 import json
 import fcntl
@@ -17,49 +17,40 @@ def run(*argv):
 def sessions(config):
     for project in config["projects"]:
         for index in range(1, project["count"] + 1):
-            yield project, f"{project['prefix']}{index}", None
+            yield project, f"{project['prefix']}{index}"
 
 
-def wait_ready():
-    prefix = ["tmux", "-N", "-L", "workspace-desktop"]
-    for attempt in range(40):
-        try:
-            run(*prefix, "show-options", "-s", "exit-empty")
-            return prefix
-        except subprocess.CalledProcessError:
-            if attempt == 39:
-                raise
-            time.sleep(0.25)
+def remote_command(project, session):
+    directory = project["remoteDirectory"]
+    return (
+        # Desktop login can race Kepler's boot restore, and an early login can
+        # still see the seeding job queued as inactive. Wait through inactive
+        # and activating, fail promptly on failed, then only ever use the
+        # managed server (tmux -N never starts a competing one). The directory
+        # check runs after readiness because /fast may not be mounted yet.
+        'state=$(systemctl is-active kepler-tmux-defaults 2>/dev/null || true); '
+        'waited=0; '
+        'while { [ "$state" = inactive ] || [ "$state" = activating ]; } && [ "$waited" -lt 240 ]; do '
+        'sleep 0.5; waited=$((waited + 1)); '
+        'state=$(systemctl is-active kepler-tmux-defaults 2>/dev/null || true); done; '
+        'if [ "$state" != active ]; then '
+        'echo "Kepler tmux defaults are not ready: $state" >&2; exit 1; fi; '
+        f"directory={shlex.quote(directory)}; "
+        'if [ ! -d "$directory" ]; then '
+        'echo "Kepler project directory is unavailable: $directory" >&2; exit 1; fi; '
+        # Start is a no-op for an active unit and blocks for a start already in
+        # progress, so restore always finishes before the first attach.
+        'if ! systemctl --user start kepler-tmux.service; then '
+        'echo "Kepler tmux server did not start" >&2; exit 1; fi; '
+        'if ! tmux -N list-sessions >/dev/null 2>&1; then '
+        'echo "Kepler tmux server is unavailable" >&2; exit 1; fi; '
+        f'exec tmux -N new-session -A -s {shlex.quote(session)} -c "$directory"'
+    )
 
 
-def bootstrap(config, session):
-    project, _, _ = next(item for item in sessions(config) if item[1] == session)
-    directory = project["directory"]
-    if not Path(directory).is_dir():
-        raise FileNotFoundError(f"Project directory is unavailable: {directory}")
-    prefix = wait_ready()
-    existing = subprocess.run([*prefix, "has-session", "-t", "=" + session], text=True, capture_output=True)
-    if existing.returncode == 0:
-        return
-    run(*prefix, "new-session", "-d", "-s", session, "-c", directory)
-
-
-def server_ready():
-    return subprocess.run(["tmux", "-N", "-L", "workspace-desktop", "show-options", "-s", "exit-empty"],
-                          text=True, capture_output=True).returncode == 0
-
-
-def save(config):
-    if not server_ready():
-        return
-    run("tmux", "-N", "-L", "workspace-desktop", "run-shell", f"{config['resurrect']}/scripts/save.sh")
-
-
-def restore(config):
-    if not (Path(config["resurrectDir"]) / "last").exists():
-        return
-    prefix = wait_ready()
-    run(*prefix, "run-shell", f"{config['resurrect']}/scripts/restore.sh")
+def attach(config, session):
+    project, _ = next(item for item in sessions(config) if item[1] == session)
+    os.execvp("ssh", ["ssh", "-t", "kepler", remote_command(project, session)])
 
 
 def active_project(config):
@@ -115,7 +106,7 @@ def recover_windows(config):
     groups = []
     existing = []
     for project in config["projects"]:
-        names = [name for item, name, _ in sessions(config) if item is project]
+        names = [name for item, name in sessions(config) if item is project]
         if project["workspace"] in occupied or any("com.pastelariadev." + name in existing_classes for name in names):
             existing.extend(names)
         else:
@@ -161,20 +152,16 @@ if __name__ == "__main__":
     try:
         config = json.loads(Path(sys.argv[1]).read_text())
         mode = sys.argv[2]
-        if mode == "bootstrap" and len(sys.argv) == 4:
-            bootstrap(config, sys.argv[3])
+        if mode == "attach" and len(sys.argv) == 4:
+            attach(config, sys.argv[3])
         elif mode == "launch" and len(sys.argv) == 4:
             launch(config, sys.argv[3])
         elif mode == "remote" and len(sys.argv) == 3:
             remote(config)
         elif mode == "recover" and len(sys.argv) == 3:
             recover(config)
-        elif mode == "save" and len(sys.argv) == 3:
-            save(config)
-        elif mode == "restore" and len(sys.argv) == 3:
-            restore(config)
         else:
-            raise ValueError("Usage: desktop-workspaces bootstrap SESSION | recover | save | restore | launch shell|nvim|yazi | remote")
+            raise ValueError("Usage: desktop-workspaces attach SESSION | recover | launch shell|nvim|yazi | remote")
     except subprocess.CalledProcessError as error:
         print(f"desktop-workspaces: {' '.join(error.cmd)} failed: {(error.stderr or '').strip()}", file=sys.stderr)
         sys.exit(1)
