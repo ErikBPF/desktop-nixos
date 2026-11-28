@@ -8,7 +8,7 @@ def ident: ((n + " " + d) | ascii_downcase);
 def rank:
   ident
   | if test("hollyland") then 0
-    elif test("scarlett|focusrite") then 1
+    elif test("2i2") then 1
     elif test("built-in") then 2
     else 3 end;
 

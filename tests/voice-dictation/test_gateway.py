@@ -91,6 +91,16 @@ class Gateway(unittest.TestCase):
         with patch.object(voice, 'run', return_value=output):
             self.assertEqual(voice.local_transcribe(Path('capture.wav')), 'texto final')
 
+    def test_local_transcript_may_quote_the_no_speech_diagnostic(self):
+        preamble = 'Loading audio file: "capture.wav"\nAudio format: 16000 Hz, 1 channel(s), Int\nProcessing 16000 samples (1.00s)...\n\n'
+        with patch.object(voice, 'run', return_value=preamble + 'The log says No speech detected, skipping transcription.'):
+            self.assertEqual(voice.local_transcribe(Path('capture.wav')),
+                             'The log says No speech detected, skipping transcription.')
+        for output in ('No speech detected, skipping transcription.',
+                       preamble[:-2] + 'No speech detected, skipping transcription.\n\n'):
+            with self.subTest(output=output), patch.object(voice, 'run', return_value=output):
+                with self.assertRaisesRegex(RuntimeError, 'No speech'): voice.local_transcribe(Path('capture.wav'))
+
 class FailureBoundaries(unittest.TestCase):
     def test_malformed_primary_rewrite_uses_local(self):
         for result in ({'choices': [{'finish_reason': 'stop', 'message': {'content': None}}]}, {'choices': []}, {'choices': [{'finish_reason': 'length', 'message': {'content': 'partial'}}]}):

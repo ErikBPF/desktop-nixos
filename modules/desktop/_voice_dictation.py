@@ -157,8 +157,6 @@ def transcribe(audio):
 
 def local_transcribe(audio):
     output = run(['voxtype', '--quiet', 'transcribe', str(audio)], timeout=120)
-    if 'No speech detected, skipping transcription.' in output:
-        raise RuntimeError('No speech detected')
     # Voxtype prints a three-line banner, an optional VAD line, a blank line,
     # then the transcript. Anything before the Processing line is diagnostic.
     # Parsing from that marker tolerates extra warnings that a full-match
@@ -166,13 +164,25 @@ def local_transcribe(audio):
     lines = output.splitlines()
     marker = next((index for index, line in enumerate(lines) if line.startswith('Processing ')), None)
     if marker is None:
+        # No Processing line: either a no-speech diagnostic or a real failure.
+        if 'No speech detected, skipping transcription.' in output:
+            raise RuntimeError('No speech detected')
         raise RuntimeError('Local transcriber did not produce a valid result')
+    banner = lines[:marker + 1]
+    if any('No speech detected, skipping transcription.' in line for line in banner):
+        raise RuntimeError('No speech detected')
     rest = lines[marker + 1:]
-    if rest and rest[0].startswith('VAD: '):
-        rest = rest[1:]
+    # Consume diagnostic lines up to the blank separator. The phrase may appear
+    # in the banner or in a VAD diagnostic, but a transcript that quotes it
+    # must survive.
+    diagnostics = []
+    while rest and rest[0].strip():
+        diagnostics.append(rest.pop(0))
+    if any('No speech detected, skipping transcription.' in line for line in diagnostics):
+        raise RuntimeError('No speech detected')
     # The banner block ends with a blank line. Without it, a runtime diagnostic
     # would be copied as if it were the transcript.
-    if not rest or rest[0].strip():
+    if not rest:
         raise RuntimeError('Local transcriber did not produce a valid result')
     text = '\n'.join(rest[1:]).strip()
     if not text or len(text) > 20000:

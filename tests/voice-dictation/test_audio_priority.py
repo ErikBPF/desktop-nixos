@@ -27,6 +27,9 @@ BUILTIN = source(
 SCARLETT = source(
     'alsa_input.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo',
     'Scarlett 2i2 USB Analog Stereo', 1900)
+SOLO = source(
+    'alsa_input.usb-Focusrite_Scarlett_Solo_USB-00.analog-stereo',
+    'Scarlett Solo USB Analog Stereo', 2400)
 ALIEN = source(
     'alsa_input.usb-Unknown-01.analog-stereo',
     'Unknown USB microphone', 2500)
@@ -55,6 +58,15 @@ class MicPriority(unittest.TestCase):
 
     def test_scarlett_is_second_choice(self):
         self.assertEqual(pick([BUILTIN, SCARLETT]), SCARLETT['info']['props']['node.name'])
+
+    def test_2i2_beats_a_higher_priority_scarlett_solo(self):
+        self.assertEqual(pick([SOLO, SCARLETT]), SCARLETT['info']['props']['node.name'])
+
+    def test_scarlett_solo_does_not_outrank_the_builtin(self):
+        self.assertEqual(pick([SOLO, BUILTIN]), BUILTIN['info']['props']['node.name'])
+
+    def test_scarlett_solo_is_used_when_it_is_the_only_candidate(self):
+        self.assertEqual(pick([SOLO]), SOLO['info']['props']['node.name'])
 
     def test_builtin_is_third_choice_even_below_an_unknown_higher_priority_mic(self):
         self.assertEqual(pick([ALIEN, BUILTIN]), BUILTIN['info']['props']['node.name'])
