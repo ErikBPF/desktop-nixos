@@ -19,6 +19,9 @@ import wave
 STOP = threading.Event()
 MODEL = 'qwen3.5:4b'
 ASR_MODEL = 'whisper-pt-br'
+ASR_PROMPT = ('Ditado técnico em português com termos em inglês: Azure CLI, az cli, '
+              'Spark Connect, cluster de produção, kubectl, Kubernetes, LiteLLM, '
+              'OpenBao, Terraform, Argo CD, NixOS e Hyprland.')
 GATEWAY = 'https://litellm.homelab.pastelariadev.com/v1'
 NOTIFICATION_ID = '0'
 
@@ -144,7 +147,7 @@ def degraded(error):
 
 def transcribe(audio):
     try:
-        result = gateway('audio/transcriptions', {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0'}, audio)
+        result = gateway('audio/transcriptions', {'model': ASR_MODEL, 'response_format': 'json', 'max_fallbacks': '0', 'prompt': ASR_PROMPT}, audio)
         text = result['text']
         if not isinstance(text, str) or len(text) > 20000:
             raise ValueError('Invalid gateway transcript')

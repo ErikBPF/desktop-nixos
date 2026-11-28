@@ -73,3 +73,11 @@ Two capture defects are repaired. The worker publishes `$XDG_RUNTIME_DIR/voice-d
 Evidence: 10 microphone-priority tests, 18 gateway tests, 16 controller tests, two wire tests, Alejandra formatting, and Nix evaluation of the Endeavour autobind service passed. The live journal earlier showed `HTTP 403`, `Local transcriber did not produce a valid result`, and `status=10/USR1` followed by `start-limit-hit`; this change addresses those paths but no physical microphone capture or keypress was exercised.
 
 Multilingual probes through the gateway used synthetic espeak audio and are not a recognition claim. `whisper-pt-br` returned usable Portuguese and perfect English in 0.8–2.2 seconds; `parakeet-tdt-v3` was worse on the Portuguese sample and ignores `language` and `prompt` on this server. `qwen3.8-flash-next` rewrote the mixed Portuguese/English request in 0.9–1.1 seconds, preserving `Az CLI`, `Spark Connect`, `prod`, `tá`, and `sem alterar nada`, with zero reasoning tokens under `reasoning_effort: none`. No glossary prompt is shipped because no human-speech measurement supports it yet. Qualify a glossary with 10–20 recorded multilingual utterances before enabling one.
+
+## ASR term glossary — 2026-11-28
+
+Plain dictation now sends a Portuguese glossary as the whisper prompt: Azure CLI, az cli, Spark Connect, cluster de produção, kubectl, Kubernetes, LiteLLM, OpenBao, Terraform, Argo CD, NixOS, Hyprland. Measured on a neural pt-BR sample of the user's phrase: "Spark Connect" went 0/3 to 3/3 and "cluster" replaced "custeiro" in 3/3; a pure-PT control sentence was unchanged. "Az CLI" was still transcribed as "A151" on that synthetic voice, so term capture is not fixed for every brand name. Real-microphone qualification is pending.
+
+A rewrite example ("Az CLI" must not become "CLI do Azure") was tested and rejected: it made `qwen3.8-flash-next` return degenerate text in 6/6 trials. The existing language-mix clause stays and preserved "Az cli" in 6/6 trials. The remaining limitation is ASR capture, not rewrite translation.
+
+Evidence: 18 gateway tests, 16 controller tests, two wire tests, Alejandra formatting. The live gateway accepted the glossary prompt and returned the expected transcript.
