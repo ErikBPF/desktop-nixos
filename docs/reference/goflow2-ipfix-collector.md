@@ -61,16 +61,20 @@ endpoint binds loopback only and serves `/metrics` and `/__health`. The unit
 runs as a dynamic user with `MemoryMax=256M`, `CPUQuota=50%`, `Restart=always`,
 and journal logging.
 
-Firewall chain, from `modules/hosts/kepler/networking.nix`:
+The rules live in `modules/hosts/kepler/networking.nix` and the NixOS firewall
+applies them. Inspect them read-only; do not install them by hand, because a
+hand-made jump is broader than the module's rules and its teardown only removes
+the destination-scoped one:
 
+```bash
+sudo iptables -S INPUT | grep -- '--dport 2055'
+sudo iptables -S kepler-ipfix
+sudo iptables -t raw -S PREROUTING | grep -- '--dport 2055'
 ```
-iptables -N kepler-ipfix
-iptables -F kepler-ipfix
-iptables -A kepler-ipfix -s 192.168.10.1/32 -p udp -m udp --dport 2055 -j ACCEPT
-iptables -A kepler-ipfix -j REJECT --reject-with icmp-port-unreachable
-iptables -D INPUT -p udp -m udp --dport 2055 -j kepler-ipfix
-iptables -A INPUT -p udp -m udp --dport 2055 -j kepler-ipfix
-```
+
+Expected shape: an INPUT jump scoped to `-d 192.168.10.230`; a chain whose
+ACCEPT matches `-i enp5s0 -s 192.168.10.1/32`; and two raw `PREROUTING` drops
+that reject other sources and other interfaces before any filter accept.
 
 `2055` is not in `allowedUDPPorts`. Adding it there would accept every source
 and make the chain irrelevant.
