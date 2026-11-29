@@ -517,6 +517,36 @@ def test_shutdown_marker_rejects_stale_failed_or_wrong_pod(change):
         controller.check_shutdown(proof, "current", 100, 110)
 
 
+def test_shutdown_marker_rejects_a_fifo_without_blocking(tmp_path):
+    import os
+    marker = tmp_path / "marker"
+    os.mkfifo(marker)
+    with pytest.raises(ValueError, match="bounded regular file"):
+        controller.read_shutdown_marker(marker)
+
+
+def test_shutdown_marker_does_not_follow_a_final_symlink(tmp_path):
+    target = tmp_path / "target"
+    target.write_text('{"schema": 1}')
+    marker = tmp_path / "marker"
+    marker.symlink_to(target)
+    with pytest.raises(OSError):
+        controller.read_shutdown_marker(marker)
+
+
+def test_shutdown_marker_rejects_oversized_input_before_json(tmp_path):
+    marker = tmp_path / "marker"
+    marker.write_bytes(b" " * controller.SHUTDOWN_MARKER_MAX_BYTES + b'{"schema": 1}')
+    with pytest.raises(ValueError, match="bounded regular file"):
+        controller.read_shutdown_marker(marker)
+
+
+def test_shutdown_marker_reads_a_bounded_regular_proof(tmp_path):
+    marker = tmp_path / "marker"
+    marker.write_text('{"schema": 1}')
+    assert controller.read_shutdown_marker(marker) == {"schema": 1}
+
+
 class Transport:
     def __init__(self, events, fail=None):
         self.events, self.fail = events, fail

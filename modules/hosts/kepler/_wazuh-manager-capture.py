@@ -468,6 +468,42 @@ def check_shutdown(proof, uid, started, now):
         raise ValueError("Missing current graceful Wazuh shutdown proof")
 
 
+# The shutdown proof is one small JSON object. Bound it before decoding so a
+# FIFO cannot stall recovery and an oversized file cannot exhaust the unit.
+SHUTDOWN_MARKER_MAX_BYTES = 4096
+
+
+def read_shutdown_marker(path):
+    """Read the proof without following the final symlink or blocking on a FIFO."""
+    import json
+    import os
+    import stat
+    path = str(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > SHUTDOWN_MARKER_MAX_BYTES:
+            raise ValueError("Wazuh shutdown proof is not a bounded regular file")
+        with os.fdopen(fd, "rb") as source:
+            fd = None
+            data = source.read(SHUTDOWN_MARKER_MAX_BYTES + 1)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    if len(data) > SHUTDOWN_MARKER_MAX_BYTES:
+        raise ValueError("Wazuh shutdown proof is not a bounded regular file")
+    return json.loads(data)
+
+
+def remove_staging(path):
+    """Remove one staging tree; only an already absent path is not an error."""
+    import shutil
+    try:
+        shutil.rmtree(path)
+    except FileNotFoundError:
+        pass
+
+
 class LocalStorage:
     def __init__(self, state, output):
         import time
@@ -480,7 +516,6 @@ class LocalStorage:
         self.snapshot_name = "fast-pool/data@" + self.capture_id
 
     def reclaim_incomplete(self, keep=None):
-        import shutil
         managers = self.output / "managers"
         if not managers.exists():
             return
@@ -562,8 +597,7 @@ class LocalStorage:
         from pathlib import Path
         for role in MANAGERS:
             marker = Path(f"/fast/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/queue/.host-integrity-stop.json")
-            proof = json.loads(marker.read_text())
-            check_shutdown(proof, identities[role], self.started, int(time.time()))
+            check_shutdown(read_shutdown_marker(marker), identities[role], self.started, int(time.time()))
 
     def snapshot(self):
         import subprocess
