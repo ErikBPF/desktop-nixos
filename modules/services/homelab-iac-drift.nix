@@ -190,6 +190,12 @@
       systemd.tmpfiles.rules = [
         "d /var/lib/homelab-iac-drift-health 0700 root root - -"
         "d /var/lib/homelab-iac-drift-metrics 0755 root root - -"
+        # The drift and apply units share this cache. It must be owned by the
+        # service user, or `tofu init` cannot install a newly pinned provider.
+        # Leave the group unset: `cfg.user` may come from NSS rather than
+        # `users.users`, and only owner write access is needed.
+        "d /var/lib/homelab-iac-tf-plugin-cache 0755 ${cfg.user} - - -"
+        "Z /var/lib/homelab-iac-tf-plugin-cache - ${cfg.user} - - -"
       ];
       systemd.services.homelab-iac-drift-report = {
         description = "Restore durable drift lifecycle gauges";
