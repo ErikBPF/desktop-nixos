@@ -40,6 +40,7 @@ jobs:
               # tests/repository-hygiene scans these.
               - 'docs/**'
               - 'config/themes/wallpapers/**'
+              - 'fleet.json'
               - 'flake.nix'
               - 'flake.lock'
             # The suites build tmux/nixvim/opencode packages and evaluate the
