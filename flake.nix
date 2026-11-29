@@ -146,7 +146,7 @@
 
     # Runtime jobs execute this reviewed source revision, never a mutable checkout.
     homelab-iac = {
-      url = "github:ErikBPF/homelab-iac/e0c53f6308256d2bbee49c119f47b53442e5a07e";
+      url = "github:ErikBPF/homelab-iac/0f9613fc6eb6e9e5e2e911f0696712c864752cc8";
       flake = false;
     };
 
