@@ -10,7 +10,7 @@ in {
       Unit = {
         Description = "Qwen3.8-Flash-Next Q2_0 on Strata";
         After = ["network-online.target"];
-        Wants = ["network-online.target"];
+        Wants = ["network-online.target" "pqnld-decisions.service"];
       };
       Service = {
         Type = "simple";
@@ -34,10 +34,21 @@ in {
           "--parallel 2"
           "--output jsonl"
         ];
+        ExecStartPost = pkgs.writeShellScript "wait-for-strata-ready" ''
+          set -eu
+          until body=$(${pkgs.curl}/bin/curl -fsS --connect-timeout 2 --max-time 5 http://${flakeConfig.fleet.hosts.orion.tailscaleIp}:8080/health) &&
+            ${pkgs.jq}/bin/jq -e 'type == "object" and .status == "ok" and .service == "strata" and .loaded == true' <<< "$body" >/dev/null 2>&1; do
+            ${pkgs.coreutils}/bin/sleep 2
+          done
+        '';
         ExecStop = "${pkgs.podman}/bin/podman stop strata-flash-next";
+        TimeoutStartSec = "10min";
         TimeoutStopSec = "90s";
       };
-      Install.WantedBy = ["default.target" "pqnld-decisions.service"];
+      Install = {
+        WantedBy = ["default.target"];
+        RequiredBy = ["pqnld-decisions.service"];
+      };
     };
   };
 }
