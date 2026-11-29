@@ -16,6 +16,18 @@ def test_service_runs_goflow2_on_ipfix_port():
     assert 'MemoryMax = "256M";' in MODULE
 
 
+def test_flow_records_are_kept_as_rotated_json_lines():
+    """Counters alone cannot name the client; the record file must persist."""
+    assert "-transport.file=/dev/null" not in MODULE
+    assert "-format=json" in MODULE
+    assert 'StandardOutput = "append:/var/lib/goflow2/flows.jsonl";' in MODULE
+    assert 'StateDirectory = "goflow2";' in MODULE
+    assert "services.logrotate = {" in MODULE
+    assert 'files = ["/var/lib/goflow2/flows.jsonl"];' in MODULE
+    # copytruncate is only safe because systemd opens the file in append mode
+    assert "copytruncate = true;" in MODULE
+
+
 def test_firewall_chain_is_source_restricted_and_idempotent():
     assert "iptables -N kepler-ipfix" in NETWORKING
     assert "iptables -F kepler-ipfix 2>/dev/null || true" in NETWORKING

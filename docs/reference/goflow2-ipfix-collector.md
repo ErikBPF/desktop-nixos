@@ -3,10 +3,10 @@
 **Status:** Implemented on `kepler`; gateway export is not enabled by this change.
 
 `kepler` runs `goflow2` as a local IPFIX v10 collector for the UDM LAN
-gateway at `192.168.10.1`. The process writes no flow records: it reads the
-gateway's IPFIX packets, exports its own Prometheus counters, and discards the
-records. Alloy scrapes those counters and remote-writes them to the fleet
-Prometheus.
+gateway at `192.168.10.1`. The process reads the gateway's IPFIX packets,
+exports its own Prometheus counters, and appends every flow record to
+`/var/lib/goflow2/flows.jsonl`. Alloy scrapes the counters and remote-writes
+them to the fleet Prometheus; logrotate keeps seven daily record files.
 
 ## What this proves
 
@@ -26,10 +26,11 @@ Prometheus.
 - **Gateway accounting.** Sampling, aggregation, and active-timeout policy are
   set on the gateway. The collector observes samples; it does not observe every
   forwarded byte.
-- **Traffic byte totals.** With flow records discarded, the Prometheus counters
-  measure IPFIX envelope bytes and packets, not the sampled flow bytes inside
-  them. Do not compare `goflow2_flow_traffic_bytes_total` with a gateway
-  traffic counter; the quantities differ.
+- **Traffic byte totals.** The Prometheus counters measure IPFIX envelope bytes
+  and packets, not the sampled flow bytes inside them. Do not compare
+  `goflow2_flow_traffic_bytes_total` with a gateway traffic counter; the
+  quantities differ. Sum the `bytes` field in the JSON records for sampled
+  bytes.
 - **Direction or interface correctness.** Interface IDs need a mapping file or
   a gateway export that uses the standard fields. This deployment has no
   mapping file.
@@ -39,9 +40,23 @@ To test sampling or aggregation, export the flow records (file transport or
 client byte counters for the same interval. That comparison is a separate
 change; it is not available from the default metrics path.
 
-Raw record retention is deliberately absent. The collector is a metrics source,
-not an audit store. Add `nfdump` or a file transport only when a question needs
-per-flow history that Prometheus counters cannot answer.
+Raw records are kept for seven days, one compressed file per day. They answer
+attribution questions that counters cannot ("which client opened this flow
+burst"), and they are not an audit store: a record file is dropped after the
+retention window, and UDP export itself is lossy.
+
+Query a file directly on `kepler`:
+
+```bash
+jq -r '[.src_addr, .dst_addr, .bytes] | @tsv' /var/lib/goflow2/flows.jsonl |
+  sort | uniq -c | sort -rn | head -20
+zcat /var/lib/goflow2/flows.jsonl.1.gz | jq -r '.src_addr' |
+  sort | uniq -c | sort -rn | head -20
+```
+
+Rotation uses `copytruncate`, and systemd opens the file with `O_APPEND`, so a
+record is never split across files. Seven files of roughly 500 MB each fit the
+host's spare capacity; raise `rotate` only after checking `df -h /var/lib`.
 
 ## Configuration
 
@@ -51,15 +66,17 @@ The unit runs:
 
 ```
 goflow2 -listen=netflow://192.168.10.230:2055?workers=2&queue_size=50000 \
-        -addr=127.0.0.1:8081 -transport=file -transport.file=/dev/null \
-        -loglevel=info
+        -addr=127.0.0.1:8081 -transport=file -format=json -loglevel=info
 ```
+
+An empty `-transport.file` means stdout, and the unit sends stdout to
+`/var/lib/goflow2/flows.jsonl` in append mode.
 
 `netflow://` is goflow2's scheme for NetFlow v5/v9 and IPFIX v10. The listen
 address is explicit, so the socket binds only the LAN address. The HTTP
 endpoint binds loopback only and serves `/metrics` and `/__health`. The unit
 runs as a dynamic user with `MemoryMax=256M`, `CPUQuota=50%`, `Restart=always`,
-and journal logging.
+`StateDirectory=goflow2`, and journal logging for its own diagnostics.
 
 The rules live in `modules/hosts/kepler/networking.nix` and the NixOS firewall
 applies them. Inspect them read-only; do not install them by hand, because a
