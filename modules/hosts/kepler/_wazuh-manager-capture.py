@@ -99,10 +99,13 @@ def capture(api, storage):
         raise
 
 
-def pipeline(api, storage, transport):
+def pipeline(api, storage, transport, retry_freshness=None):
     # Undelivered pairs from earlier runs are retried under the shared capture
-    # lock before a new capture may quiesce the managers again.
-    storage.retry_pending(transport)
+    # lock before a new capture may quiesce the managers again. Each successful
+    # retry publishes its own freshness, independent of the next capture.
+    for receipt in storage.retry_pending(transport):
+        if retry_freshness is not None:
+            retry_freshness(receipt)
     selected = transport.select_index_capture()
     storage.begin_delivery(selected["index_capture"])
     try:
@@ -719,17 +722,19 @@ class LocalStorage:
     def retry_pending(self, transport):
         """Deliver every earlier pair; a failure retains it for the next tick."""
         records = self.read_pending()
+        receipts = []
         for position, record in enumerate(records):
             directory = self.output / "managers" / record["capture_id"]
             if not directory.is_dir():
                 # The pair never produced an exported directory; drop it.
                 continue
             try:
-                transport.assemble(directory, record["index_capture"])
+                receipts.append(transport.assemble(directory, record["index_capture"]))
             except Exception:
                 self.write_pending(records[position:])
                 raise
         self.write_pending([])
+        return receipts
 
     def deliver_current(self, transport):
         record = next((record for record in self.read_pending()
@@ -908,8 +913,9 @@ def main():
                 try:
                     transport = load_transport(state / "transport" / arguments.transport_revision / "wazuh-backup.py",
                                                arguments.transport_sha256)
-                    receipt = pipeline(cluster, storage, transport)
-                    write_freshness(Path("/var/lib/node-exporter-textfile/wazuh-recovery.prom"), receipt)
+                    receipt = pipeline(cluster, storage, transport,
+                                       lambda value: write_freshness(freshness, value))
+                    write_freshness(freshness, receipt)
                 finally:
                     storage.cleanup()
         finally:

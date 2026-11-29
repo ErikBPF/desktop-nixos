@@ -44,9 +44,11 @@ class Storage:
         self.selected = None
         self.published = False
         self.abandoned = False
+        self.retry_receipts = []
 
     def retry_pending(self, transport):
         self.events.append("retry-pending")
+        return self.retry_receipts
 
     def begin_delivery(self, index_capture):
         self.selected = index_capture
@@ -707,6 +709,18 @@ def test_export_failure_keeps_the_pair_only_after_publication(published):
         "an already published archive was dropped from delivery retry"
 
 
+def test_successful_pending_retry_publishes_freshness_without_a_new_capture():
+    events = []
+    storage = pipeline_storage(events)
+    storage.retry_receipts = [{"source_started": 7}]
+    published = []
+    with pytest.raises(ValueError, match="no fresh native snapshot"):
+        controller.pipeline(API(events), storage, Transport(events, "preflight"),
+                            published.append)
+    assert published == [{"source_started": 7}], \
+        "a successful retry did not update freshness before index selection"
+
+
 def test_undelivered_pair_is_retried_after_transport_recovers(tmp_path):
     storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
     storage.state.mkdir()
@@ -731,9 +745,10 @@ def test_undelivered_pair_is_retried_after_transport_recovers(tmp_path):
     assert storage.read_pending() == [record], "a failed delivery lost its persisted pair"
 
     transport.fail = False
-    storage.retry_pending(transport)
+    receipts = storage.retry_pending(transport)
     assert transport.calls[-1] == (str(tmp_path / "output" / "managers" / "wazuh-old"),
                                    "/fixture/index")
+    assert receipts == [{"source_started": 1}]
     assert storage.read_pending() == [], "a recovered delivery left its pair queued"
 
 
@@ -918,7 +933,7 @@ def run_capture(tmp_path, monkeypatch, events, fail=False, intent=None):
     monkeypatch.setattr(controller, "write_freshness",
                         lambda path, receipt: events.append("freshness"))
 
-    def probe(api, storage, transport):
+    def probe(api, storage, transport, retry_freshness=None):
         events.append(("marker", storage.read_run_marker()))
         if fail:
             raise RuntimeError("capture failed")
