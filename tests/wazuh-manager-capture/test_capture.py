@@ -895,7 +895,7 @@ def test_rescue_reclaims_staging_and_owned_snapshot_after_intent_clear(tmp_path,
     assert ["zfs", "destroy", storage.snapshot_name] in commands
 
 
-def test_rescue_does_not_disturb_an_export_holding_capture_lock(tmp_path, monkeypatch):
+def test_reclaim_destroys_the_snapshot_before_consulting_the_archive(tmp_path, monkeypatch):
     import fcntl
     import json
     import subprocess
@@ -905,11 +905,39 @@ def test_rescue_does_not_disturb_an_export_holding_capture_lock(tmp_path, monkey
     staging.mkdir(parents=True)
     record = storage.state / "snapshot.json"
     record.write_text(json.dumps({"name": storage.snapshot_name}))
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not reclaim during export"))
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, storage.snapshot_name + "\n", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
     with (tmp_path / "output" / "capture.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert controller.reclaim_pending(storage) is False
-    assert staging.exists() and record.exists()
+    assert not record.exists(), "the free run lock still left the snapshot retaining blocks"
+    assert staging.exists(), "staging was removed while the archive lock was held"
+    assert ["zfs", "destroy", storage.snapshot_name] in commands
+
+
+def test_reclaim_reclaims_the_snapshot_even_when_the_archive_is_unavailable(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "missing" / "output")
+    storage.state.mkdir()
+    record = storage.state / "snapshot.json"
+    record.write_text(json.dumps({"name": storage.snapshot_name}))
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, storage.snapshot_name + "\n", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(OSError):
+        controller.reclaim_pending(storage)
+    assert not record.exists(), "an unreachable archive pinned the fast-pool snapshot"
+    assert ["zfs", "destroy", storage.snapshot_name] in commands
 
 
 def test_slow_successful_recovery_fits_the_configured_unit_budget(monkeypatch):

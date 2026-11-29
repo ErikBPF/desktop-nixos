@@ -49,28 +49,32 @@ def recover(api, storage):
         storage.clear_intent()
 
 
-def reclaim_pending(storage):
+def reclaim_pending(storage, run_lock=None):
     """Reclaim interrupted storage when no capture intent survives.
 
     An explicit stop during export bypasses Python cleanup, leaving staging and
-    a recorded snapshot with no intent to gate rescue. Both locks are taken
-    without blocking: a live export owns capture.lock and any active controller
-    owns run.lock, so a false result means "leave it alone".
+    a recorded snapshot with no intent to gate rescue. The run lock is taken
+    without blocking: any active controller owns it, so a false result means
+    "leave it alone". With the lock held, the snapshot is reclaimed before
+    archive storage is touched so an unavailable /bulk cannot pin fast-pool
+    blocks; the export lock still gates staging removal.
     """
     import fcntl
-    with (storage.state / "run.lock").open("a") as run_lock:
-        try:
-            fcntl.flock(run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return False
-        with (storage.output / "capture.lock").open("a") as export_lock:
+    if run_lock is None:
+        with (storage.state / "run.lock").open("a") as lock:
             try:
-                fcntl.flock(export_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return False
-            storage.reclaim_incomplete()
-            storage.cleanup()
-            return True
+            return reclaim_pending(storage, lock)
+    storage.cleanup()
+    with (storage.output / "capture.lock").open("a") as export_lock:
+        try:
+            fcntl.flock(export_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        storage.reclaim_incomplete()
+        return True
 
 
 def capture(api, storage):
