@@ -100,10 +100,17 @@ def capture(api, storage):
 
 
 def pipeline(api, storage, transport):
+    # Undelivered pairs from earlier runs are retried under the shared capture
+    # lock before a new capture may quiesce the managers again.
+    storage.retry_pending(transport)
     selected = transport.select_index_capture()
-    capture(api, storage)
-    return transport.assemble(storage.output / "managers" / storage.capture_id,
-                              selected["index_capture"])
+    storage.begin_delivery(selected["index_capture"])
+    try:
+        capture(api, storage)
+    except BaseException:
+        storage.abandon_delivery()
+        raise
+    return storage.deliver_current(transport)
 
 
 def load_transport(path, expected_sha256):
@@ -679,6 +686,48 @@ class LocalStorage:
 
     def discard_incomplete(self):
         remove_staging(self.output / "managers" / (".incomplete-" + self.capture_id))
+
+    def read_pending(self):
+        import json
+        path = self.state / "pending.json"
+        return json.loads(path.read_text()) if path.exists() else []
+
+    def write_pending(self, records):
+        atomic_json(self.state / "pending.json", records)
+
+    def begin_delivery(self, index_capture):
+        """Persist the selected pair before quiescing; a crash then keeps it."""
+        self.write_pending(self.read_pending() + [
+            {"capture_id": self.capture_id, "index_capture": index_capture}])
+
+    def abandon_delivery(self):
+        self.write_pending([record for record in self.read_pending()
+                            if record.get("capture_id") != self.capture_id])
+
+    def retry_pending(self, transport):
+        """Deliver every earlier pair; a failure retains it for the next tick."""
+        records = self.read_pending()
+        for position, record in enumerate(records):
+            directory = self.output / "managers" / record["capture_id"]
+            if not directory.is_dir():
+                # The pair never produced an exported directory; drop it.
+                continue
+            try:
+                transport.assemble(directory, record["index_capture"])
+            except Exception:
+                self.write_pending(records[position:])
+                raise
+        self.write_pending([])
+
+    def deliver_current(self, transport):
+        record = next((record for record in self.read_pending()
+                       if record.get("capture_id") == self.capture_id), None)
+        if record is None:
+            raise RuntimeError("Selected capture was not recorded for delivery")
+        receipt = transport.assemble(self.output / "managers" / self.capture_id,
+                                     record["index_capture"])
+        self.abandon_delivery()
+        return receipt
 
     def export(self, identities):
         import hashlib

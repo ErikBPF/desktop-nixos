@@ -41,6 +41,20 @@ class Storage:
         self.intent = None
         self.marker = None
         self.fail_snapshot = False
+        self.selected = None
+
+    def retry_pending(self, transport):
+        self.events.append("retry-pending")
+
+    def begin_delivery(self, index_capture):
+        self.selected = index_capture
+
+    def abandon_delivery(self):
+        self.selected = None
+
+    def deliver_current(self, transport):
+        return transport.assemble(self.output / "managers" / self.capture_id,
+                                  self.selected)
 
     def prepare(self):
         self.events.append("capacity")
@@ -638,13 +652,23 @@ def test_native_preflight_failure_prevents_any_quiesce():
     events = []
     with pytest.raises(ValueError):
         controller.pipeline(API(events), pipeline_storage(events), Transport(events, "preflight"))
-    assert events == ["index-preflight"]
+    assert events == ["retry-pending", "index-preflight"]
+
+
+def test_pending_delivery_is_retried_before_the_next_quiesce():
+    events = []
+    storage = pipeline_storage(events)
+    receipt = controller.pipeline(API(events), storage, Transport(events))
+    assert events[:2] == ["retry-pending", "index-preflight"], \
+        "pending delivery did not run before index selection and quiesce"
+    assert receipt == {"source_started": 123}
 
 
 def test_encryption_follows_recovery_and_export():
     events = []
     receipt = controller.pipeline(API(events), pipeline_storage(events), Transport(events))
-    assert events[0] == "index-preflight"
+    assert events[0] == "retry-pending"
+    assert events[1] == "index-preflight"
     assert events[-2:] == ["export", "encrypted-publication"]
     assert receipt == {"source_started": 123}
 
@@ -655,6 +679,36 @@ def test_publication_failure_is_failure_after_managers_recover():
     with pytest.raises(ValueError):
         controller.pipeline(API(events), storage, Transport(events, "publish"))
     assert storage.intent is None and "ready" in events
+
+
+def test_undelivered_pair_is_retried_after_transport_recovers(tmp_path):
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    (tmp_path / "output" / "managers" / "wazuh-old").mkdir(parents=True)
+    record = {"capture_id": "wazuh-old", "index_capture": "/fixture/index"}
+    storage.write_pending([record])
+
+    class Transport:
+        def __init__(self):
+            self.fail = True
+            self.calls = []
+
+        def assemble(self, directory, index):
+            self.calls.append((str(directory), index))
+            if self.fail:
+                raise ValueError("transport down")
+            return {"source_started": 1}
+
+    transport = Transport()
+    with pytest.raises(ValueError, match="transport down"):
+        storage.retry_pending(transport)
+    assert storage.read_pending() == [record], "a failed delivery lost its persisted pair"
+
+    transport.fail = False
+    storage.retry_pending(transport)
+    assert transport.calls[-1] == (str(tmp_path / "output" / "managers" / "wazuh-old"),
+                                   "/fixture/index")
+    assert storage.read_pending() == [], "a recovered delivery left its pair queued"
 
 
 @pytest.fixture
