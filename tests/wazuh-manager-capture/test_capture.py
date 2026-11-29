@@ -54,9 +54,11 @@ class Storage:
         self.abandoned = False
         self.retry_receipts = []
 
-    def retry_pending(self, transport):
+    def retry_pending(self, transport, on_receipt=None):
         self.events.append("retry-pending")
-        return self.retry_receipts
+        for receipt in self.retry_receipts:
+            if on_receipt is not None:
+                on_receipt(receipt)
 
     def begin_delivery(self, index_capture):
         self.selected = index_capture
@@ -752,11 +754,66 @@ def test_undelivered_pair_is_retried_after_transport_recovers(tmp_path):
     assert storage.read_pending() == [record], "a failed delivery lost its persisted pair"
 
     transport.fail = False
-    receipts = storage.retry_pending(transport)
+    receipts = []
+    storage.retry_pending(transport, receipts.append)
     assert transport.calls[-1] == (str(tmp_path / "output" / "managers" / "wazuh-old"),
                                    "/fixture/index")
     assert receipts == [{"source_started": 1}]
     assert storage.read_pending() == [], "a recovered delivery left its pair queued"
+
+
+def pending_storage(tmp_path, names):
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    records = []
+    for name in names:
+        (tmp_path / "output" / "managers" / name).mkdir(parents=True)
+        records.append({"capture_id": name, "index_capture": "/fixture/" + name})
+    storage.write_pending(records)
+    return storage, records
+
+
+class PendingTransport:
+    def __init__(self, fail_on=None):
+        self.fail_on = fail_on
+
+    def assemble(self, directory, index):
+        if self.fail_on is not None and index.endswith(self.fail_on):
+            raise ValueError("transport down")
+        return {"source_started": 1, "index": index}
+
+
+def test_pending_receipt_is_published_before_its_record_is_removed(tmp_path):
+    storage, records = pending_storage(tmp_path, ["wazuh-a"])
+    seen = []
+
+    def freshness(receipt):
+        seen.append((receipt, storage.read_pending()))
+
+    storage.retry_pending(PendingTransport(), freshness)
+    assert seen == [({"source_started": 1, "index": "/fixture/wazuh-a"}, records)], \
+        "the record was removed before its receipt was persisted"
+    assert storage.read_pending() == []
+
+
+def test_pending_batch_keeps_later_records_after_an_earlier_success(tmp_path):
+    storage, records = pending_storage(tmp_path, ["wazuh-a", "wazuh-b"])
+    published = []
+    with pytest.raises(ValueError, match="transport down"):
+        storage.retry_pending(PendingTransport(fail_on="wazuh-b"), published.append)
+    assert published == [{"source_started": 1, "index": "/fixture/wazuh-a"}]
+    assert storage.read_pending() == [records[1]]
+
+
+def test_pending_record_survives_a_freshness_write_failure(tmp_path):
+    storage, records = pending_storage(tmp_path, ["wazuh-a"])
+
+    def freshness(receipt):
+        raise RuntimeError("textfile unavailable")
+
+    with pytest.raises(RuntimeError, match="textfile unavailable"):
+        storage.retry_pending(PendingTransport(), freshness)
+    assert storage.read_pending() == records, "an acknowledged pair lost its only record"
 
 
 @pytest.fixture

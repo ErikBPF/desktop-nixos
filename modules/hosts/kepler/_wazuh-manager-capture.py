@@ -107,10 +107,8 @@ def capture(api, storage):
 def pipeline(api, storage, transport, retry_freshness=None):
     # Undelivered pairs from earlier runs are retried under the shared capture
     # lock before a new capture may quiesce the managers again. Each successful
-    # retry publishes its own freshness, independent of the next capture.
-    for receipt in storage.retry_pending(transport):
-        if retry_freshness is not None:
-            retry_freshness(receipt)
+    # retry publishes its own freshness before its record is removed.
+    storage.retry_pending(transport, retry_freshness)
     selected = transport.select_index_capture()
     storage.begin_delivery(selected["index_capture"])
     try:
@@ -734,22 +732,25 @@ class LocalStorage:
     def archive_published(self):
         return (self.output / "managers" / self.capture_id).is_dir()
 
-    def retry_pending(self, transport):
-        """Deliver every earlier pair; a failure retains it for the next tick."""
+    def retry_pending(self, transport, on_receipt=None):
+        """Deliver pending pairs, publishing each receipt before dropping its record."""
         records = self.read_pending()
-        receipts = []
         for position, record in enumerate(records):
             directory = self.output / "managers" / record["capture_id"]
             if not directory.is_dir():
                 # The pair never produced an exported directory; drop it.
+                self.write_pending(records[position + 1:])
                 continue
             try:
-                receipts.append(transport.assemble(directory, record["index_capture"]))
+                receipt = transport.assemble(directory, record["index_capture"])
             except Exception:
                 self.write_pending(records[position:])
                 raise
-        self.write_pending([])
-        return receipts
+            # Publish freshness first: a crash or metric failure must leave the
+            # acknowledged pair queued rather than losing its only record.
+            if on_receipt is not None:
+                on_receipt(receipt)
+            self.write_pending(records[position + 1:])
 
     def deliver_current(self, transport):
         record = next((record for record in self.read_pending()
