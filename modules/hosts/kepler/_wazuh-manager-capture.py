@@ -43,10 +43,15 @@ def marker_is_live(marker, boot_id):
 
 
 def recover(api, storage):
-    if storage.read_intent() is not None:
-        api.scale(1)
+    if storage.read_intent() is None:
+        return
+    # Only roles the scale-down actually stopped come back up: an operator's
+    # replica change that rejected our PATCH must not be overwritten.
+    stopped = api.stopped_roles()
+    if stopped:
+        api.scale(1, stopped)
         api.wait_ready()
-        storage.clear_intent()
+    storage.clear_intent()
 
 
 def reclaim_pending(storage, run_lock=None):
@@ -80,11 +85,11 @@ def reclaim_pending(storage, run_lock=None):
 def capture(api, storage):
     if storage.read_intent() is not None:
         raise RuntimeError("Unrecovered capture intent; recovery must run first")
-    identities = api.preflight()
+    identities, versions = api.preflight()
     storage.prepare()
-    storage.save_intent(identities)
+    storage.save_intent(identities, versions)
     try:
-        api.scale(0)
+        api.scale(0, versions=versions)
         api.wait_stopped()
         storage.verify_shutdown(identities)
         storage.snapshot()
@@ -433,15 +438,16 @@ class Cluster:
         check_delegation(self.request("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/wazuh") or {})
         check_volume("indexer", self.request(f"/api/v1/persistentvolumes/pvc-{BINDINGS['indexer']}") or {})
         identities = {}
+        versions = {}
         for role in MANAGERS:
             name = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
             check_binding(role,
                           self.request(f"/api/v1/namespaces/wazuh/persistentvolumeclaims/{name}") or {},
                           self.request(f"/api/v1/persistentvolumes/pvc-{BINDINGS[role]}") or {})
-            scale = self.request(self.scale_path(role)) or {}
+            statefulset = self.request(self.statefulset_path(role)) or {}
             pod = self.request(self.pod_path(role)) or {}
-            if (scale.get("spec", {}).get("replicas") != 1
-                    or scale.get("status", {}).get("replicas") != 1
+            if (statefulset.get("spec", {}).get("replicas") != 1
+                    or statefulset.get("status", {}).get("replicas") != 1
                     or not self.ready(pod)
                     or not any(c.get("name") == MANAGER_CONTAINER
                                and c.get("image", "").endswith("@" + MANAGER_DIGEST)
@@ -449,7 +455,10 @@ class Cluster:
                 raise ValueError("Both named managers must be healthy at one replica")
             check_pod_claim(role, pod)
             identities[role] = pod["metadata"]["uid"]
-        return identities
+            versions[role] = check_retention(role, statefulset)
+        # The replica count and retention policy are validated at the same
+        # version, which every scale-down PATCH then pins.
+        return identities, versions
 
     @staticmethod
     def ready(pod):
@@ -458,21 +467,24 @@ class Cluster:
                 and any(c.get("type") == "Ready" and c.get("status") == "True"
                         for c in pod.get("status", {}).get("conditions", [])))
 
-    def scale(self, replicas):
-        # A scale to zero can delete the live claims when the StatefulSet opts
-        # into `whenScaled: Delete`, so verify both policies and pin each
-        # checked version in its PATCH before either request. A concurrent
-        # policy change then conflicts instead of deleting the claim. An
-        # unreadable object fails closed.
-        expected = {}
-        if replicas == 0:
-            for role in MANAGERS:
-                expected[role] = check_retention(
-                    role, self.request(self.statefulset_path(role)) or {})
-        failures = []
+    def stopped_roles(self):
+        """Roles actually at zero replicas, so recovery never overrides a change."""
+        stopped = []
         for role in MANAGERS:
+            scale = self.request(self.scale_path(role)) or {}
+            if scale.get("spec", {}).get("replicas") == 0:
+                stopped.append(role)
+        return stopped
+
+    def scale(self, replicas, roles=MANAGERS, versions=None):
+        # A scale-down pins the StatefulSet version whose replica count and
+        # retention policy preflight validated. A concurrent change then
+        # conflicts instead of scaling an operator's extra replica to zero.
+        failures = []
+        for role in roles:
             try:
-                self.request(self.scale_path(role), replicas, expected.get(role))
+                self.request(self.scale_path(role), replicas,
+                             versions[role] if versions is not None else None)
             except Conflict:
                 raise RuntimeError("Manager scale conflicted with a concurrent update") from None
             except Exception:
@@ -599,14 +611,15 @@ class LocalStorage:
         if (self.state / "snapshot.json").exists():
             raise RuntimeError("Previous task snapshot needs recovery cleanup")
 
-    def save_intent(self, identities):
+    def save_intent(self, identities, versions):
         import time
         from pathlib import Path
         atomic_json(self.state / "intent.json", {"schema": 1, "started": self.started,
                                                 "monotonic": time.monotonic(),
                                                 "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
                                                 "capture_id": self.capture_id,
-                                                "identities": identities})
+                                                "identities": identities,
+                                                "versions": versions})
 
     def read_intent(self):
         import json
