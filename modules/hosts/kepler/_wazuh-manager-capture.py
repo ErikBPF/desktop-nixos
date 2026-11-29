@@ -764,13 +764,29 @@ def main():
         fcntl.flock(admission, fcntl.LOCK_EX)
     if arguments.mode == "rescue":
         admission = (storage.state / "admission.lock").open("a")
+        fcntl.flock(admission, fcntl.LOCK_EX)
+        run_lock = (storage.state / "run.lock").open("a")
         try:
-            fcntl.flock(admission, fcntl.LOCK_EX)
+            # The run lock, not the marker, decides whether a capture is live.
+            # A free lock recovers any surviving intent even if a recycled
+            # marker PID still looks alive; a busy lock means a live capture or
+            # export, where the marker only distinguishes a replacement.
+            try:
+                fcntl.flock(run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                if storage.read_intent() is None:
+                    # Intent clears before archive export, so an interrupted
+                    # export leaves reclaimable storage with no intent.
+                    reclaim_pending(storage, run_lock)
+                else:
+                    cluster = Cluster(arguments.token_file, arguments.ca_file)
+                    recover(cluster, storage)
+                    storage.cleanup()
+                return
             intent = storage.read_intent()
             if intent is None:
-                # Intent clears before archive export, so an interrupted export
-                # leaves reclaimable storage with no intent to gate this path.
-                reclaim_pending(storage)
                 return
             boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             if rescue_is_stale(intent, boot_id, time.monotonic()):
@@ -787,6 +803,7 @@ def main():
             fcntl.flock(admission, fcntl.LOCK_UN)
             admission.close()
             admission = None
+            run_lock.close()
         # A fresh intent can still need recovery: a stop, restart or deployment
         # after scale-down kills Python before its finally block and does not
         # fail the unit, so OnFailure never runs. The run lock below decides:

@@ -713,7 +713,7 @@ def test_rescue_treats_old_or_foreign_intent_as_stale():
     assert controller.rescue_is_stale(intent, "other-boot", 1000.0)
 
 
-def run_rescue(tmp_path, monkeypatch, events, live_lock=False, marker=None, stale=False):
+def run_rescue(tmp_path, monkeypatch, events, live_lock=False, marker=None, stale=False, release=None):
     """Drive main()'s rescue tick against a same-boot intent."""
     import fcntl
     import sys
@@ -733,6 +733,8 @@ def run_rescue(tmp_path, monkeypatch, events, live_lock=False, marker=None, stal
     lock = (tmp_path / "run.lock").open("a")
     if live_lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if release is not None:
+        release.append(lambda: fcntl.flock(lock, fcntl.LOCK_UN))
     try:
         controller.main()
     finally:
@@ -749,6 +751,18 @@ def test_rescue_recovers_a_fresh_intent_immediately_when_capture_is_inactive(tmp
     assert storage.intent is None
 
 
+def test_rescue_recovers_when_the_marker_pid_is_reused_but_the_run_lock_is_free(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not stop without a busy run lock"))
+    events = []
+    storage = run_rescue(tmp_path, monkeypatch, events, stale=True,
+                         marker={"capture_id": "wazuh-replacement", "pid": os.getpid()})
+    assert events == ["scale:1", "ready", "clear", "cleanup"], \
+        "a recycled PID blocked recovery while the run lock was free"
+    assert storage.intent is None
+
+
 def test_rescue_leaves_a_live_capture_holding_the_lock_alone(tmp_path, monkeypatch):
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not stop a live capture"))
@@ -759,11 +773,12 @@ def test_rescue_leaves_a_live_capture_holding_the_lock_alone(tmp_path, monkeypat
 
 
 def test_rescue_skips_the_stop_when_a_replacement_capture_is_live(tmp_path, monkeypatch):
+    import os
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not stop a replacement capture"))
     events = []
-    storage = run_rescue(tmp_path, monkeypatch, events, stale=True,
-                         marker={"capture_id": "wazuh-replacement"})
+    storage = run_rescue(tmp_path, monkeypatch, events, live_lock=True, stale=True,
+                         marker={"capture_id": "wazuh-replacement", "pid": os.getpid()})
     assert events == [], "rescue touched the cluster for a live replacement"
     assert storage.intent is not None, "rescue changed the stale intent"
 
@@ -771,10 +786,16 @@ def test_rescue_skips_the_stop_when_a_replacement_capture_is_live(tmp_path, monk
 def test_rescue_stops_and_recovers_a_hung_capture_with_matching_marker(tmp_path, monkeypatch):
     import subprocess
     calls = []
-    monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: calls.append(args))
+    release = []
+
+    def stop(args, **kwargs):
+        calls.append(args)
+        release[0]()
+
+    monkeypatch.setattr(subprocess, "run", stop)
     events = []
-    storage = run_rescue(tmp_path, monkeypatch, events, stale=True,
-                         marker={"capture_id": "wazuh-fixture"})
+    storage = run_rescue(tmp_path, monkeypatch, events, live_lock=True, stale=True,
+                         marker={"capture_id": "wazuh-fixture"}, release=release)
     assert calls == [["systemctl", "stop", "wazuh-manager-capture.service"]]
     assert events == ["scale:1", "ready", "clear", "cleanup"]
     assert storage.intent is None
@@ -784,6 +805,7 @@ def test_rescue_holds_admission_across_the_stop_decision(tmp_path, monkeypatch):
     import fcntl
     import subprocess
     seen = []
+    release = []
 
     def stop(args, **kwargs):
         lock = (tmp_path / "admission.lock").open("a")
@@ -794,9 +816,11 @@ def test_rescue_holds_admission_across_the_stop_decision(tmp_path, monkeypatch):
             seen.append("busy")
         finally:
             lock.close()
+        release[0]()
 
     monkeypatch.setattr(subprocess, "run", stop)
-    run_rescue(tmp_path, monkeypatch, [], stale=True, marker={"capture_id": "wazuh-fixture"})
+    run_rescue(tmp_path, monkeypatch, [], live_lock=True, stale=True,
+               marker={"capture_id": "wazuh-fixture"}, release=release)
     assert seen == ["busy"], "a replacement could start between the marker read and the stop"
 
 
