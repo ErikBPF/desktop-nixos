@@ -6,8 +6,10 @@
 
 Only Daedalus gets the explicit 90-second timeout for
 `opencode-go/codex-gpt-6.2-astra`, three outer attempts per retry block, and zero
-inner streaming retries. Argus, host OCR, queue attempt accounting, and the
-1800-second claim TTL retain their current behavior. No runtime source patch,
+inner streaming retries. The follow-up reduces the default claim TTL from 1800
+to 900 seconds. Existing leases keep their recorded expiry; explicit
+`--claim-ttl` overrides remain supported. Argus, host OCR, and queue attempt
+accounting retain their current behavior. No agent runtime source patch,
 plugin, retry proxy, or dependency is introduced.
 
 Run from this checkout:
@@ -23,7 +25,7 @@ The runtime has separate defaults for streaming read gaps and request/write
 timeouts. This checks effective Nix service configuration, not live HTTP behavior.
 
 Required final gates: `just lint`, `just fmt-check`, `just docs-check`,
-`python3 tests/pr-review-flow.py`, and
+`python3 tests/pr-review-flow.py`, `python3 tests/pr-review-publish.py`, and
 `nix build .#nixosConfigurations.discovery.config.system.build.toplevel --dry-run`.
 Inspect the rendered Daedalus environment and ensure Argus does not inherit the
 stream retry override or the model timeout.
@@ -36,7 +38,7 @@ successfully; it did not build or switch it.
 
 ## Runtime follow-up acceptance
 
-Before reducing leases: pass exact execution identity into claim script
+Before guarded five-minute leases: pass exact execution identity into claim script
 environment; fence ownership updates; protect active owners in collector pruning
 and queue claims; recover failed/unknown executions without resetting attempts;
 preserve packets awaiting publication. Test concurrent claimers, stale callbacks,

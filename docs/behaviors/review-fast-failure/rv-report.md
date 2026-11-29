@@ -1,4 +1,4 @@
-# Review failure latency: configuration mitigation
+# Review failure latency: timeouts, retries, and lease expiry
 
 **Status:** RV complete for the configuration mitigation; runtime follow-up unmet.
 
@@ -45,7 +45,9 @@ The lease pass found that `claim.py`'s owner PID belongs to the short-lived clai
 script. Native cron runs that script before session context and passes no exact
 execution ID. Guessing the latest execution row is unsafe with five concurrent
 workers. Protecting only claims would also leave collector pruning free to
-delete a live review's expired bundle. The 1800-second TTL therefore stays.
+delete a live review's expired bundle. The first revision retained 1800 seconds.
+The user's follow-up explicitly selects a 900-second default. Existing leases
+keep their recorded expiry; new claims use 15 minutes unless overridden.
 
 ## Continuing work and recovery
 
@@ -57,7 +59,8 @@ records those unimplemented acceptance cases; they are not satisfied by config.
 
 The host repository owns this configuration; changing the Nix Hermes package
 cannot patch the official OCI image. No monkeypatch or custom image is added.
-Rollback removes the three settings and redeploys through the owner recipe.
+Rollback removes the three settings, restores the 1800-second default claim TTL,
+and redeploys through the owner recipe.
 No deployment is included. The explicit streaming timeouts are read/write 90s
 and connect/pool 60s. Previously connect/pool defaulted to 30s, write to 1800s,
 and read to 120s with possible dynamic extensions. Thus connect/pool waits can
@@ -86,3 +89,16 @@ AST update completed; no graph topology changes were detected.
 Runtime findings are source inspection. No live provider fault injection,
 post-deploy behavior, hard-deadline regression, or full-flake CI result is claimed.
 Original deadline and lease acceptance remain pending in the test contract.
+
+## Fifteen-minute lease follow-up
+
+The default CLI lease changes from 1800 to 900 seconds at the shared claim entry
+point used by all five workers. No ledger migration or active-lease mutation is
+needed. A subprocess regression checks the actual recorded default expiry and
+the existing explicit override. RED failed with `default lease is 15 minutes`
+before the edit. The publisher suite then passed both expiry assertions. Lint,
+formatting, doc links, 22 flow checks, and Discovery toplevel dry-run also passed.
+
+This reduces abandoned-lease wait without adding execution ownership. A review
+still running after 15 minutes can be claimed again or lose its bundle to
+collector cleanup. Successful historical durations do not rule out that case.

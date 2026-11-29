@@ -8,10 +8,14 @@
 
 > do a /rv and create pr
 
+> lets reduce lease to 15 min
+
 The proposed five-minute lease, three total attempts, and 120-second shared
 deadline were reviewed against the installed official Hermes image before
-implementation. They remain desired behavior; this PR delivers only the native
-configuration mitigation supported by that runtime. See the
+implementation. The follow-up sets the default lease to 15 minutes, accepting
+expiry without a liveness guard. Five-minute leases and strict request budgets
+remain runtime follow-up. This PR delivers native configuration mitigation and
+the requested default TTL change. See the
 [RV report](rv-report.md) for the verified gaps and remaining work.
 
 Successful worker duration excludes advisory OCR before claim and idle cron

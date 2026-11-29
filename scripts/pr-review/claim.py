@@ -26,7 +26,7 @@ def _no_claim() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", default=f"worker-{os.getpid()}")
-    parser.add_argument("--claim-ttl", type=int, default=1800)
+    parser.add_argument("--claim-ttl", type=int, default=900)
     parser.add_argument("--max-attempts", type=int, default=3)
     args = parser.parse_args()
 

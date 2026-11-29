@@ -173,11 +173,15 @@ States:
 | `stale` | Superseded head, closed PR, or a bundle that no longer exists. |
 | `failed` | Invalid packet or lease expired after `max_attempts`. |
 
-Leases are 30 minutes. An expired lease is claimable again, so a dead worker
-does not block the head for the old one-hour file-claim TTL. After three
+Leases default to 15 minutes (900 seconds); `--claim-ttl` can override that.
+Existing leases keep their recorded expiry. An expired lease is claimable again,
+so a dead worker does not block the head for the old one-hour file-claim TTL. After three
 expired leases an open head becomes `failed`; the collector retries it after
 45 minutes with a fresh attempt budget. A `stale` head that is still open at
 the same commit is revived on the next collect.
+
+Expiry has no execution-liveness guard: a review still running after 15 minutes
+can be claimed again and its bundle can become eligible for collector cleanup.
 
 `published` needs both the ledger row and the root-only marker
 `/var/lib/hermes-pr-review/published/<head>.json` whose recorded head matches
