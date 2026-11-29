@@ -5,7 +5,7 @@ _: {
     hotwords =
       pkgs.writeText "parakeet-hotwords.txt"
       (builtins.concatStringsSep "
-" glossary.terms);
+" glossary.hotwords);
   in {
     # Kepler's single 8 GiB card: 8 176 MiB total, measured VRAM peak 6 389 MiB
     # with 1 787 MiB free while whisper (:9000), parakeet (:9001) and the 4B
