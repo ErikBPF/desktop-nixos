@@ -198,7 +198,8 @@ def local_parakeet(audio):
         output = run(args, timeout=180)
         result = json.loads(output)
         text = result['hypotheses'][0]['text'].strip()
-    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError):
+    except (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError,
+            KeyError, IndexError, TypeError):
         return None
     if not text or len(text) > 20000:
         return None
