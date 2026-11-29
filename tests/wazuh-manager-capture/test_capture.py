@@ -133,7 +133,7 @@ def test_recovery_waits_for_a_replacement_after_a_terminating_ready_pod(monkeypa
     cluster = object.__new__(controller.Cluster)
     served = {"master": 0, "worker": 0}
 
-    def request(path, replicas=None):
+    def request(path, replicas=None, resource_version=None):
         for role in controller.MANAGERS:
             if path == cluster.scale_path(role):
                 return {}
@@ -211,7 +211,7 @@ def test_binding_change_fails_closed(changed):
 def test_recovery_attempts_both_managers_even_if_first_api_fails():
     cluster = object.__new__(controller.Cluster)
     calls = []
-    def request(path, replicas):
+    def request(path, replicas, resource_version=None):
         calls.append((path, replicas))
         if "master" in path:
             raise RuntimeError("API unavailable")
@@ -225,12 +225,12 @@ def retention_cluster(policies):
     cluster = object.__new__(controller.Cluster)
     patches = []
 
-    def request(path, replicas=None):
+    def request(path, replicas=None, resource_version=None):
         for role in controller.MANAGERS:
             if path == cluster.statefulset_path(role):
                 return policies[role]
             if path == cluster.scale_path(role):
-                patches.append(role)
+                patches.append((role, replicas, resource_version))
                 return {}
         raise AssertionError("unexpected API request " + path)
 
@@ -240,13 +240,14 @@ def retention_cluster(policies):
 
 def statefulset(role, policy=None):
     spec = {} if policy is None else {"persistentVolumeClaimRetentionPolicy": policy}
-    return {"metadata": {"name": f"wazuh-manager-{role}"}, "spec": spec}
+    return {"metadata": {"name": f"wazuh-manager-{role}", "resourceVersion": "rev-" + role},
+            "spec": spec}
 
 
 def test_scale_down_verifies_both_retention_policies_before_either_patch():
     cluster, patches = retention_cluster({role: statefulset(role) for role in controller.MANAGERS})
     cluster.scale(0)
-    assert patches == list(controller.MANAGERS)
+    assert [role for role, _, _ in patches] == list(controller.MANAGERS)
 
 
 @pytest.mark.parametrize("policy", [{"whenScaled": "Retain"}, {"whenDeleted": "Delete"},
@@ -255,7 +256,13 @@ def test_scale_down_accepts_retained_claims(policy):
     cluster, patches = retention_cluster(
         {role: statefulset(role, policy) for role in controller.MANAGERS})
     cluster.scale(0)
-    assert patches == list(controller.MANAGERS)
+    assert [role for role, _, _ in patches] == list(controller.MANAGERS)
+
+
+def test_scale_down_pins_the_checked_statefulset_version_in_each_patch():
+    cluster, patches = retention_cluster({role: statefulset(role) for role in controller.MANAGERS})
+    cluster.scale(0)
+    assert patches == [(role, 0, "rev-" + role) for role in controller.MANAGERS]
 
 
 @pytest.mark.parametrize("policy", [{"whenScaled": "Delete"}, "Retain", []])
@@ -275,10 +282,39 @@ def test_scale_down_fails_closed_when_a_policy_cannot_be_read():
     assert patches == []
 
 
+def test_scale_down_fails_closed_without_a_version_to_pin():
+    cluster, patches = retention_cluster({
+        "master": {"metadata": {"name": "wazuh-manager-master"}, "spec": {}},
+        "worker": statefulset("worker")})
+    with pytest.raises(ValueError, match="retention"):
+        cluster.scale(0)
+    assert patches == []
+
+
+def test_scale_down_conflict_aborts_before_the_second_patch():
+    cluster, patches = retention_cluster({role: statefulset(role) for role in controller.MANAGERS})
+    request = cluster.request
+    attempts = []
+
+    def conflict(path, replicas=None, resource_version=None):
+        attempts.append(path)
+        if path == cluster.scale_path("master"):
+            raise controller.Conflict("changed after the retention read")
+        return request(path, replicas, resource_version)
+
+    cluster.request = conflict
+    with pytest.raises(RuntimeError, match="conflicted"):
+        cluster.scale(0)
+    assert [path for path in attempts if path.endswith("/scale")] == [cluster.scale_path("master")], \
+        "capture issued the second scale after a retention conflict"
+    assert patches == []
+
+
 def test_scale_up_does_not_require_retention_metadata():
     cluster, patches = retention_cluster({})
     cluster.scale(1)
-    assert patches == list(controller.MANAGERS)
+    assert [role for role, _, _ in patches] == list(controller.MANAGERS)
+    assert all(version is None for _, _, version in patches)
 
 
 def test_request_deadline_aborts_a_trickling_response(monkeypatch, tmp_path):
@@ -470,6 +506,31 @@ def test_request_returns_parsed_json_within_the_deadline(tmp_path):
     try:
         cluster = local_cluster(server, tmp_path)
         assert cluster.request(controller.Cluster.scale_path("master")) == {"spec": {"replicas": 1}}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_request_maps_a_stale_resource_version_to_conflict(tmp_path):
+    import http.server
+    import threading
+
+    class Stale(http.server.BaseHTTPRequestHandler):
+        def do_PATCH(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(409)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stale)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        cluster = local_cluster(server, tmp_path)
+        with pytest.raises(controller.Conflict):
+            cluster.request(controller.Cluster.scale_path("master"), 0, "rev-master")
     finally:
         server.shutdown()
         server.server_close()

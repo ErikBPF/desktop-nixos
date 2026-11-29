@@ -173,7 +173,10 @@ BINDINGS = {
 
 
 def check_retention(role, statefulset):
-    """Scaling to zero deletes claims only when the StatefulSet opts in."""
+    """Scaling to zero deletes claims only when the StatefulSet opts in.
+
+    Returns the object version that the scale PATCH must still match.
+    """
     policy = statefulset.get("spec", {}).get("persistentVolumeClaimRetentionPolicy")
     if statefulset.get("metadata", {}).get("name") != f"wazuh-manager-{role}":
         raise ValueError("Cannot verify manager claim retention")
@@ -182,6 +185,10 @@ def check_retention(role, statefulset):
     if policy is not None and (not isinstance(policy, dict)
                                or policy.get("whenScaled", "Retain") != "Retain"):
         raise ValueError("Manager claim retention deletes claims on scale-down")
+    version = statefulset["metadata"].get("resourceVersion")
+    if not isinstance(version, str) or not version:
+        raise ValueError("Cannot verify manager claim retention")
+    return version
 
 
 def check_delegation(application):
@@ -233,6 +240,10 @@ def check_binding(role, claim, volume):
     check_volume(role, volume)
 
 
+class Conflict(RuntimeError):
+    """A conditional scale PATCH lost to a concurrent StatefulSet update."""
+
+
 class Cluster:
     """Only named GETs and the two scale PATCHes; token never reaches argv."""
 
@@ -244,7 +255,7 @@ class Cluster:
         self.token_file = Path(token_file)
         self.context = ssl.create_default_context(cafile=ca_file)
 
-    def request(self, path, replicas=None):
+    def request(self, path, replicas=None, resource_version=None):
         import http.client
         import json
         import socket
@@ -254,7 +265,12 @@ class Cluster:
         token = self.token_file.read_text().strip()
         if not token or "\n" in token:
             raise ValueError("Missing or malformed runtime token")
-        payload = None if replicas is None else json.dumps({"spec": {"replicas": replicas}}).encode()
+        payload = None
+        if replicas is not None:
+            scale = {"spec": {"replicas": replicas}}
+            if resource_version is not None:
+                scale["metadata"] = {"resourceVersion": resource_version}
+            payload = json.dumps(scale).encode()
         headers = {"Authorization": "Bearer " + token,
                    "Content-Type": "application/merge-patch+json"}
         endpoint = urllib.parse.urlsplit(self.endpoint)
@@ -328,6 +344,8 @@ class Cluster:
             response = connection.getresponse()
             if response.status == 404 and replicas is None:
                 return None
+            if response.status == 409:
+                raise Conflict("Kubernetes API rejected named request: HTTP 409")
             if not 200 <= response.status < 300:
                 raise RuntimeError(
                     f"Kubernetes API rejected named request: HTTP {response.status}")
@@ -407,15 +425,21 @@ class Cluster:
 
     def scale(self, replicas):
         # A scale to zero can delete the live claims when the StatefulSet opts
-        # into `whenScaled: Delete`, so verify both policies before either
-        # PATCH. An unreadable object fails closed.
+        # into `whenScaled: Delete`, so verify both policies and pin each
+        # checked version in its PATCH before either request. A concurrent
+        # policy change then conflicts instead of deleting the claim. An
+        # unreadable object fails closed.
+        expected = {}
         if replicas == 0:
             for role in MANAGERS:
-                check_retention(role, self.request(self.statefulset_path(role)) or {})
+                expected[role] = check_retention(
+                    role, self.request(self.statefulset_path(role)) or {})
         failures = []
         for role in MANAGERS:
             try:
-                self.request(self.scale_path(role), replicas)
+                self.request(self.scale_path(role), replicas, expected.get(role))
+            except Conflict:
+                raise RuntimeError("Manager scale conflicted with a concurrent update") from None
             except Exception:
                 failures.append(role)
         if failures:
