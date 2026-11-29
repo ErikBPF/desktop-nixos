@@ -46,7 +46,7 @@ class API:
     def wait_stopped(self):
         self.events.append("stopped")
 
-    def wait_ready(self):
+    def wait_ready(self, roles=controller.MANAGERS):
         self.events.append("ready")
 
 

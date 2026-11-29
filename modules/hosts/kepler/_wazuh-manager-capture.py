@@ -47,10 +47,13 @@ def recover(api, storage):
     if intent is None:
         return
     # Only the roles this controller recorded as scaled down come back up: a
-    # role whose scale PATCH conflicted (an operator change) is never restored.
+    # role whose scale PATCH conflicted (an operator change) is never restored,
+    # and readiness is re-verified even when the replica count is already one.
     roles = tuple(intent.get("scaled_down", ()))
     if roles:
-        api.restore(roles)
+        verify = api.restore(roles)
+        if verify:
+            api.wait_ready(verify)
     storage.clear_intent()
 
 
@@ -528,11 +531,11 @@ class Cluster:
         if failures:
             raise RuntimeError("Scale failed for " + ", ".join(failures))
 
-    def wait(self, ready):
+    def wait(self, ready, roles=MANAGERS):
         import time
         deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
-            pods = [self.request(self.pod_path(role)) for role in MANAGERS]
+            pods = [self.request(self.pod_path(role)) for role in roles]
             if all(self.ready(pod) for pod in pods) if ready else all(pod is None for pod in pods):
                 return
             time.sleep(2)
@@ -541,8 +544,8 @@ class Cluster:
     def wait_stopped(self):
         self.wait(False)
 
-    def wait_ready(self):
-        self.wait(True)
+    def wait_ready(self, roles=MANAGERS):
+        self.wait(True, roles)
 
 
 def atomic_json(path, value):
