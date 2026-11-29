@@ -1243,10 +1243,11 @@ def manager_pod(role, containers=None):
                     {"name": controller.MANAGER_CONTAINER,
                      "image": "fixture@" + controller.MANAGER_DIGEST,
                      "volumeMounts": [{"name": f"wazuh-manager-{role}",
-                                       "mountPath": controller.MANAGER_DATA_PATH}]}]}}
+                                       "mountPath": controller.MANAGER_DATA_PATH,
+                                       "subPath": controller.MANAGER_DATA_SUBPATH}]}]}}
 
 
-def preflight_cluster(pods=None, index_volume=None):
+def preflight_cluster(pods=None, index_volume=None, replicas=1):
     cluster = object.__new__(controller.Cluster)
     pods = pods or {}
 
@@ -1323,3 +1324,20 @@ def test_preflight_rejects_the_manager_data_volume_mounted_at_the_wrong_path():
     pod["spec"]["containers"][0]["volumeMounts"][0]["mountPath"] = "/var/ossec/not-the-database"
     with pytest.raises(ValueError, match="database mount"):
         preflight_cluster({"master": pod}).preflight()
+
+
+@pytest.mark.parametrize("sub_path", [None, "wazuh/var/ossec/etc"])
+def test_preflight_rejects_the_manager_claim_mounted_from_another_subpath(sub_path):
+    pod = manager_pod("master")
+    mount = pod["spec"]["containers"][0]["volumeMounts"][0]
+    if sub_path is None:
+        mount.pop("subPath")
+    else:
+        mount["subPath"] = sub_path
+    with pytest.raises(ValueError, match="database mount"):
+        preflight_cluster({"master": pod}).preflight()
+
+
+def test_preflight_rejects_more_than_one_manager_replica_before_intent():
+    with pytest.raises(ValueError, match="one replica"):
+        preflight_cluster(replicas=2).preflight()
