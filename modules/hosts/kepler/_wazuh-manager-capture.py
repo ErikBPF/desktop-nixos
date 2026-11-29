@@ -102,6 +102,9 @@ def capture(api, storage):
         # three-capture budget, so a failure must not leave it behind.
         storage.discard_incomplete()
         raise
+    # The archive no longer reads the snapshot; release the fast-pool blocks
+    # before delivery, which may stall on transport for the whole unit budget.
+    storage.cleanup()
 
 
 def pipeline(api, storage, transport, retry_freshness=None):

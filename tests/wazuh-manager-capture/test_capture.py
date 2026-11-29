@@ -53,6 +53,7 @@ class Storage:
         self.published = False
         self.abandoned = False
         self.retry_receipts = []
+        self.cleaned = False
 
     def retry_pending(self, transport, on_receipt=None):
         self.events.append("retry-pending")
@@ -108,13 +109,15 @@ class Storage:
 
     def cleanup(self):
         self.events.append("cleanup")
+        self.cleaned = True
 
 
 def test_capture_restores_before_export_and_persists_before_stop():
     events = []
     controller.capture(API(events), Storage(events))
     assert events == ["preflight", "capacity", "intent", "scale:0", "stopped",
-                      "shutdown-proof", "snapshot", "scale:1", "ready", "clear", "export"]
+                      "shutdown-proof", "snapshot", "scale:1", "ready", "clear",
+                      "export", "cleanup"]
 
 
 @pytest.mark.parametrize("failure", ["stop", "snapshot"])
@@ -689,8 +692,22 @@ def test_encryption_follows_recovery_and_export():
     receipt = controller.pipeline(API(events), pipeline_storage(events), Transport(events))
     assert events[0] == "retry-pending"
     assert events[1] == "index-preflight"
-    assert events[-2:] == ["export", "encrypted-publication"]
+    assert events[-3:] == ["export", "cleanup", "encrypted-publication"]
     assert receipt == {"source_started": 123}
+
+
+def test_snapshot_is_reclaimed_before_delivery_begins():
+    events = []
+    storage = pipeline_storage(events)
+    seen = []
+
+    class Stalled(Transport):
+        def assemble(self, manager, index):
+            seen.append(storage.cleaned)
+            return {"source_started": 123}
+
+    controller.pipeline(API(events), storage, Stalled(events))
+    assert seen == [True], "delivery started while the snapshot still held fast-pool blocks"
 
 
 def test_publication_failure_is_failure_after_managers_recover():
