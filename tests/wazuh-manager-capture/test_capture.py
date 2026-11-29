@@ -29,14 +29,12 @@ class API:
     def restore(self, owned, attempts):
         roles = [role for role in controller.MANAGERS
                  if role in owned or role in attempts]
-        for role in roles:
-            if role in self.restore_conflicts:
-                raise RuntimeError("Manager restore conflicted with a concurrent update")
+        failed = [role for role in roles if role in self.restore_conflicts]
         unresolved = [role for role in roles if role in self.unresolved]
-        verify = [role for role in roles if role not in unresolved]
+        verify = [role for role in roles if role not in failed and role not in unresolved]
         if verify:
             self.scale(1, verify)
-        return verify, unresolved
+        return verify, unresolved, failed
 
     def scale(self, replicas, roles=controller.MANAGERS, versions=None):
         self.events.append(f"scale:{replicas}")
@@ -391,7 +389,7 @@ def test_restore_skips_a_role_the_operator_scaled_away():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(("master",), {}) == ([], [])
+    assert cluster.restore(("master",), {}) == ([], [], [])
     assert patches == [], "recovery overwrote the operator's replica change"
 
 
@@ -416,9 +414,48 @@ def test_restore_conflict_keeps_the_intent():
     api, storage = API(events), Storage(events)
     storage.intent = {"scaled_down": ["master"]}
     api.restore_conflicts = {"master"}
-    with pytest.raises(RuntimeError, match="restore conflicted"):
+    with pytest.raises(RuntimeError, match="recovery incomplete"):
         controller.recover(api, storage)
     assert storage.intent is not None
+
+
+def restore_cluster(count, version):
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+
+    def request(path, replicas=None, resource_version=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "resourceVersion": version},
+                        "spec": {"replicas": count}}
+            if path == cluster.scale_path(role):
+                patches.append((role, replicas, resource_version))
+                return {}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    return cluster, patches
+
+
+def test_recovery_fences_an_outstanding_scale_down():
+    # The object still carries the attempted version, so the delayed PATCH
+    # could commit; a conditional write to one invalidates that precondition.
+    cluster, patches = restore_cluster(1, "rev")
+    assert cluster.restore((), {"master": "rev"}) == (["master"], [], [])
+    assert patches == [("master", 1, "rev")]
+
+
+def test_recovery_allows_a_scale_down_whose_precondition_can_no_longer_match():
+    cluster, patches = restore_cluster(1, "operator-version")
+    assert cluster.restore((), {"master": "rev"}) == (["master"], [], [])
+    assert patches == [], "a stale scale-down PATCH would conflict already"
+
+
+def test_recovery_leaves_an_unattributed_zero_for_reconciliation():
+    cluster, patches = restore_cluster(0, "operator-version")
+    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
+    assert patches == [], "an ambiguous zero must not be scaled back automatically"
 
 
 def test_recovery_rechecks_readiness_before_clearing_intent():

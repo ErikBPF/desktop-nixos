@@ -49,10 +49,10 @@ def recover(api, storage):
     owned = tuple(intent.get("scaled_down", ()))
     attempts = intent.get("attempts", {})
     if owned or attempts:
-        verify, unresolved = api.restore(owned, attempts)
+        verify, unresolved, failed = api.restore(owned, attempts)
         if verify:
             api.wait_ready(verify)
-        if unresolved:
+        if failed or unresolved:
             raise RuntimeError("Manager recovery incomplete; explicit reconciliation required")
     storage.clear_intent()
 
@@ -496,10 +496,12 @@ class Cluster:
     def restore(self, owned, attempts):
         """Attempt each recorded role; report every outcome.
 
-        Owned roles are scaled back to one. A zero that cannot be attributed
+        Owned roles are scaled back to one. An attempt whose object is still at
+        the attempted version is fenced with a conditional write, so a delayed
+        scale-down PATCH can no longer commit. A zero that cannot be attributed
         to this controller is left for explicit reconciliation.
         """
-        verify, unresolved = [], []
+        verify, unresolved, failed = [], [], []
         for role in MANAGERS:
             if role not in owned and role not in attempts:
                 continue
@@ -513,12 +515,17 @@ class Cluster:
                 elif replicas == 1:
                     verify.append(role)
                 # Another count is operator-owned; leave it alone.
+            elif replicas in (0, 1) and version == attempts.get(role):
+                # The object is unchanged since the attempt, so the PATCH may
+                # still land; fence it with a conditional write.
+                self.request(self.scale_path(role), 1, version)
+                verify.append(role)
             elif replicas == 1:
                 verify.append(role)
             elif replicas == 0:
                 # A zero this controller cannot prove it caused.
                 unresolved.append(role)
-        return verify, unresolved
+        return verify, unresolved, failed
 
     def scale(self, replicas, roles=MANAGERS, versions=None):
         # A scale-down pins the StatefulSet version whose replica count and
