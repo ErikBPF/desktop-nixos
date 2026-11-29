@@ -112,6 +112,13 @@ leases, and how new heads dispatch workers.
    collect run after a fixed fetch/worktree reserve, the value passed to OCR is
    derived from that clamped allowance, and the collect unit keeps a 40-minute
    start bound.
+   The run deadline uses a monotonic clock, and the model allowance is
+   recalculated after checkout so fetch time cannot extend it. Preparation
+   that exhausts the allowance produces an error artifact without starting
+   the model. Interrupted passes with candidates are explicitly marked
+   `partial`, even if their on-disk status said `complete`. The journal records
+   `OCR start` with the head and allowance before the blocking call, followed
+   by `OCR done` on success or the existing partial/error warning.
 3. Each worker job carries the `schedule` (default `*/2 * * * *`) on the
    Hermes cron ticker. The ticker starts up to `parallelism`
    of them when they are due, and each worker's claim script leases exactly one
