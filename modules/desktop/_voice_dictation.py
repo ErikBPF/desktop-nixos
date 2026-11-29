@@ -23,7 +23,7 @@ MODEL = 'qwen3.5:4b'
 ASR_MODEL = 'whisper-pt-br'
 ASR_PROMPT = ('Ditado técnico em português com termos em inglês: Azure CLI, Spark, '
               'PySpark, Spark Connect, Databricks, Unity Catalog, metastore, Delta Lake, '
-              'Iceberg, Airflow, Kafka, Kubernetes, AKS, Argo CD, Terraform, Terragrunt, '
+              'Iceberg, Airflow, dags, DAGs, Kafka, Kubernetes, AKS, Argo CD, Terraform, Terragrunt, '
               'OpenTofu, Helm, kubectl, Key Vault, Managed Identity, Service Principal, '
               'Entra ID, storage account, private endpoint, Redis, Valkey, LiteLLM, '
               'OpenBao, Harbor, Grafana, NixOS, Hyprland, bronze, silver, gold.')
