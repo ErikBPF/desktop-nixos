@@ -81,9 +81,12 @@ class Storage:
     def discard_incomplete(self):
         self.events.append("discard-incomplete")
 
-    def deliver_current(self, transport):
-        return transport.assemble(self.output / "managers" / self.capture_id,
-                                  self.selected)
+    def deliver_current(self, transport, on_receipt=None):
+        receipt = transport.assemble(self.output / "managers" / self.capture_id,
+                                     self.selected)
+        if on_receipt is not None:
+            on_receipt(receipt)
+        return receipt
 
     def prepare(self):
         self.events.append("capacity")
@@ -919,6 +922,27 @@ def test_pending_record_survives_a_freshness_write_failure(tmp_path):
     with pytest.raises(RuntimeError, match="textfile unavailable"):
         storage.retry_pending(PendingTransport(), freshness)
     assert storage.read_pending() == records, "an acknowledged pair lost its only record"
+
+
+def test_first_delivery_keeps_the_pair_when_freshness_fails(tmp_path):
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    (tmp_path / "output" / "managers" / storage.capture_id).mkdir(parents=True)
+    record = {"capture_id": storage.capture_id, "index_capture": "/fixture/index"}
+    storage.write_pending([record])
+
+    class Transport:
+        def assemble(self, directory, index):
+            return {"source_started": 1}
+
+    def freshness(receipt):
+        raise RuntimeError("textfile unavailable")
+
+    with pytest.raises(RuntimeError, match="textfile unavailable"):
+        storage.deliver_current(Transport(), freshness)
+    assert storage.read_pending() == [record], "first delivery lost its pair on a freshness failure"
+    assert storage.deliver_current(Transport(), lambda receipt: None) == {"source_started": 1}
+    assert storage.read_pending() == []
 
 
 @pytest.fixture

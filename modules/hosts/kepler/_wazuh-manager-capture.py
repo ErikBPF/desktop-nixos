@@ -136,7 +136,7 @@ def pipeline(api, storage, transport, retry_freshness=None):
         if not storage.archive_published():
             storage.abandon_delivery()
         raise
-    return storage.deliver_current(transport)
+    return storage.deliver_current(transport, retry_freshness)
 
 
 def load_transport(path, expected_sha256):
@@ -801,13 +801,16 @@ class LocalStorage:
                 on_receipt(receipt)
             self.write_pending(records[position + 1:])
 
-    def deliver_current(self, transport):
+    def deliver_current(self, transport, on_receipt=None):
         record = next((record for record in self.read_pending()
                        if record.get("capture_id") == self.capture_id), None)
         if record is None:
             raise RuntimeError("Selected capture was not recorded for delivery")
         receipt = transport.assemble(self.output / "managers" / self.capture_id,
                                      record["index_capture"])
+        # Publish freshness before dropping the pair, exactly like a retry.
+        if on_receipt is not None:
+            on_receipt(receipt)
         self.abandon_delivery()
         return receipt
 
