@@ -1073,11 +1073,15 @@ def test_invalid_freshness_does_not_replace_prior_evidence(tmp_path):
 
 
 def manager_pod(role, containers=None):
+    claim = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
     return {"metadata": {"uid": "uid-" + role},
             "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-            "spec": {"containers": containers if containers is not None else [
-                {"name": controller.MANAGER_CONTAINER,
-                 "image": "fixture@" + controller.MANAGER_DIGEST}]}}
+            "spec": {
+                "volumes": [{"name": f"wazuh-manager-{role}",
+                             "persistentVolumeClaim": {"claimName": claim}}],
+                "containers": containers if containers is not None else [
+                    {"name": controller.MANAGER_CONTAINER,
+                     "image": "fixture@" + controller.MANAGER_DIGEST}]}}
 
 
 def preflight_cluster(pods=None, index_volume=None):
@@ -1133,3 +1137,13 @@ def test_indexer_backing_volume_must_still_match_reviewed_binding(index_changed)
             cluster.preflight()
     else:
         assert cluster.preflight() == {"master": "uid-master", "worker": "uid-worker"}
+
+
+def test_preflight_requires_the_manager_data_volume_to_resolve_to_its_claim():
+    # A Ready manager on another claim must fail before either manager is scaled.
+    pod = manager_pod("master")
+    pod["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"] = \
+        "wazuh-manager-worker-wazuh-manager-worker-0"
+    with pytest.raises(ValueError, match="reviewed claim"):
+        preflight_cluster({"master": pod}).preflight()
+    assert preflight_cluster().preflight() == {"master": "uid-master", "worker": "uid-worker"}

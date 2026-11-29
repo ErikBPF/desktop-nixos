@@ -191,6 +191,15 @@ def check_retention(role, statefulset):
     return version
 
 
+def check_pod_claim(role, pod):
+    """The Ready manager must resolve its data volume to the reviewed claim."""
+    name = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
+    volumes = {volume.get("name"): volume for volume in pod.get("spec", {}).get("volumes", [])}
+    claim = volumes.get(f"wazuh-manager-{role}", {}).get("persistentVolumeClaim")
+    if not isinstance(claim, dict) or claim.get("claimName") != name:
+        raise ValueError("Manager data volume does not resolve to the reviewed claim")
+
+
 def check_delegation(application):
     spec = application.get("spec", {})
     if "RespectIgnoreDifferences=true" not in spec.get("syncPolicy", {}).get("syncOptions", []):
@@ -413,6 +422,7 @@ class Cluster:
                                and c.get("image", "").endswith("@" + MANAGER_DIGEST)
                                for c in pod.get("spec", {}).get("containers", []))):
                 raise ValueError("Both named managers must be healthy at one replica")
+            check_pod_claim(role, pod)
             identities[role] = pod["metadata"]["uid"]
         return identities
 
