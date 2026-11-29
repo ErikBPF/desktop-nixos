@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh only the existing Harbor fleet-publisher bootstrap SecretID."""
+"""Refresh one explicitly supported Harbor bootstrap SecretID."""
 
 import fcntl
 import json
@@ -52,9 +52,13 @@ def extract(key, store=STORE):
 
 
 def main():
-    if sys.argv[1:] != ["--exclusive-secret-store"]:
-        print("Requires --exclusive-secret-store after an approved single-writer window; no other arguments accepted", file=sys.stderr)
+    reader = sys.argv[1:] == ["--discovery-reader", "--exclusive-secret-store"]
+    if sys.argv[1:] != ["--exclusive-secret-store"] and not reader:
+        print("Requires --exclusive-secret-store, optionally after --discovery-reader, in an approved single-writer window", file=sys.stderr)
         return 64
+    role_key = '["openbao_harbor_reader_discovery_role_id"]' if reader else ROLE_KEY
+    secret_key = '["openbao_harbor_reader_discovery_secret_id"]' if reader else SECRET_KEY
+    url = URL.replace(ROLE, "svc-desktop-nixos-discovery-harbor-reader") if reader else URL
     os.umask(0o077)
     staged = None
     lock_fd = None
@@ -72,12 +76,13 @@ def main():
         original = STORE.read_bytes()  # Encrypted bytes only.
         # Sops emits raw scalars even with JSON output, erasing scalar types.
         # Owner-declared type only: Sops MAC does not authenticate this marker.
-        target = yaml.safe_load(original)["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"]
+        fields = yaml.safe_load(original)
+        target = fields["openbao_harbor_reader_discovery_secret_id"] if reader else fields["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"]
         if not isinstance(target, str) or not target.startswith("ENC[AES256_GCM,") or not target.endswith(",type:str]"):
             raise ValueError("Existing SecretID must be an encrypted string")
-        extract(SECRET_KEY)
+        extract(secret_key)
         root = extract('["vault_root_token"]')
-        role_id = extract(ROLE_KEY)
+        role_id = extract(role_key)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.load_default_certs()
         opener = urllib.request.build_opener(
@@ -88,7 +93,7 @@ def main():
         def request(path, payload=None):
             data = json.dumps(payload).encode() if payload is not None else None
             req = urllib.request.Request(
-                URL + path,
+                url + path,
                 data=data,
                 headers={"X-Vault-Token": root, "Content-Type": "application/json"},
             )
@@ -110,14 +115,17 @@ def main():
         issuance_attempted = True
         secret_id = literal(request("/secret-id", {})["data"]["secret_id"])
         sops(
-            "set", "--value-stdin", str(staged), SECRET_KEY,
+            "set", "--value-stdin", str(staged), secret_key,
             payload=json.dumps(secret_id).encode(),
         )
-        if extract(SECRET_KEY, staged) != secret_id or STORE.read_bytes() != original:
+        if extract(secret_key, staged) != secret_id or STORE.read_bytes() != original:
             raise ValueError("Capture verification failed or store changed concurrently")
         staged.chmod(0o600)
         os.replace(staged, STORE)
-        print("Harbor fleet-publisher SecretID captured into encrypted Sops; RoleID and readers unchanged")
+        if reader:
+            print("Discovery Harbor reader SecretID captured into encrypted Sops; other identities unchanged")
+        else:
+            print("Harbor fleet-publisher SecretID captured into encrypted Sops; RoleID and readers unchanged")
         return 0
     except (Exception, KeyboardInterrupt):  # noqa: BLE001 - Never expose credential-bearing exception text.
         if issuance_attempted:
