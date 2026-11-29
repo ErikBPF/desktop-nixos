@@ -34,6 +34,7 @@ import base64, fcntl, json, os, pathlib, runpy, ssl, subprocess, sys, urllib.err
 from types import SimpleNamespace
 
 mode = os.environ["CAPTURE_TEST_CASE"]
+reader = os.environ.get("CAPTURE_TEST_READER") == "1"
 if mode == "environment-proxy":
     for key in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         os.environ[key] = "http://synthetic-proxy.invalid:8123"
@@ -45,6 +46,12 @@ root = "fixture-root-token"
 role = "fixture-controller-role-id"
 replacement = 'fixture-new-"\\-secret-id'
 field = '["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"]'
+role_field = '["homelab_iac"]["openbao_harbor_fleet_readers_publisher_role_id"]'
+role_name = "svc-homelab-iac-openbao-harbor-fleet-readers-publisher"
+if reader:
+    field = '["openbao_harbor_reader_discovery_secret_id"]'
+    role_field = '["openbao_harbor_reader_discovery_role_id"]'
+    role_name = "svc-desktop-nixos-discovery-harbor-reader"
 held_lock = None
 if mode == "lock-held":
     held_lock = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
@@ -81,14 +88,17 @@ def sops(args, **kwargs):
         source = args[6] if args[4:6] == ["--output-type", "json"] else args[4]
         if key == '["vault_root_token"]':
             value = root + ("\n" if mode == "whitespace" else "")
-        elif key == '["homelab_iac"]["openbao_harbor_fleet_readers_publisher_role_id"]':
+        elif key == role_field:
             value = role
         else:
             assert key == field
-            data = json.loads(pathlib.Path(source).read_text())["homelab_iac"]
-            if "openbao_harbor_fleet_readers_publisher_secret_id" not in data:
+            data = json.loads(pathlib.Path(source).read_text())
+            if not reader:
+                data = data["homelab_iac"]
+            target = "openbao_harbor_reader_discovery_secret_id" if reader else "openbao_harbor_fleet_readers_publisher_secret_id"
+            if target not in data:
                 return SimpleNamespace(returncode=1, stdout=b"", stderr=b"missing field")
-            value = data["openbao_harbor_fleet_readers_publisher_secret_id"]
+            value = data[target]
             if isinstance(value, str) and value.startswith("ENC["):
                 value = json.loads(base64.b64decode(value.split("data:", 1)[1].split(",", 1)[0]))
         # Native Sops emits string scalars unquoted, even with --output-type json.
@@ -103,7 +113,11 @@ def sops(args, **kwargs):
         return SimpleNamespace(returncode=1, stdout=replacement.encode(), stderr=root.encode())
     data = json.loads(staged.read_text())
     encoded = base64.b64encode(json.dumps(replacement).encode()).decode()
-    data["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"] = f"ENC[AES256_GCM,data:{encoded},iv:fixture,tag:fixture,type:str]"
+    value = f"ENC[AES256_GCM,data:{encoded},iv:fixture,tag:fixture,type:str]"
+    if reader:
+        data["openbao_harbor_reader_discovery_secret_id"] = value
+    else:
+        data["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"] = value
     staged.write_text(json.dumps(data))
     if mode == "concurrent-change":
         original = json.loads(store.read_text())
@@ -127,7 +141,7 @@ class Opener:
             events.append({"kind": "proxy-routing", "inherited": any(
                 isinstance(handler, urllib.request.ProxyHandler) and bool(handler.proxies)
                 for handler in self.handlers)})
-        assert request.full_url.startswith("https://openbao.homelab.pastelariadev.com/v1/auth/approle/role/svc-homelab-iac-openbao-harbor-fleet-readers-publisher/")
+        assert request.full_url.startswith("https://openbao.homelab.pastelariadev.com/v1/auth/approle/role/" + role_name + "/")
         assert request.headers["X-vault-token"] == root
         assert "X-vault-namespace" not in request.headers
         assert timeout > 0
@@ -173,7 +187,7 @@ finally:
 
 
 class CaptureTests(unittest.TestCase):
-    def run_capture(self, case="success"):
+    def run_capture(self, case="success", reader=False):
         with tempfile.TemporaryDirectory() as temporary:
             sandbox = Path(temporary)
             shutil.copyfile(ROOT / "justfile", sandbox / "justfile")
@@ -193,6 +207,8 @@ class CaptureTests(unittest.TestCase):
                 },
                 "reader_credentials": ["unchanged-discovery", "unchanged-endeavour", "unchanged-kepler"],
                 "cognee_credential": "unchanged-cognee",
+                "openbao_harbor_reader_discovery_role_id": "fixture-controller-role-id",
+                "openbao_harbor_reader_discovery_secret_id": "fixture-reader-existing-id",
                 "sops": {"recipient": "preserved-recipient"},
             }
             if case == "missing-target":
@@ -212,7 +228,8 @@ class CaptureTests(unittest.TestCase):
             binary.chmod(0o755)
             env = os.environ.copy()
             env.update(PATH=str(binary.parent) + os.pathsep + os.environ["PATH"], CAPTURE_TEST_CASE=case)
-            command = ["just", "--no-dotenv", RECIPE]
+            env["CAPTURE_TEST_READER"] = "1" if reader else "0"
+            command = ["python3", str(sandbox / SCRIPT), "--discovery-reader"] if reader else ["just", "--no-dotenv", RECIPE]
             if case != "missing-acknowledgement":
                 command.append("--dry-run" if case == "unexpected-args" else "--exclusive-secret-store")
             result = subprocess.run(command, cwd=sandbox, env=env,
@@ -224,6 +241,29 @@ class CaptureTests(unittest.TestCase):
             for value in ("fixture-root-token", "fixture-controller-role-id", 'fixture-new-"\\-secret-id'):
                 self.assertNotIn(value, result.stdout + result.stderr, "Credential leaked into command output")
             return result, events, original, after, store.stat().st_mode & 0o777
+
+    def test_discovery_reader_refresh_is_scoped_and_preserves_other_credentials(self):
+        result, events, original, after, mode = self.run_capture(reader=True)
+        self.assertEqual(result.returncode, 0, "Discovery reader needs an isolated refresh without bulk rotation")
+        prefix = "/v1/auth/approle/role/svc-desktop-nixos-discovery-harbor-reader"
+        self.assertEqual([e for e in events if e["kind"] == "api"], [
+            {"kind": "api", "method": "GET", "path": prefix + "/role-id"},
+            {"kind": "api", "method": "POST", "path": prefix + "/secret-id"},
+        ])
+        sets = [e for e in events if e["kind"] == "sops" and e["args"][:2] == ["set", "--value-stdin"]]
+        self.assertEqual(len(sets), 1)
+        self.assertEqual(sets[0]["args"][-1], '["openbao_harbor_reader_discovery_secret_id"]')
+        after["openbao_harbor_reader_discovery_secret_id"] = original["openbao_harbor_reader_discovery_secret_id"]
+        self.assertEqual(after, original)
+        self.assertEqual(mode, 0o600)
+
+    def test_discovery_reader_requires_acknowledgement_and_exact_controller(self):
+        for case in ("missing-acknowledgement", "mismatch", "lookup-forbidden"):
+            with self.subTest(case=case):
+                result, events, original, after, _ = self.run_capture(case, reader=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any(e.get("method") == "POST" for e in events))
+                self.assertEqual(after, original)
 
     def test_positive_pipeline_issues_once_and_changes_only_controller_secret_id(self):
         result, events, original, after, mode = self.run_capture()
