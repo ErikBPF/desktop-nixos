@@ -18,6 +18,7 @@ class API:
         self.fail_recovery = False
         self.conflicts = set()
         self.restore_conflicts = set()
+        self.unresolved = set()
         self.restored = []
 
     def preflight(self):
@@ -25,12 +26,17 @@ class API:
         return {"master": "uid-master", "worker": "uid-worker"}, {
             "master": "rev-master", "worker": "rev-worker"}
 
-    def restore(self, roles):
+    def restore(self, owned, attempts):
+        roles = [role for role in controller.MANAGERS
+                 if role in owned or role in attempts]
         for role in roles:
             if role in self.restore_conflicts:
                 raise RuntimeError("Manager restore conflicted with a concurrent update")
-        self.scale(1, roles)
-        return list(roles)
+        unresolved = [role for role in roles if role in self.unresolved]
+        verify = [role for role in roles if role not in unresolved]
+        if verify:
+            self.scale(1, verify)
+        return verify, unresolved
 
     def scale(self, replicas, roles=controller.MANAGERS, versions=None):
         self.events.append(f"scale:{replicas}")
@@ -93,8 +99,14 @@ class Storage:
 
     def save_intent(self, identities, versions=None):
         self.intent = {"identities": identities, "versions": versions,
-                       "scaled_down": []}
+                       "scaled_down": [], "attempts": {}}
         self.events.append("intent")
+
+    def record_scale_attempt(self, role, version):
+        self.intent.setdefault("attempts", {})[role] = version
+
+    def clear_scale_attempt(self, role):
+        self.intent.setdefault("attempts", {}).pop(role, None)
 
     def record_scaled_down(self, roles):
         self.intent["scaled_down"] = list(roles)
@@ -379,7 +391,7 @@ def test_restore_skips_a_role_the_operator_scaled_away():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(["master"]) == []
+    assert cluster.restore(("master",), {}) == ([], [])
     assert patches == [], "recovery overwrote the operator's replica change"
 
 
@@ -395,8 +407,8 @@ def test_restore_conflict_does_not_overwrite_a_newer_change():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    with pytest.raises(RuntimeError, match="conflicted"):
-        cluster.restore(["master"])
+    with pytest.raises(controller.Conflict):
+        cluster.restore(("master",), {})
 
 
 def test_restore_conflict_keeps_the_intent():
@@ -404,7 +416,7 @@ def test_restore_conflict_keeps_the_intent():
     api, storage = API(events), Storage(events)
     storage.intent = {"scaled_down": ["master"]}
     api.restore_conflicts = {"master"}
-    with pytest.raises(RuntimeError, match="conflicted"):
+    with pytest.raises(RuntimeError, match="restore conflicted"):
         controller.recover(api, storage)
     assert storage.intent is not None
 

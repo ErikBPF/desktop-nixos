@@ -46,14 +46,14 @@ def recover(api, storage):
     intent = storage.read_intent()
     if intent is None:
         return
-    # Only the roles this controller recorded as scaled down come back up: a
-    # role whose scale PATCH conflicted (an operator change) is never restored,
-    # and readiness is re-verified even when the replica count is already one.
-    roles = tuple(intent.get("scaled_down", ()))
-    if roles:
-        verify = api.restore(roles)
+    owned = tuple(intent.get("scaled_down", ()))
+    attempts = intent.get("attempts", {})
+    if owned or attempts:
+        verify, unresolved = api.restore(owned, attempts)
         if verify:
             api.wait_ready(verify)
+        if unresolved:
+            raise RuntimeError("Manager recovery incomplete; explicit reconciliation required")
     storage.clear_intent()
 
 
@@ -93,16 +93,17 @@ def capture(api, storage):
     storage.save_intent(identities, versions)
     stopped = []
     try:
-        # Record the role before its PATCH: an ambiguous transport failure may
-        # still have applied, so recovery must consider it. A conflict is the
-        # signal that an operator owns the change; that role is rolled back out.
+        # Record the attempt (with its precondition) before the PATCH: a crash
+        # before sending leaves an unchanged object that recovery can fence; a
+        # conflicting PATCH is an operator change and is rolled back out.
         for role in MANAGERS:
-            storage.record_scaled_down(stopped + [role])
+            storage.record_scale_attempt(role, versions[role])
             try:
                 api.scale(0, roles=(role,), versions=versions)
             except Conflict:
-                storage.record_scaled_down(stopped)
+                storage.clear_scale_attempt(role)
                 raise
+            storage.record_scaled_down(stopped + [role])
             stopped.append(role)
         api.wait_stopped()
         storage.verify_shutdown(identities)
@@ -492,28 +493,32 @@ class Cluster:
                 and any(c.get("type") == "Ready" and c.get("status") == "True"
                         for c in pod.get("status", {}).get("conditions", [])))
 
-    def restore(self, roles):
-        """Scale up only recorded roles still at zero, pinned to their version.
+    def restore(self, owned, attempts):
+        """Attempt each recorded role; report every outcome.
 
-        Returns the roles whose readiness must be verified. A role the operator
-        has already changed away from zero is left alone.
+        Owned roles are scaled back to one. A zero that cannot be attributed
+        to this controller is left for explicit reconciliation.
         """
-        verify = []
-        for role in roles:
+        verify, unresolved = [], []
+        for role in MANAGERS:
+            if role not in owned and role not in attempts:
+                continue
             statefulset = self.request(self.statefulset_path(role)) or {}
             replicas = statefulset.get("spec", {}).get("replicas")
-            if replicas == 1:
-                verify.append(role)
-                continue
-            if replicas != 0:
-                continue
             version = resource_version(role, statefulset)
-            try:
-                self.request(self.scale_path(role), 1, version)
-            except Conflict:
-                raise RuntimeError("Manager restore conflicted with a concurrent update") from None
-            verify.append(role)
-        return verify
+            if role in owned:
+                if replicas == 0:
+                    self.request(self.scale_path(role), 1, version)
+                    verify.append(role)
+                elif replicas == 1:
+                    verify.append(role)
+                # Another count is operator-owned; leave it alone.
+            elif replicas == 1:
+                verify.append(role)
+            elif replicas == 0:
+                # A zero this controller cannot prove it caused.
+                unresolved.append(role)
+        return verify, unresolved
 
     def scale(self, replicas, roles=MANAGERS, versions=None):
         # A scale-down pins the StatefulSet version whose replica count and
@@ -659,7 +664,22 @@ class LocalStorage:
                                                 "capture_id": self.capture_id,
                                                 "identities": identities,
                                                 "versions": versions,
-                                                "scaled_down": []})
+                                                "scaled_down": [],
+                                                "attempts": {}})
+
+    def record_scale_attempt(self, role, version):
+        intent = self.read_intent()
+        if intent is None:
+            raise RuntimeError("Capture intent disappeared during scale-down")
+        intent.setdefault("attempts", {})[role] = version
+        atomic_json(self.state / "intent.json", intent)
+
+    def clear_scale_attempt(self, role):
+        intent = self.read_intent()
+        if intent is None:
+            return
+        intent.setdefault("attempts", {}).pop(role, None)
+        atomic_json(self.state / "intent.json", intent)
 
     def record_scaled_down(self, roles):
         intent = self.read_intent()
