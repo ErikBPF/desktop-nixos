@@ -418,18 +418,21 @@ def test_restore_conflict_keeps_the_intent():
     assert storage.intent is not None
 
 
-def restore_cluster(count, version):
+def restore_cluster(count, version, bump=True):
     cluster = object.__new__(controller.Cluster)
     patches = []
+    state = {"version": version}
 
     def request(path, replicas=None, resource_version=None):
         for role in controller.MANAGERS:
             if path == cluster.statefulset_path(role):
                 return {"metadata": {"name": f"wazuh-manager-{role}",
-                                     "resourceVersion": version},
+                                     "resourceVersion": state["version"]},
                         "spec": {"replicas": count}}
             if path == cluster.scale_path(role):
                 patches.append((role, replicas, resource_version))
+                if bump and replicas is not None:
+                    state["version"] = version + "-bumped"
                 return {}
         raise AssertionError("unexpected API request " + path)
 
@@ -442,6 +445,14 @@ def test_recovery_fences_an_outstanding_scale_down():
     # could commit; a conditional write to one invalidates that precondition.
     cluster, patches = restore_cluster(1, "rev")
     assert cluster.restore((), {"master": "rev"}) == (["master"], [], [])
+    assert patches == [("master", 1, "rev")]
+
+
+def test_recovery_retains_intent_when_the_fence_patch_is_a_no_op():
+    # A 1->1 patch that does not bump the version leaves the delayed PATCH
+    # matching, so recovery must not clear the intent.
+    cluster, patches = restore_cluster(1, "rev", bump=False)
+    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
     assert patches == [("master", 1, "rev")]
 
 

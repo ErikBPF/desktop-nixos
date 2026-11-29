@@ -529,9 +529,16 @@ class Cluster:
                     # Another count is operator-owned; leave it alone.
                 elif replicas in (0, 1) and version == attempts.get(role):
                     # The object is unchanged since the attempt, so the PATCH
-                    # may still land; fence it with a conditional write.
+                    # may still land; fence it with a conditional write and
+                    # require the version to move before trusting the fence.
                     self.request(self.scale_path(role), 1, version)
-                    verify.append(role)
+                    current = self.request(self.statefulset_path(role)) or {}
+                    if resource_version(role, current) == version:
+                        # A no-op PATCH did not bump the version, so a delayed
+                        # scale-down can still commit; keep the intent.
+                        unresolved.append(role)
+                    else:
+                        verify.append(role)
                 elif replicas == 1:
                     verify.append(role)
                 elif replicas == 0:
