@@ -1083,6 +1083,49 @@ def test_first_delivery_keeps_the_pair_when_freshness_fails(tmp_path):
     assert storage.read_pending() == []
 
 
+def test_retired_archive_reconciles_the_transport_receipt(tmp_path, monkeypatch):
+    import json
+    proof = tmp_path / "proof"
+    proof.mkdir()
+    monkeypatch.setattr(controller, "PROOF_ROOT", str(proof))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    index = "/bulk/k8s/pvc-4c197eed/recovery-captures/wazuh-20260101t000000z-abcdef12"
+    record = {"capture_id": "wazuh-" + "a" * 32, "index_capture": index}
+    storage.write_pending([record])
+    receipt = {"snapshot_id": "f" * 64, "source_started": 123}
+    (proof / "wazuh-20260101t000000z-abcdef12.json").write_text(json.dumps(receipt))
+
+    class Transport:
+        def assemble(self, directory, index):
+            pytest.fail("must not assemble an already retired pair")
+
+    published = []
+    storage.retry_pending(Transport(), published.append)
+    assert published == [receipt], "a retired delivered pair lost its freshness"
+    assert storage.read_pending() == []
+
+
+def test_missing_archive_without_a_receipt_is_dropped(tmp_path, monkeypatch):
+    proof = tmp_path / "proof"
+    proof.mkdir()
+    monkeypatch.setattr(controller, "PROOF_ROOT", str(proof))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    record = {"capture_id": "wazuh-" + "b" * 32,
+              "index_capture": "/bulk/k8s/index-captures/wazuh-20260101t000000z-abcdef12"}
+    storage.write_pending([record])
+
+    class Transport:
+        def assemble(self, directory, index):
+            pytest.fail("must not assemble a pair that never exported")
+
+    published = []
+    storage.retry_pending(Transport(), published.append)
+    assert published == []
+    assert storage.read_pending() == []
+
+
 @pytest.fixture
 def private_transport(tmp_path, monkeypatch):
     import os

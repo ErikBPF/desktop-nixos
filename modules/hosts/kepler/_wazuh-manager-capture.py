@@ -650,6 +650,43 @@ def remove_staging(path):
         pass
 
 
+# The pinned transport publishes this durable receipt (keyed by the index
+# capture name) after encrypted readback, before retiring the producer
+# artifacts. A missing manager directory is reconciled against it.
+PROOF_ROOT = "/bulk/k8s/wazuh-recovery-proof"
+
+
+def read_delivery_receipt(index_capture):
+    """Read the transport's encrypted-publication receipt, or None."""
+    import json
+    import os
+    import stat
+    path = os.path.join(PROOF_ROOT, os.path.basename(str(index_capture)) + ".json")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+            return None
+        with os.fdopen(fd, "rb") as source:
+            fd = None
+            data = source.read(65537)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    if len(data) > 65536:
+        return None
+    try:
+        receipt = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(receipt, dict) or type(receipt.get("source_started")) is not int:
+        return None
+    return receipt
+
+
 class LocalStorage:
     def __init__(self, state, output):
         import time
@@ -838,7 +875,13 @@ class LocalStorage:
         for position, record in enumerate(records):
             directory = self.output / "managers" / record["capture_id"]
             if not directory.is_dir():
-                # The pair never produced an exported directory; drop it.
+                # The transport retires consumed artifacts after encrypted
+                # readback, so a missing directory can still be a delivered
+                # pair. Reconcile against its durable publication receipt and
+                # publish freshness before dropping the record.
+                receipt = read_delivery_receipt(record["index_capture"])
+                if receipt is not None and on_receipt is not None:
+                    on_receipt(receipt)
                 self.write_pending(records[position + 1:])
                 continue
             try:
