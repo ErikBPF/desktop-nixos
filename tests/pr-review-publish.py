@@ -161,6 +161,10 @@ with tempfile.TemporaryDirectory() as tmp:
     ledger.record(db, "ErikBPF/aster", 10, "b" * 40, "", newer.name)
 
     assert claim() == f"CLAIM {newer.name}", "a newer head supersedes the older one"
+    row = ledger.get(db, "ErikBPF/aster", 10, "b" * 40)
+    assert (
+        row["lease_expires"] - row["updated_at"] == 900
+    ), "default lease is 15 minutes"
     assert claim() == "NO_CLAIM", "each worker gets a distinct head"
 
     db.execute(
@@ -169,6 +173,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (
         claim("--claim-ttl", "1") == f"CLAIM {newer.name}"
     ), "expired lease is reclaimable"
+    row = ledger.get(db, "ErikBPF/aster", 10, "b" * 40)
+    assert (
+        row["lease_expires"] - row["updated_at"] == 1
+    ), "explicit TTL overrides the default"
 
     # A head is never reviewed twice after it published.
     ledger.finish(db, "ErikBPF/aster", 10, "a" * 40, "published")
