@@ -15,7 +15,11 @@ _: {
     # Podman API service inherits it, containers created through its Docker
     # socket inherit it, and crun then cannot apply it on exec: every
     # healthcheck and Ofelia job fails with `write to /proc/self/oom_score_adj:
-    # Permission denied`. Podman's documented default is 0.
+    # Permission denied`. Podman's documented default is 0. The user manager
+    # must be lowered as well: systemd cannot lower a service below its
+    # manager's score without CAP_SYS_RESOURCE, so a service setting of 0 is
+    # silently ignored while the manager stays at 100.
+    systemd.services."user@".serviceConfig.OOMScoreAdjust = 0;
     systemd.user.services.podman.serviceConfig.OOMScoreAdjust = 0;
     environment.systemPackages = with pkgs; [
       podman-compose
