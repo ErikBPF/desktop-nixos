@@ -16,7 +16,8 @@ class API:
         self.events = events
         self.fail_stop = False
         self.fail_recovery = False
-        self.stopped = list(controller.MANAGERS)
+        self.conflicts = set()
+        self.restore_conflicts = set()
         self.restored = []
 
     def preflight(self):
@@ -24,11 +25,17 @@ class API:
         return {"master": "uid-master", "worker": "uid-worker"}, {
             "master": "rev-master", "worker": "rev-worker"}
 
-    def stopped_roles(self):
-        return list(self.stopped)
+    def restore(self, roles):
+        for role in roles:
+            if role in self.restore_conflicts:
+                raise RuntimeError("Manager restore conflicted with a concurrent update")
+        self.scale(1, roles)
+        return list(roles)
 
     def scale(self, replicas, roles=controller.MANAGERS, versions=None):
         self.events.append(f"scale:{replicas}")
+        if replicas == 0 and any(role in self.conflicts for role in roles):
+            raise controller.Conflict("operator changed the replica count")
         if replicas == 1:
             self.restored.extend(roles)
         if replicas == 0 and self.fail_stop:
@@ -82,9 +89,13 @@ class Storage:
         self.events.append("capacity")
 
     def save_intent(self, identities, versions=None):
-        self.intent = identities
-        self.versions = versions
+        self.intent = {"identities": identities, "versions": versions,
+                       "scaled_down": []}
         self.events.append("intent")
+
+    def record_scaled_down(self, roles):
+        self.intent["scaled_down"] = list(roles)
+        self.scaled = list(roles)
 
     def read_intent(self):
         return self.intent
@@ -115,7 +126,7 @@ class Storage:
 def test_capture_restores_before_export_and_persists_before_stop():
     events = []
     controller.capture(API(events), Storage(events))
-    assert events == ["preflight", "capacity", "intent", "scale:0", "stopped",
+    assert events == ["preflight", "capacity", "intent", "scale:0", "scale:0", "stopped",
                       "shutdown-proof", "snapshot", "scale:1", "ready", "clear",
                       "export", "cleanup"]
 
@@ -142,10 +153,20 @@ def test_failed_recovery_keeps_durable_intent():
     assert "clear" not in events and "export" not in events
 
 
+def test_conflicting_scale_down_is_not_recorded_for_restore():
+    events = []
+    api, storage = API(events), Storage(events)
+    api.conflicts = {"worker"}
+    with pytest.raises(controller.Conflict):
+        controller.capture(api, storage)
+    assert storage.scaled == ["master"]
+    assert api.restored == ["master"], "recovery restored the operator-changed role"
+
+
 def test_rescuer_recovers_existing_intent_without_capture():
     events = []
     storage = Storage(events)
-    storage.intent = {"master": "uid-master", "worker": "uid-worker"}
+    storage.intent = {"scaled_down": ["master", "worker"]}
     controller.recover(API(events), storage)
     assert events == ["scale:1", "ready", "clear"]
 
@@ -174,8 +195,12 @@ def test_recovery_waits_for_a_replacement_after_a_terminating_ready_pod(monkeypa
 
     def request(path, replicas=None, resource_version=None):
         for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "resourceVersion": "rev-" + role},
+                        "spec": {"replicas": 0}}
             if path == cluster.scale_path(role):
-                return {"spec": {"replicas": 0}} if replicas is None else {}
+                return {} if replicas is not None else {"spec": {"replicas": 0}}
             if path == cluster.pod_path(role):
                 served[role] += 1
                 if served[role] == 1:
@@ -185,7 +210,7 @@ def test_recovery_waits_for_a_replacement_after_a_terminating_ready_pod(monkeypa
 
     cluster.request = request
     storage = Storage([])
-    storage.intent = {"master": "uid-master", "worker": "uid-worker"}
+    storage.intent = {"scaled_down": ["master", "worker"]}
     cleared = []
 
     def clear_intent():
@@ -322,30 +347,93 @@ def test_scale_down_conflict_aborts_before_the_second_patch():
         return request(path, replicas, resource_version)
 
     cluster.request = conflict
-    with pytest.raises(RuntimeError, match="conflicted"):
+    with pytest.raises(controller.Conflict):
         cluster.scale(0, versions={"master": "rev-master", "worker": "rev-worker"})
     assert [path for path in attempts if path.endswith("/scale")] == [cluster.scale_path("master")]
     assert patches == []
 
 
-def test_stopped_roles_reports_only_zero_replica_managers():
-    cluster = object.__new__(controller.Cluster)
-
-    def request(path):
-        return {"spec": {"replicas": 0 if "master" in path else 2}}
-
-    cluster.request = request
-    assert cluster.stopped_roles() == ["master"]
-
-
-def test_recovery_does_not_restore_a_rejected_role():
+def test_recovery_restores_only_roles_recorded_as_scaled_down():
     events = []
     api, storage = API(events), Storage(events)
-    storage.intent = {"identities": {}, "versions": {}}
-    api.stopped = ["worker"]
+    storage.intent = {"scaled_down": ["worker"]}
     controller.recover(api, storage)
-    assert api.restored == ["worker"], "recovery overwrote the operator's replica count"
+    assert api.restored == ["worker"], "recovery touched a role outside the intent"
     assert events == ["scale:1", "ready", "clear"]
+
+
+def test_restore_skips_a_role_the_operator_scaled_away():
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+
+    def request(path, replicas=None, resource_version=None):
+        if path == cluster.statefulset_path("master"):
+            return {"metadata": {"name": "wazuh-manager-master", "resourceVersion": "rev"},
+                    "spec": {"replicas": 2}}
+        if path == cluster.scale_path("master"):
+            patches.append((replicas, resource_version))
+            return {}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    assert cluster.restore(["master"]) == []
+    assert patches == [], "recovery overwrote the operator's replica change"
+
+
+def test_restore_conflict_does_not_overwrite_a_newer_change():
+    cluster = object.__new__(controller.Cluster)
+
+    def request(path, replicas=None, resource_version=None):
+        if path == cluster.statefulset_path("master"):
+            return {"metadata": {"name": "wazuh-manager-master", "resourceVersion": "rev"},
+                    "spec": {"replicas": 0}}
+        if path == cluster.scale_path("master"):
+            raise controller.Conflict("operator changed the object")
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    with pytest.raises(RuntimeError, match="conflicted"):
+        cluster.restore(["master"])
+
+
+def test_restore_conflict_keeps_the_intent():
+    events = []
+    api, storage = API(events), Storage(events)
+    storage.intent = {"scaled_down": ["master"]}
+    api.restore_conflicts = {"master"}
+    with pytest.raises(RuntimeError, match="conflicted"):
+        controller.recover(api, storage)
+    assert storage.intent is not None
+
+
+def test_recovery_rechecks_readiness_before_clearing_intent():
+    cluster = object.__new__(controller.Cluster)
+
+    def request(path, replicas=None, resource_version=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "resourceVersion": "rev-" + role},
+                        "spec": {"replicas": 1}}
+        raise AssertionError("restore PATCHed an already restored role")
+
+    cluster.request = request
+    attempts = []
+
+    def wait_ready(roles=controller.MANAGERS):
+        attempts.append(tuple(roles))
+        if len(attempts) == 1:
+            raise TimeoutError("readiness")
+
+    cluster.wait_ready = wait_ready
+    storage = Storage([])
+    storage.intent = {"scaled_down": ["master", "worker"]}
+    with pytest.raises(TimeoutError):
+        controller.recover(cluster, storage)
+    assert storage.intent is not None, "intent cleared before readiness passed"
+    controller.recover(cluster, storage)
+    assert attempts == [("master", "worker"), ("master", "worker")]
+    assert storage.intent is None
 
 
 def test_scale_up_does_not_pin_a_version():
@@ -899,7 +987,8 @@ def run_rescue(tmp_path, monkeypatch, events, live_lock=False, marker=None, stal
     storage.marker = marker
     storage.intent = {"boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
                       "monotonic": 1000.0 if not stale else 100.0,
-                      "capture_id": "wazuh-fixture"}
+                      "capture_id": "wazuh-fixture",
+                      "scaled_down": ["master", "worker"]}
     monkeypatch.setattr(controller, "LocalStorage", lambda state, output: storage)
     monkeypatch.setattr(controller, "Cluster", lambda token, ca: API(events))
     monkeypatch.setattr(time, "monotonic", lambda: 2000.0)
@@ -1008,6 +1097,7 @@ def run_capture(tmp_path, monkeypatch, events, fail=False, intent=None):
     store.output.mkdir()
     if intent is not None:
         store.save_intent(intent, {"master": "rev-master", "worker": "rev-worker"})
+        store.record_scaled_down(controller.MANAGERS)
     monkeypatch.setattr(controller, "LocalStorage", lambda state, output: store)
     monkeypatch.setattr(controller, "Cluster", lambda token, ca: API(events))
     monkeypatch.setattr(controller, "load_transport", lambda *a, **k: object())

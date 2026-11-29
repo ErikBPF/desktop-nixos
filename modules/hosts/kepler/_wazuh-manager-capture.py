@@ -43,14 +43,14 @@ def marker_is_live(marker, boot_id):
 
 
 def recover(api, storage):
-    if storage.read_intent() is None:
+    intent = storage.read_intent()
+    if intent is None:
         return
-    # Only roles the scale-down actually stopped come back up: an operator's
-    # replica change that rejected our PATCH must not be overwritten.
-    stopped = api.stopped_roles()
-    if stopped:
-        api.scale(1, stopped)
-        api.wait_ready()
+    # Only the roles this controller recorded as scaled down come back up: a
+    # role whose scale PATCH conflicted (an operator change) is never restored.
+    roles = tuple(intent.get("scaled_down", ()))
+    if roles:
+        api.restore(roles)
     storage.clear_intent()
 
 
@@ -88,8 +88,19 @@ def capture(api, storage):
     identities, versions = api.preflight()
     storage.prepare()
     storage.save_intent(identities, versions)
+    stopped = []
     try:
-        api.scale(0, versions=versions)
+        # Record the role before its PATCH: an ambiguous transport failure may
+        # still have applied, so recovery must consider it. A conflict is the
+        # signal that an operator owns the change; that role is rolled back out.
+        for role in MANAGERS:
+            storage.record_scaled_down(stopped + [role])
+            try:
+                api.scale(0, roles=(role,), versions=versions)
+            except Conflict:
+                storage.record_scaled_down(stopped)
+                raise
+            stopped.append(role)
         api.wait_stopped()
         storage.verify_shutdown(identities)
         storage.snapshot()
@@ -213,6 +224,16 @@ def check_retention(role, statefulset):
     version = statefulset["metadata"].get("resourceVersion")
     if not isinstance(version, str) or not version:
         raise ValueError("Cannot verify manager claim retention")
+    return version
+
+
+def resource_version(role, statefulset):
+    """An object's version for a conditional PATCH; fail closed if unreadable."""
+    if statefulset.get("metadata", {}).get("name") != f"wazuh-manager-{role}":
+        raise ValueError("Cannot verify manager identity")
+    version = statefulset["metadata"].get("resourceVersion")
+    if not isinstance(version, str) or not version:
+        raise ValueError("Cannot verify manager identity")
     return version
 
 
@@ -468,14 +489,28 @@ class Cluster:
                 and any(c.get("type") == "Ready" and c.get("status") == "True"
                         for c in pod.get("status", {}).get("conditions", [])))
 
-    def stopped_roles(self):
-        """Roles actually at zero replicas, so recovery never overrides a change."""
-        stopped = []
-        for role in MANAGERS:
-            scale = self.request(self.scale_path(role)) or {}
-            if scale.get("spec", {}).get("replicas") == 0:
-                stopped.append(role)
-        return stopped
+    def restore(self, roles):
+        """Scale up only recorded roles still at zero, pinned to their version.
+
+        Returns the roles whose readiness must be verified. A role the operator
+        has already changed away from zero is left alone.
+        """
+        verify = []
+        for role in roles:
+            statefulset = self.request(self.statefulset_path(role)) or {}
+            replicas = statefulset.get("spec", {}).get("replicas")
+            if replicas == 1:
+                verify.append(role)
+                continue
+            if replicas != 0:
+                continue
+            version = resource_version(role, statefulset)
+            try:
+                self.request(self.scale_path(role), 1, version)
+            except Conflict:
+                raise RuntimeError("Manager restore conflicted with a concurrent update") from None
+            verify.append(role)
+        return verify
 
     def scale(self, replicas, roles=MANAGERS, versions=None):
         # A scale-down pins the StatefulSet version whose replica count and
@@ -487,7 +522,7 @@ class Cluster:
                 self.request(self.scale_path(role), replicas,
                              versions[role] if versions is not None else None)
             except Conflict:
-                raise RuntimeError("Manager scale conflicted with a concurrent update") from None
+                raise
             except Exception:
                 failures.append(role)
         if failures:
@@ -620,7 +655,15 @@ class LocalStorage:
                                                 "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
                                                 "capture_id": self.capture_id,
                                                 "identities": identities,
-                                                "versions": versions})
+                                                "versions": versions,
+                                                "scaled_down": []})
+
+    def record_scaled_down(self, roles):
+        intent = self.read_intent()
+        if intent is None:
+            raise RuntimeError("Capture intent disappeared during scale-down")
+        intent["scaled_down"] = list(roles)
+        atomic_json(self.state / "intent.json", intent)
 
     def read_intent(self):
         import json
