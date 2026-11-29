@@ -24,10 +24,11 @@ class API:
 
     def preflight(self):
         self.events.append("preflight")
-        return {"master": "uid-master", "worker": "uid-worker"}, {
-            "master": "rev-master", "worker": "rev-worker"}
+        return ({"master": "uid-master", "worker": "uid-worker"},
+                {"master": "rev-master", "worker": "rev-worker"},
+                {"master": "sts-master", "worker": "sts-worker"})
 
-    def restore(self, owned, attempts):
+    def restore(self, owned, attempts, uids=None):
         roles = [role for role in controller.MANAGERS
                  if role in owned or role in attempts]
         failed = [role for role in roles if role in self.restore_conflicts]
@@ -99,8 +100,9 @@ class Storage:
     def prepare(self):
         self.events.append("capacity")
 
-    def save_intent(self, identities, versions=None):
+    def save_intent(self, identities, versions=None, uids=None):
         self.intent = {"identities": identities, "versions": versions,
+                       "uids": uids,
                        "scaled_down": [], "recovered": [], "attempts": {}}
         self.events.append("intent")
 
@@ -401,7 +403,7 @@ def test_restore_skips_a_role_the_operator_scaled_away():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(("master",), {}) == (["master"], [], [])
+    assert cluster.restore(("master",), {}, {}) == (["master"], [], [])
     assert patches == [], "recovery overwrote the operator's replica change"
 
 
@@ -417,7 +419,7 @@ def test_restore_conflict_does_not_overwrite_a_newer_change():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(("master",), {}) == ([], [], ["master"])
+    assert cluster.restore(("master",), {}, {}) == ([], [], ["master"])
 
 
 def test_restore_conflict_keeps_the_intent():
@@ -445,6 +447,7 @@ def test_partial_recovery_does_not_restore_an_operator_stopped_role():
     controller.recover(api, storage)
     assert api.restored == ["worker"], "recovery restored an operator-stopped recovered role"
     assert storage.intent is None
+
 
 def test_partial_readiness_persists_each_ready_role(monkeypatch):
     cluster = object.__new__(controller.Cluster)
@@ -486,6 +489,25 @@ def test_partial_readiness_persists_each_ready_role(monkeypatch):
     assert storage.intent is None
 
 
+def test_restore_refuses_a_recreated_statefulset():
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+
+    def request(path, replicas=None, resource_version=None):
+        if path == cluster.statefulset_path("master"):
+            return {"metadata": {"name": "wazuh-manager-master",
+                                 "uid": "replacement-uid",
+                                 "resourceVersion": "rev"},
+                    "spec": {"replicas": 0}}
+        if path == cluster.scale_path("master"):
+            patches.append((replicas, resource_version))
+            return {}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    assert cluster.restore(("master",), {}, {"master": "original-uid"}) == ([], ["master"], [])
+    assert patches == [], "recovery scaled a recreated StatefulSet"
+
 
 def restore_cluster(count, version, bump=True, after_count=None):
     cluster = object.__new__(controller.Cluster)
@@ -514,7 +536,7 @@ def test_recovery_fences_an_outstanding_scale_down():
     # The object still carries the attempted version, so the delayed PATCH
     # could commit; a conditional write to one invalidates that precondition.
     cluster, patches = restore_cluster(1, "rev")
-    assert cluster.restore((), {"master": "rev"}) == (["master"], [], [])
+    assert cluster.restore((), {"master": "rev"}, {}) == (["master"], [], [])
     assert patches == [("master", 1, "rev")]
 
 
@@ -522,7 +544,7 @@ def test_recovery_retains_intent_when_the_fence_patch_is_a_no_op():
     # A 1->1 patch that does not bump the version leaves the delayed PATCH
     # matching, so recovery must not clear the intent.
     cluster, patches = restore_cluster(1, "rev", bump=False)
-    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
+    assert cluster.restore((), {"master": "rev"}, {}) == ([], ["master"], [])
     assert patches == [("master", 1, "rev")]
 
 
@@ -530,7 +552,7 @@ def test_recovery_retains_intent_when_the_fenced_stop_lands_on_zero():
     # The delayed scale-down committed between the PATCH and the re-read: a new
     # version with zero desired replicas is still not a recovered manager.
     cluster, patches = restore_cluster(1, "rev", after_count=0)
-    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
+    assert cluster.restore((), {"master": "rev"}, {}) == ([], ["master"], [])
     assert patches == [("master", 1, "rev")]
     storage = Storage([])
     storage.intent = {"attempts": {"master": "rev"}}
@@ -541,19 +563,19 @@ def test_recovery_retains_intent_when_the_fenced_stop_lands_on_zero():
 
 def test_recovery_allows_a_scale_down_whose_precondition_can_no_longer_match():
     cluster, patches = restore_cluster(1, "operator-version")
-    assert cluster.restore((), {"master": "rev"}) == (["master"], [], [])
+    assert cluster.restore((), {"master": "rev"}, {}) == (["master"], [], [])
     assert patches == [], "a stale scale-down PATCH would conflict already"
 
 
 def test_recovery_leaves_an_unattributed_zero_for_reconciliation():
     cluster, patches = restore_cluster(0, "operator-version")
-    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
+    assert cluster.restore((), {"master": "rev"}, {}) == ([], ["master"], [])
     assert patches == [], "an ambiguous zero must not be scaled back automatically"
 
 
 def test_restore_requires_readiness_without_changing_an_operator_raised_count():
     cluster, patches = restore_cluster(2, "operator-version")
-    assert cluster.restore(("master",), {}) == (["master"], [], [])
+    assert cluster.restore(("master",), {}, {}) == (["master"], [], [])
     assert patches == [], "recovery changed an operator's replica count"
 
 
@@ -612,7 +634,7 @@ def test_recovery_attempts_each_recorded_role_independently():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(("master", "worker"), {}) == (["worker"], [], ["master"])
+    assert cluster.restore(("master", "worker"), {}, {}) == (["worker"], [], ["master"])
     assert patches == [("worker", 1, "rev-worker")]
 
 
@@ -1407,7 +1429,8 @@ def run_capture(tmp_path, monkeypatch, events, fail=False, intent=None):
     store.state.mkdir()
     store.output.mkdir()
     if intent is not None:
-        store.save_intent(intent, {"master": "rev-master", "worker": "rev-worker"})
+        store.save_intent(intent, {"master": "rev-master", "worker": "rev-worker"},
+                          {"master": "sts-master", "worker": "sts-worker"})
         store.record_scaled_down(controller.MANAGERS)
     monkeypatch.setattr(controller, "LocalStorage", lambda state, output: store)
     monkeypatch.setattr(controller, "Cluster", lambda token, ca: API(events))
@@ -1791,6 +1814,7 @@ def preflight_cluster(pods=None, index_volume=None, replicas=1):
                 return claim
             if path == cluster.statefulset_path(role):
                 return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "uid": "sts-" + role,
                                      "resourceVersion": "rev-" + role},
                         "spec": {"replicas": replicas}, "status": {"replicas": replicas}}
             if path == cluster.pod_path(role):
@@ -1802,9 +1826,10 @@ def preflight_cluster(pods=None, index_volume=None, replicas=1):
 
 
 def assert_preflight_ok(cluster=None):
-    identities, versions = (cluster or preflight_cluster()).preflight()
+    identities, versions, uids = (cluster or preflight_cluster()).preflight()
     assert identities == {"master": "uid-master", "worker": "uid-worker"}
     assert versions == {"master": "rev-master", "worker": "rev-worker"}
+    assert uids == {"master": "sts-master", "worker": "sts-worker"}
 
 
 def test_preflight_requires_the_named_manager_container_to_run_the_reviewed_digest():

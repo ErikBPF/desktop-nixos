@@ -48,8 +48,9 @@ def recover(api, storage):
         return
     owned = tuple(intent.get("scaled_down", ()))
     attempts = intent.get("attempts", {})
+    uids = intent.get("uids", {})
     if owned or attempts:
-        verify, unresolved, failed = api.restore(owned, attempts)
+        verify, unresolved, failed = api.restore(owned, attempts, uids)
         if verify:
             try:
                 api.wait_ready(verify)
@@ -101,9 +102,9 @@ def reclaim_pending(storage, run_lock=None):
 def capture(api, storage):
     if storage.read_intent() is not None:
         raise RuntimeError("Unrecovered capture intent; recovery must run first")
-    identities, versions = api.preflight()
+    identities, versions, uids = api.preflight()
     storage.prepare()
-    storage.save_intent(identities, versions)
+    storage.save_intent(identities, versions, uids)
     stopped = []
     try:
         # Record the attempt (with its precondition) before the PATCH: a crash
@@ -260,6 +261,16 @@ def resource_version(role, statefulset):
     if not isinstance(version, str) or not version:
         raise ValueError("Cannot verify manager identity")
     return version
+
+
+def resource_uid(role, statefulset):
+    """An object's UID for ownership; fail closed if unreadable."""
+    if statefulset.get("metadata", {}).get("name") != f"wazuh-manager-{role}":
+        raise ValueError("Cannot verify manager identity")
+    uid = statefulset["metadata"].get("uid")
+    if not isinstance(uid, str) or not uid:
+        raise ValueError("Cannot verify manager identity")
+    return uid
 
 
 def check_pod_claim(role, pod):
@@ -486,6 +497,7 @@ class Cluster:
         check_volume("indexer", self.request(f"/api/v1/persistentvolumes/pvc-{BINDINGS['indexer']}") or {})
         identities = {}
         versions = {}
+        uids = {}
         for role in MANAGERS:
             name = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
             check_binding(role,
@@ -503,9 +515,10 @@ class Cluster:
             check_pod_claim(role, pod)
             identities[role] = pod["metadata"]["uid"]
             versions[role] = check_retention(role, statefulset)
-        # The replica count and retention policy are validated at the same
-        # version, which every scale-down PATCH then pins.
-        return identities, versions
+            uids[role] = resource_uid(role, statefulset)
+        # The replica count, retention policy and object identity are validated
+        # at the same version, which every scale-down PATCH then pins.
+        return identities, versions, uids
 
     @staticmethod
     def ready(pod):
@@ -514,13 +527,14 @@ class Cluster:
                 and any(c.get("type") == "Ready" and c.get("status") == "True"
                         for c in pod.get("status", {}).get("conditions", [])))
 
-    def restore(self, owned, attempts):
+    def restore(self, owned, attempts, uids):
         """Attempt each recorded role independently; report every outcome.
 
         Owned roles are scaled back to one. An attempt whose object is still at
         the attempted version is fenced with a conditional write, so a delayed
         scale-down PATCH can no longer commit. A zero that cannot be attributed
-        to this controller is left for explicit reconciliation.
+        to this controller, or a StatefulSet whose UID changed, is left for
+        explicit reconciliation.
         """
         verify, unresolved, failed = [], [], []
         for role in MANAGERS:
@@ -530,6 +544,11 @@ class Cluster:
                 statefulset = self.request(self.statefulset_path(role)) or {}
                 replicas = statefulset.get("spec", {}).get("replicas")
                 version = resource_version(role, statefulset)
+                expected_uid = uids.get(role)
+                if expected_uid is not None and resource_uid(role, statefulset) != expected_uid:
+                    # A recreated StatefulSet is not the object we stopped.
+                    unresolved.append(role)
+                    continue
                 if role in owned:
                     if replicas == 0:
                         self.request(self.scale_path(role), 1, version)
@@ -685,7 +704,7 @@ def read_delivery_receipt(index_capture):
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-            return None
+            raise ValueError("Invalid transport receipt")
         with os.fdopen(fd, "rb") as source:
             fd = None
             data = source.read(65537)
@@ -739,7 +758,7 @@ class LocalStorage:
         if (self.state / "snapshot.json").exists():
             raise RuntimeError("Previous task snapshot needs recovery cleanup")
 
-    def save_intent(self, identities, versions):
+    def save_intent(self, identities, versions, uids):
         import time
         from pathlib import Path
         atomic_json(self.state / "intent.json", {"schema": 1, "started": self.started,
@@ -748,6 +767,7 @@ class LocalStorage:
                                                 "capture_id": self.capture_id,
                                                 "identities": identities,
                                                 "versions": versions,
+                                                "uids": uids,
                                                 "scaled_down": [],
                                                 "recovered": [],
                                                 "attempts": {}})
