@@ -405,8 +405,7 @@ def test_restore_conflict_does_not_overwrite_a_newer_change():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    with pytest.raises(controller.Conflict):
-        cluster.restore(("master",), {})
+    assert cluster.restore(("master",), {}) == ([], [], ["master"])
 
 
 def test_restore_conflict_keeps_the_intent():
@@ -458,6 +457,39 @@ def test_recovery_leaves_an_unattributed_zero_for_reconciliation():
     assert patches == [], "an ambiguous zero must not be scaled back automatically"
 
 
+def test_unattributed_zero_retains_intent_for_reconciliation():
+    events = []
+    api, storage = API(events), Storage(events)
+    storage.intent = {"attempts": {"master": "rev"}}
+    api.unresolved = {"master"}
+    with pytest.raises(RuntimeError, match="explicit reconciliation"):
+        controller.recover(api, storage)
+    assert storage.intent is not None
+    assert "clear" not in events
+
+
+def test_recovery_attempts_each_recorded_role_independently():
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+
+    def request(path, replicas=None, resource_version=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                if role == "master":
+                    raise RuntimeError("API unavailable")
+                return {"metadata": {"name": "wazuh-manager-worker",
+                                     "resourceVersion": "rev-worker"},
+                        "spec": {"replicas": 0}}
+            if path == cluster.scale_path(role):
+                patches.append((role, replicas, resource_version))
+                return {}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    assert cluster.restore(("master", "worker"), {}) == (["worker"], [], ["master"])
+    assert patches == [("worker", 1, "rev-worker")]
+
+
 def test_recovery_rechecks_readiness_before_clearing_intent():
     cluster = object.__new__(controller.Cluster)
 
@@ -480,7 +512,7 @@ def test_recovery_rechecks_readiness_before_clearing_intent():
     cluster.wait_ready = wait_ready
     storage = Storage([])
     storage.intent = {"scaled_down": ["master", "worker"]}
-    with pytest.raises(TimeoutError):
+    with pytest.raises(RuntimeError, match="readiness"):
         controller.recover(cluster, storage)
     assert storage.intent is not None, "intent cleared before readiness passed"
     controller.recover(cluster, storage)

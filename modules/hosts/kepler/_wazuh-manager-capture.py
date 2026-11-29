@@ -51,7 +51,10 @@ def recover(api, storage):
     if owned or attempts:
         verify, unresolved, failed = api.restore(owned, attempts)
         if verify:
-            api.wait_ready(verify)
+            try:
+                api.wait_ready(verify)
+            except Exception:
+                raise RuntimeError("Manager readiness did not pass; intent retained") from None
         if failed or unresolved:
             raise RuntimeError("Manager recovery incomplete; explicit reconciliation required")
     storage.clear_intent()
@@ -494,7 +497,7 @@ class Cluster:
                         for c in pod.get("status", {}).get("conditions", [])))
 
     def restore(self, owned, attempts):
-        """Attempt each recorded role; report every outcome.
+        """Attempt each recorded role independently; report every outcome.
 
         Owned roles are scaled back to one. An attempt whose object is still at
         the attempted version is fenced with a conditional write, so a delayed
@@ -505,26 +508,29 @@ class Cluster:
         for role in MANAGERS:
             if role not in owned and role not in attempts:
                 continue
-            statefulset = self.request(self.statefulset_path(role)) or {}
-            replicas = statefulset.get("spec", {}).get("replicas")
-            version = resource_version(role, statefulset)
-            if role in owned:
-                if replicas == 0:
+            try:
+                statefulset = self.request(self.statefulset_path(role)) or {}
+                replicas = statefulset.get("spec", {}).get("replicas")
+                version = resource_version(role, statefulset)
+                if role in owned:
+                    if replicas == 0:
+                        self.request(self.scale_path(role), 1, version)
+                        verify.append(role)
+                    elif replicas == 1:
+                        verify.append(role)
+                    # Another count is operator-owned; leave it alone.
+                elif replicas in (0, 1) and version == attempts.get(role):
+                    # The object is unchanged since the attempt, so the PATCH
+                    # may still land; fence it with a conditional write.
                     self.request(self.scale_path(role), 1, version)
                     verify.append(role)
                 elif replicas == 1:
                     verify.append(role)
-                # Another count is operator-owned; leave it alone.
-            elif replicas in (0, 1) and version == attempts.get(role):
-                # The object is unchanged since the attempt, so the PATCH may
-                # still land; fence it with a conditional write.
-                self.request(self.scale_path(role), 1, version)
-                verify.append(role)
-            elif replicas == 1:
-                verify.append(role)
-            elif replicas == 0:
-                # A zero this controller cannot prove it caused.
-                unresolved.append(role)
+                elif replicas == 0:
+                    # A zero this controller cannot prove it caused.
+                    unresolved.append(role)
+            except Exception:
+                failed.append(role)
         return verify, unresolved, failed
 
     def scale(self, replicas, roles=MANAGERS, versions=None):
