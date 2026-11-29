@@ -932,13 +932,14 @@ def keep_partial(out: Path, reason: str, worktree: Path, started: float, timeout
     candidates = len((partial.get("comments") if isinstance(partial, dict) else None) or [])
     if not candidates:
         return False
+    partial["status"] = "partial"
     partial["message"] = (
         f"{reason} (kept {candidates} candidate(s) from a partial pass)"
     )
     out.write_text(json.dumps(partial, indent=2) + "\n")
     print(
         f"WARN ocr {worktree.name}: {reason} kept={candidates} "
-        f"elapsed={int(time.time() - started)}s/{timeout}s",
+        f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
         file=sys.stderr,
     )
     return True
@@ -952,8 +953,13 @@ def ocr_execute(cfg: dict, worktree: Path, base: str, head: str, out: Path, time
     carries usable candidates. Keep them and record why the pass fell short
     instead of replacing the result with an error stub.
     """
-    started = time.time()
+    started = time.monotonic()
     minutes = ocr_cli_minutes(cfg, timeout)
+    print(
+        f"OCR start {worktree.name} head={head[:12]} budget={timeout}s",
+        file=sys.stderr,
+        flush=True,
+    )
     try:
         proc = subprocess.run(
             ocr_invocation(cfg, worktree, base, head, out, minutes),
@@ -979,6 +985,12 @@ def ocr_execute(cfg: dict, worktree: Path, base: str, head: str, out: Path, time
         if not out.exists():
             raise RuntimeError("no output written")
         json.loads(out.read_text())
+        print(
+            f"OCR done {worktree.name} head={head[:12]} "
+            f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
+            file=sys.stderr,
+            flush=True,
+        )
     except Exception as exc:
         # A wrapper timeout kills the CLI, but whatever it wrote before the kill
         # is still on disk: keep it for the same reason a non-zero exit is kept.
@@ -988,7 +1000,7 @@ def ocr_execute(cfg: dict, worktree: Path, base: str, head: str, out: Path, time
             json.dumps(
                 {
                     "status": "error",
-                    "message": f"{exc} (elapsed {int(time.time() - started)}s of {timeout}s)",
+                    "message": f"{exc} (elapsed {int(time.monotonic() - started)}s of {timeout}s)",
                 },
                 indent=2,
             )
@@ -996,7 +1008,7 @@ def ocr_execute(cfg: dict, worktree: Path, base: str, head: str, out: Path, time
         )
         print(
             f"WARN ocr {worktree.name}: {exc} "
-            f"elapsed={int(time.time() - started)}s/{timeout}s",
+            f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
             file=sys.stderr,
         )
 
@@ -1050,7 +1062,7 @@ def ocr_candidates(args, repo: str, base: str, head: str, bundle: Path, token: s
     if cfg is None:
         return
     deadline = getattr(args, "ocr_deadline", None)
-    remaining = None if deadline is None else deadline - time.time()
+    remaining = None if deadline is None else deadline - time.monotonic()
     reserve = OCR_HEAD_OVERHEAD_SECONDS + 3 * 60
     if remaining is not None and remaining < reserve:
         (bundle / "ocr.json").write_text(
@@ -1065,7 +1077,11 @@ def ocr_candidates(args, repo: str, base: str, head: str, bundle: Path, token: s
     worktree = None
     try:
         cache, worktree = ocr_prepare(args, repo, base, head, token)
-        ocr_execute(cfg, worktree, base, head, bundle / "ocr.json", ocr_budget(cfg, remaining))
+        remaining = None if deadline is None else deadline - time.monotonic()
+        timeout = ocr_budget(cfg, remaining)
+        if timeout < 3 * 60:
+            raise TimeoutError("OCR run budget exhausted during preparation")
+        ocr_execute(cfg, worktree, base, head, bundle / "ocr.json", timeout)
     except Exception as exc:
         (bundle / "ocr.json").write_text(
             json.dumps({"status": "error", "message": str(exc)[:500]}, indent=2) + "\n"
@@ -1444,7 +1460,7 @@ def main() -> int:
     review_drafts = bool(settings.get("review_drafts", True))
     args.ocr = settings.get("ocr")
     if (args.ocr or {}).get("enable") and (args.ocr or {}).get("repos"):
-        args.ocr_deadline = time.time() + OCR_RUN_BUDGET_SECONDS
+        args.ocr_deadline = time.monotonic() + OCR_RUN_BUDGET_SECONDS
     state_dir = Path(args.state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     state_path = state_dir / "state.json"

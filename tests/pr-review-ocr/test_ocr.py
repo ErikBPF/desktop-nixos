@@ -1,8 +1,13 @@
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/pr-review"))
@@ -66,8 +71,6 @@ class OcrCandidateTest(unittest.TestCase):
         self.assertGreaterEqual(collect.ocr_cli_minutes({"effort": "high"}, 200), 1)
 
     def test_run_budget_is_recorded_without_calling_ocr(self):
-        from types import SimpleNamespace
-
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory)
             args = SimpleNamespace(
@@ -94,6 +97,76 @@ class OcrCandidateTest(unittest.TestCase):
             out = Path(directory) / "ocr.json"
             collect.ocr_execute({"binary": str(fake), "timeout_minutes": 1}, Path(directory), "b", "h", out, 60)
             self.assertEqual(json.loads(out.read_text())["status"], "complete")
+
+    def test_interrupted_complete_output_is_marked_partial(self):
+        for failure in (1, "timeout"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                out = root / "ocr.json"
+                out.write_text(json.dumps({"status": "complete", "comments": [{"path": "x"}]}))
+                result = subprocess.CompletedProcess([], 1, "", "interrupted")
+                with patch.object(collect.subprocess, "run", return_value=result) as run:
+                    if failure == "timeout":
+                        run.side_effect = subprocess.TimeoutExpired("ocr", 60)
+                    collect.ocr_execute({}, root, "b", "h", out, 60)
+                kept = json.loads(out.read_text())
+                self.assertEqual(kept["status"], "partial")
+                self.assertEqual(kept["comments"], [{"path": "x"}])
+                self.assertIn("kept 1 candidate(s)", kept["message"])
+
+    def test_checkout_time_reduces_the_model_budget(self):
+        for prepared_at in (1300, 1700):
+            with self.subTest(prepared_at=prepared_at), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                bundle = root / "bundle"
+                bundle.mkdir()
+                worktree = root / "worktree"
+                worktree.mkdir()
+                clock = [1000]
+                args = SimpleNamespace(
+                    ocr={"enable": True, "repos": ["a/b"]},
+                    ocr_deadline=2000,
+                )
+
+                def prepare(*args):
+                    clock[0] = prepared_at
+                    return root / "cache.git", worktree
+
+                with (
+                    patch.object(collect.time, "monotonic", side_effect=lambda: clock[0]),
+                    patch.object(collect.time, "time", return_value=1000),
+                    patch.object(collect, "ocr_prepare", side_effect=prepare) as checkout,
+                    patch.object(collect, "ocr_execute") as execute,
+                    patch.object(collect.subprocess, "run"),
+                ):
+                    collect.ocr_candidates(args, "a/b", "b", "h", bundle, "unused")
+                checkout.assert_called_once()
+                if prepared_at == 1300:
+                    execute.assert_called_once()
+                    self.assertLessEqual(execute.call_args.args[-1], 2000 - prepared_at - collect.OCR_HEAD_OVERHEAD_SECONDS)
+                else:
+                    execute.assert_not_called()
+                    result = json.loads((bundle / "ocr.json").read_text())
+                    self.assertEqual(result["status"], "error")
+                    self.assertIn("budget exhausted", result["message"])
+
+    def test_start_is_logged_before_the_cli_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "ocr.json"
+            journal = io.StringIO()
+
+            def run(*args, **kwargs):
+                self.assertIn("OCR start", journal.getvalue())
+                self.assertIn("head=abc123", journal.getvalue())
+                self.assertIn("budget=60s", journal.getvalue())
+                out.write_text(json.dumps({"status": "complete", "comments": []}))
+                return subprocess.CompletedProcess([], 0, "", "")
+
+            with redirect_stderr(journal), patch.object(collect.subprocess, "run", side_effect=run):
+                collect.ocr_execute({}, root, "b", "abc123", out, 60)
+            self.assertEqual(json.loads(out.read_text())["status"], "complete")
+            self.assertIn("OCR done", journal.getvalue())
 
 
 if __name__ == "__main__":
