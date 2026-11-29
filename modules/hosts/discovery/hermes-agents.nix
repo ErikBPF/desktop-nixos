@@ -148,6 +148,8 @@ in {
       openaiBaseUrl = litellmUrl;
       memoryMax = "4g";
       networks = ["homelab-net"];
+      # The outer API loop owns retries; streaming must not multiply them.
+      extraEnvironment.HERMES_STREAM_RETRIES = "0";
       soulFile = ./daedalus-SOUL.md;
       extraVolumes = [
         "/home/${username}/hermes-skills/meta:/opt/skills-meta:ro"
@@ -166,6 +168,9 @@ in {
           # `--reasoning-effort high`, which wins for review runs.
           model = commonSettings.model // {default = "codex-gpt-6.2-astra";};
           agent.reasoning_effort = "high";
+          agent.api_max_retries = 3;
+          # Bounds HTTP phases/read gaps, not total review wall time.
+          providers.opencode-go.models."codex-gpt-6.2-astra".timeout_seconds = 90;
           # Review isolation. A review must not see another PR's context:
           # memory persists across sessions and session_search reads the shared
           # session DB, so both are contamination channels between reviews.
