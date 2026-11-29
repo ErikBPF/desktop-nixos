@@ -48,6 +48,7 @@ jobs:
               - 'tests/local-workspace-sessions/**'
               - 'tests/nvim-opener/**'
               - 'tests/nvim-sessions/**'
+              - 'tests/opencode-project/**'
               - 'tests/tmux-resume/**'
               - 'modules/**'
               - '.github/workflows/**'
@@ -129,9 +130,10 @@ jobs:
           nix build .#checks.x86_64-linux.pi-harness-tests --no-link
       - name: Independent local workspace sessions (+ build)
         run: |
-          nix build --no-link .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package
+          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package)
           nix build --no-link --impure --expr 'let f = builtins.getFlake (toString ./.); in builtins.filter (p: (p.pname or "") == "rtk") f.nixosConfigurations.endeavour.config.home-manager.users.erik.home.packages'
           python3 -m unittest discover -s tests/local-workspace-sessions -v
+          python3 tests/opencode-project/smoke_auth.py "$package/bin/opencode" "$(nix eval --raw .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package.version)"
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
