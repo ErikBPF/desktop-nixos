@@ -446,6 +446,46 @@ def test_partial_recovery_does_not_restore_an_operator_stopped_role():
     assert api.restored == ["worker"], "recovery restored an operator-stopped recovered role"
     assert storage.intent is None
 
+def test_partial_readiness_persists_each_ready_role(monkeypatch):
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+    fail = {"worker": True}
+
+    def request(path, replicas=None, resource_version=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "uid": "sts-" + role,
+                                     "resourceVersion": "rev-" + role},
+                        "spec": {"replicas": 0}}
+            if path == cluster.scale_path(role):
+                patches.append((role, replicas))
+                return {}
+            if path == cluster.pod_path(role):
+                if role == "worker" and fail["worker"]:
+                    raise RuntimeError("worker Pod GET failed")
+                return {"metadata": {"uid": "uid-" + role},
+                        "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    storage = Storage([])
+    storage.intent = {"scaled_down": ["master", "worker"]}
+    with pytest.raises(RuntimeError, match="readiness"):
+        controller.recover(cluster, storage)
+    assert storage.intent["scaled_down"] == ["worker"]
+    assert storage.intent["recovered"] == ["master"], \
+        "a Ready role was not persisted before the next Pod GET failed"
+
+    # The operator stops the already recovered master; only worker is restored.
+    fail["worker"] = False
+    patches.clear()
+    controller.recover(cluster, storage)
+    assert ("master", 1) not in patches
+    assert ("worker", 1) in patches
+    assert storage.intent is None
+
+
 
 def restore_cluster(count, version, bump=True, after_count=None):
     cluster = object.__new__(controller.Cluster)

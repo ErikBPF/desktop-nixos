@@ -54,10 +54,14 @@ def recover(api, storage):
             try:
                 api.wait_ready(verify)
             except Exception:
-                # Persist progress per role: a recovered role must not be
-                # scaled again if an operator stops it before the next tick.
-                for role in api.ready_roles(verify):
-                    storage.mark_recovered(role)
+                # Persist progress per role independently: one failing Pod GET
+                # must not hide a role that is already Ready.
+                for role in verify:
+                    try:
+                        if api.ready_roles((role,)):
+                            storage.mark_recovered(role)
+                    except Exception:
+                        pass
                 raise RuntimeError("Manager readiness did not pass; intent retained") from None
             for role in verify:
                 storage.mark_recovered(role)
