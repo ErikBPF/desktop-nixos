@@ -389,7 +389,7 @@ def test_restore_skips_a_role_the_operator_scaled_away():
         raise AssertionError("unexpected API request " + path)
 
     cluster.request = request
-    assert cluster.restore(("master",), {}) == ([], [], [])
+    assert cluster.restore(("master",), {}) == (["master"], [], [])
     assert patches == [], "recovery overwrote the operator's replica change"
 
 
@@ -466,6 +466,38 @@ def test_recovery_leaves_an_unattributed_zero_for_reconciliation():
     cluster, patches = restore_cluster(0, "operator-version")
     assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
     assert patches == [], "an ambiguous zero must not be scaled back automatically"
+
+
+def test_restore_requires_readiness_without_changing_an_operator_raised_count():
+    cluster, patches = restore_cluster(2, "operator-version")
+    assert cluster.restore(("master",), {}) == (["master"], [], [])
+    assert patches == [], "recovery changed an operator's replica count"
+
+
+def test_recovery_retains_intent_when_an_operator_raised_pod_is_unready(monkeypatch):
+    import time
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    cluster = object.__new__(controller.Cluster)
+
+    def request(path, replicas=None, resource_version=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}",
+                                     "resourceVersion": "rev-" + role},
+                        "spec": {"replicas": 2}}
+            if path == cluster.pod_path(role):
+                return {"metadata": {"uid": "uid-" + role},
+                        "status": {"conditions": []}}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    storage = Storage([])
+    storage.intent = {"scaled_down": ["master"]}
+    with pytest.raises(RuntimeError, match="readiness"):
+        controller.recover(cluster, storage)
+    assert storage.intent is not None, "intent cleared while the named Pod was unready"
 
 
 def test_unattributed_zero_retains_intent_for_reconciliation():

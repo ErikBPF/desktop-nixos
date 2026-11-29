@@ -523,10 +523,9 @@ class Cluster:
                 if role in owned:
                     if replicas == 0:
                         self.request(self.scale_path(role), 1, version)
-                        verify.append(role)
-                    elif replicas == 1:
-                        verify.append(role)
-                    # Another count is operator-owned; leave it alone.
+                    # Any surviving count, including an operator's scale above
+                    # one, is left alone but still needs its named Pod Ready.
+                    verify.append(role)
                 elif replicas in (0, 1) and version == attempts.get(role):
                     # The object is unchanged since the attempt, so the PATCH
                     # may still land; fence it with a conditional write and
@@ -539,11 +538,11 @@ class Cluster:
                         unresolved.append(role)
                     else:
                         verify.append(role)
-                elif replicas == 1:
-                    verify.append(role)
                 elif replicas == 0:
                     # A zero this controller cannot prove it caused.
                     unresolved.append(role)
+                elif replicas >= 1:
+                    verify.append(role)
             except Exception:
                 failed.append(role)
         return verify, unresolved, failed
