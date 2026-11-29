@@ -968,6 +968,25 @@ def test_shutdown_marker_reads_a_bounded_regular_proof(tmp_path):
     assert controller.read_shutdown_marker(marker) == {"schema": 1}
 
 
+def test_enrollment_reads_are_bounded_and_do_not_follow_or_block(tmp_path):
+    import os
+    path = tmp_path / "client.keys"
+    path.write_text("key\n")
+    assert controller.read_bounded_file(path, 1024) == b"key\n"
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    with pytest.raises(ValueError, match="Unsafe bounded file"):
+        controller.read_bounded_file(fifo, 1024)
+    oversized = tmp_path / "oversized"
+    oversized.write_bytes(b"x" * 11)
+    with pytest.raises(ValueError, match="Unsafe bounded file"):
+        controller.read_bounded_file(oversized, 10)
+    link = tmp_path / "link"
+    link.symlink_to(path)
+    with pytest.raises(OSError):
+        controller.read_bounded_file(link, 1024)
+
+
 class Transport:
     def __init__(self, events, fail=None):
         self.events, self.fail = events, fail

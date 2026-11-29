@@ -650,6 +650,8 @@ def check_shutdown(proof, uid, started, now):
 # The shutdown proof is one small JSON object. Bound it before decoding so a
 # FIFO cannot stall recovery and an oversized file cannot exhaust the unit.
 SHUTDOWN_MARKER_MAX_BYTES = 4096
+# client.keys is a small enrollment list; bound the snapshot/live comparison.
+ENROLLMENT_MAX_BYTES = 65536
 
 
 def read_shutdown_marker(path):
@@ -672,6 +674,26 @@ def read_shutdown_marker(path):
     if len(data) > SHUTDOWN_MARKER_MAX_BYTES:
         raise ValueError("Wazuh shutdown proof is not a bounded regular file")
     return json.loads(data)
+
+
+def read_bounded_file(path, limit):
+    """Read a regular file without following symlinks or blocking on a FIFO."""
+    import os
+    import stat
+    fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("Unsafe bounded file")
+        with os.fdopen(fd, "rb") as source:
+            fd = None
+            data = source.read(limit + 1)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    if len(data) > limit:
+        raise ValueError("Unsafe bounded file")
+    return data
 
 
 def remove_staging(path):
@@ -990,9 +1012,9 @@ class LocalStorage:
         for role in MANAGERS:
             old = snapshot_root / f"pvc-{BINDINGS[role]}/wazuh/var/ossec/etc/client.keys"
             current = Path(f"/fast/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/etc/client.keys")
-            with old.open("rb") as left, current.open("rb") as right:
-                if hashlib.file_digest(left, "sha256").digest() != hashlib.file_digest(right, "sha256").digest():
-                    raise ValueError("Manager enrollment identities changed during capture")
+            if hashlib.sha256(read_bounded_file(old, ENROLLMENT_MAX_BYTES)).digest() != \
+                    hashlib.sha256(read_bounded_file(current, ENROLLMENT_MAX_BYTES)).digest():
+                raise ValueError("Manager enrollment identities changed during capture")
         cert = snapshot_root / f"pvc-{BINDINGS['master']}/wazuh/var/ossec/etc/sslmanager.cert"
         result = subprocess.run(["openssl", "x509", "-in", str(cert), "-noout", "-fingerprint", "-sha256"],
                                 capture_output=True, check=True, timeout=10)
