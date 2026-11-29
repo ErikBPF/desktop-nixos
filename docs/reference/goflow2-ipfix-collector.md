@@ -54,9 +54,10 @@ zcat /var/lib/goflow2/flows.jsonl.1.gz | jq -r '.src_addr' |
   sort | uniq -c | sort -rn | head -20
 ```
 
-Rotation uses `copytruncate`, and systemd opens the file with `O_APPEND`, so a
-record is never split across files. Seven files of roughly 500 MB each fit the
-host's spare capacity; raise `rotate` only after checking `df -h /var/lib`.
+Rotation renames the file and restarts the unit, so a record lands in exactly
+one file and an idle gateway still rotates daily; the restart drops at most one
+5 s export interval. Seven files of roughly 500 MB each fit the host's spare
+capacity; raise `rotate` only after checking `df -h /var/lib`.
 
 ## Configuration
 

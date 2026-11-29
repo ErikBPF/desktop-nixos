@@ -24,8 +24,10 @@ def test_flow_records_are_kept_as_rotated_json_lines():
     assert 'StateDirectory = "goflow2";' in MODULE
     assert "services.logrotate = {" in MODULE
     assert 'files = ["/var/lib/goflow2/flows.jsonl"];' in MODULE
-    # copytruncate is only safe because systemd opens the file in append mode
-    assert "copytruncate = true;" in MODULE
+    # Rotate while idle, and restart the writer so no record is copied away.
+    assert "ifempty = true;" in MODULE
+    assert "copytruncate = true;" not in MODULE
+    assert 'postrotate = "systemctl restart goflow2.service' in MODULE
 
 
 def test_firewall_chain_is_source_restricted_and_idempotent():
