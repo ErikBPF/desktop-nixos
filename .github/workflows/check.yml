@@ -32,19 +32,21 @@ jobs:
           filters: |
             contracts:
               - 'tests/**'
+              - 'scripts/**'
               - 'modules/**'
               - 'just/**'
+              - 'justfile'
+              - '.github/workflows/**'
               - 'flake.nix'
               - 'flake.lock'
+            # The suites build tmux/nixvim packages and evaluate the endeavour
+            # home config, so any module can break them.
             tooling:
               - 'tests/local-workspace-sessions/**'
               - 'tests/nvim-opener/**'
               - 'tests/nvim-sessions/**'
               - 'tests/tmux-resume/**'
-              - 'modules/dev/pi-extensions/**'
-              - 'modules/dev/pi-harness/**'
-              - 'modules/terminal/**'
-              - 'modules/dev/nvim.nix'
+              - 'modules/**'
               - 'flake.nix'
               - 'flake.lock'
 
