@@ -1,0 +1,13 @@
+# HA publisher bootstrap credential refresh
+
+**Outcome:** the existing Harbor fleet-publisher AppRole SecretID was refreshed into this isolated checkout's encrypted Sops store. RoleID, other encrypted fields, and existing controller credentials remain unchanged. No existing SecretID was revoked and no host was activated.
+
+The user requested “merge and deploy. After that dry run phreases”. The approved harness PR was merged, but publication found the private HA project/publisher unprovisioned. Their first IaC apply created the private project and scoped HA robot, then failed before the write-only handoff because this stored AppRole SecretID was expired. Controller metadata confirmed the RoleID still matches. The new login credential is needed to complete the existing HA-only deployment prerequisite.
+
+The owner `capture-harbor-fleet-publisher-secret-id` recipe ran with an exclusive single-writer window over this task-owned checkout. The canonical working tree and its user edits were untouched. The recipe checks the exact controller RoleID, issues a SecretID for that existing role, stages the encrypted update, verifies the captured value and unchanged source bytes, and atomically replaces the staged store. It neither changes policies nor revokes other SecretIDs.
+
+A value-free comparison of encrypted mappings confirmed only `homelab_iac.openbao_harbor_fleet_readers_publisher_secret_id`, `sops.mac` and `sops.lastmodified` changed; all other ciphertext is identical. Local lint and formatting checks passed. Two bootstrap preflights stopped before issuance because the temporary Python runtime lacked its CA path; using the configured system CA bundle preserved TLS verification and allowed capture. No credential value is recorded in this document or the deployment report.
+
+Receipts are under `/tmp/ha-merge-deploy-20261129-h87_j74f/`, including `publisher-capture-diff.json`, `publisher-auth-check.json` and the capture logs. Temporary storage may expire. The source refresh is separate from the IaC recovery generation: only the new HA image publisher advances to generation 2; the shared reader/Cognee generation remains 1. Actual saved-plan apply, private publication, managed-reader pull and container health require their own evidence.
+
+This encrypted credential refresh does not require an OS switch to run the operator's IaC recovery. Orion activation remains deferred. A source revert would restore an expired local bootstrap credential; it is not a useful operational rollback. Preserve the working login and recover through the scoped owner workflow rather than revoking unrelated credentials or resetting the shared fleet generation.
