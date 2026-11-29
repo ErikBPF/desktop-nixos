@@ -184,7 +184,31 @@ def transcribe(audio):
     return transcribe_with_metadata(audio)[0]
 
 
+def local_parakeet(audio):
+    model = os.environ.get('VOICE_LOCAL_PARAKEET_MODEL')
+    if not model or not Path(model).is_file():
+        return None
+    args = ['parakeet-cli', 'transcribe', '--model', model, '--input', str(audio),
+            '--beam-size', '8', '--nbest', '1', '--json']
+    if os.environ.get('VOICE_ASR_GLOSSARY') == '1':
+        hotwords = os.environ.get('VOICE_LOCAL_PARAKEET_HOTWORDS')
+        if hotwords:
+            args += ['--hotwords', hotwords, '--hotword-bonus', '10']
+    try:
+        output = run(args, timeout=180)
+        result = json.loads(output)
+        text = result['hypotheses'][0]['text'].strip()
+    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    if not text or len(text) > 20000:
+        return None
+    return text
+
+
 def local_transcribe(audio):
+    parakeet_text = local_parakeet(audio)
+    if parakeet_text:
+        return parakeet_text
     output = run(['voxtype', '--quiet', 'transcribe', str(audio)], timeout=120)
     # Voxtype prints a three-line banner, an optional VAD line, a blank line,
     # then the transcript. Anything before the Processing line is diagnostic.

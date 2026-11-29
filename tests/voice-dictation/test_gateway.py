@@ -160,6 +160,31 @@ class FailureBoundaries(unittest.TestCase):
                     self.assertFalse(audio.exists())
                     self.assertFalse(any('wl-copy' in c.args[0] for c in commands.call_args_list))
 
+class LocalParakeet(unittest.TestCase):
+    def test_hotwords_are_passed_only_when_the_glossary_is_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            model = directory / 'model.gguf'
+            model.write_bytes(b'model')
+            audio = directory / 'capture.wav'
+            calls = []
+            def run(args, **kwargs):
+                calls.append(args)
+                return '{"hypotheses":[{"text":"parakeet text"}]}'
+            for glossary in ('0', '1'):
+                with self.subTest(glossary=glossary), \
+                        patch.dict(voice.os.environ, {
+                            'VOICE_LOCAL_PARAKEET_MODEL': str(model),
+                            'VOICE_LOCAL_PARAKEET_HOTWORDS': '/hotwords.txt',
+                            'VOICE_ASR_GLOSSARY': glossary,
+                        }), patch.object(voice, 'run', side_effect=run):
+                    self.assertEqual(voice.local_transcribe(audio), 'parakeet text')
+                if glossary == '0':
+                    self.assertNotIn("--hotwords", calls[-1])
+                else:
+                    self.assertIn("--hotwords", calls[-1])
+                    self.assertIn("--hotword-bonus", calls[-1])
+
 class Capture(unittest.TestCase):
     def test_recording_wait_keeps_the_duration_limit(self):
         process = MagicMock()

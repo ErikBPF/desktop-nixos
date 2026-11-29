@@ -8,7 +8,12 @@ _: {
     voxtype = pkgs.voxtype.override {onnxSupport = true;};
     glossary = import ../../data/voice-glossary.nix;
     asrPrompt = pkgs.writeText "voice-asr-prompt.txt" glossary.prompt;
-    runtime = with pkgs; [voxtype python3 systemd wl-clipboard libnotify coreutils pipewire];
+    hotwords =
+      pkgs.writeText "voice-parakeet-hotwords.txt"
+      (builtins.concatStringsSep "
+" glossary.terms);
+    parakeet = pkgs.callPackage ../../packages/_parakeet-cpp.nix {};
+    runtime = with pkgs; [voxtype parakeet python3 systemd wl-clipboard libnotify coreutils pipewire];
     controller = pkgs.writeShellApplication {
       name = "voice-dictation";
       runtimeInputs = runtime;
@@ -80,6 +85,8 @@ _: {
           "RUST_LOG=error"
           "VOICE_API_KEY_FILE=${config.xdg.configHome}/voice-dictation/litellm-api-key"
           "VOICE_ASR_PROMPT_FILE=${asrPrompt}"
+          "VOICE_LOCAL_PARAKEET_MODEL=${config.home.homeDirectory}/.local/share/voice-dictation/parakeet/tdt-0.6b-v3-f16.gguf"
+          "VOICE_LOCAL_PARAKEET_HOTWORDS=${hotwords}"
         ];
         UMask = "0077";
         TimeoutStopSec = 10;
