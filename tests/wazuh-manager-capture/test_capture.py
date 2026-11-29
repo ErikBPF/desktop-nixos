@@ -878,12 +878,14 @@ def test_rescue_holds_admission_across_the_stop_decision(tmp_path, monkeypatch):
     assert seen == ["busy"], "a replacement could start between the marker read and the stop"
 
 
-def run_capture(tmp_path, monkeypatch, events, fail=False):
+def run_capture(tmp_path, monkeypatch, events, fail=False, intent=None):
     """Drive main()'s capture tick with the pipeline replaced by a probe."""
     import sys
     store = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
     store.state.mkdir()
     store.output.mkdir()
+    if intent is not None:
+        store.save_intent(intent)
     monkeypatch.setattr(controller, "LocalStorage", lambda state, output: store)
     monkeypatch.setattr(controller, "Cluster", lambda token, ca: API(events))
     monkeypatch.setattr(controller, "load_transport", lambda *a, **k: object())
@@ -924,6 +926,17 @@ def test_capture_run_marker_is_removed_after_failure(tmp_path, monkeypatch):
         run_capture(tmp_path, monkeypatch, events, fail=True)
     assert events[0][1]["capture_id"]
     assert not (tmp_path / "state" / "run.json").exists()
+
+
+def test_capture_restores_surviving_intent_before_archive_work(tmp_path, monkeypatch):
+    events = []
+    store = run_capture(tmp_path, monkeypatch, events,
+                        intent={"master": "uid-master", "worker": "uid-worker"})
+    kinds = [event if isinstance(event, str) else event[0] for event in events]
+    assert kinds[:2] == ["scale:1", "ready"], \
+        "managers were left down while slow transport ran"
+    assert kinds[2] == "marker", "archive work started before the managers were restored"
+    assert not (store.state / "intent.json").exists()
 
 
 def test_rescue_reclaims_staging_and_owned_snapshot_after_intent_clear(tmp_path, monkeypatch):

@@ -892,6 +892,11 @@ def main():
                 recover(cluster, storage)
                 storage.cleanup()
                 return
+            # A prior capture may have died with the managers scaled down.
+            # Restore them before archive I/O, so rescue does not treat this
+            # replacement as live while slow transport leaves them down.
+            recover(cluster, storage)
+            freshness = Path("/var/lib/node-exporter-textfile/wazuh-recovery.prom")
             with (storage.output / "capture.lock").open("a") as bundle_lock:
                 fcntl.flock(bundle_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 try:
