@@ -1187,7 +1187,9 @@ def manager_pod(role, containers=None):
                              "persistentVolumeClaim": {"claimName": claim}}],
                 "containers": containers if containers is not None else [
                     {"name": controller.MANAGER_CONTAINER,
-                     "image": "fixture@" + controller.MANAGER_DIGEST}]}}
+                     "image": "fixture@" + controller.MANAGER_DIGEST,
+                     "volumeMounts": [{"name": f"wazuh-manager-{role}",
+                                       "mountPath": controller.MANAGER_DATA_PATH}]}]}}
 
 
 def preflight_cluster(pods=None, index_volume=None):
@@ -1253,3 +1255,17 @@ def test_preflight_requires_the_manager_data_volume_to_resolve_to_its_claim():
     with pytest.raises(ValueError, match="reviewed claim"):
         preflight_cluster({"master": pod}).preflight()
     assert preflight_cluster().preflight() == {"master": "uid-master", "worker": "uid-worker"}
+
+
+def test_preflight_rejects_a_declared_but_unmounted_manager_data_volume():
+    pod = manager_pod("master")
+    pod["spec"]["containers"][0]["volumeMounts"] = []
+    with pytest.raises(ValueError, match="database mount"):
+        preflight_cluster({"master": pod}).preflight()
+
+
+def test_preflight_rejects_the_manager_data_volume_mounted_at_the_wrong_path():
+    pod = manager_pod("master")
+    pod["spec"]["containers"][0]["volumeMounts"][0]["mountPath"] = "/var/ossec/not-the-database"
+    with pytest.raises(ValueError, match="database mount"):
+        preflight_cluster({"master": pod}).preflight()

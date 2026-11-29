@@ -174,6 +174,7 @@ def write_freshness(path, receipt):
 
 MANAGERS = ("master", "worker")
 MANAGER_CONTAINER = "wazuh-manager"
+MANAGER_DATA_PATH = "/var/ossec/queue"
 MANAGER_DIGEST = "sha256:8665c9807a5765253c79e4b072a1b7462c997bd69be949118a8d82ce44dd33e9"
 AUTHD_FINGERPRINT = "3D:53:33:FB:58:6F:22:DA:2A:72:71:23:9F:F4:3A:EB:B0:F9:20:3F:35:2D:0A:66:76:94:00:B4:34:9B:05:27".replace(":", "")
 BINDINGS = {
@@ -203,12 +204,17 @@ def check_retention(role, statefulset):
 
 
 def check_pod_claim(role, pod):
-    """The Ready manager must resolve its data volume to the reviewed claim."""
+    """The manager container must mount the reviewed claim at its database path."""
     name = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
     volumes = {volume.get("name"): volume for volume in pod.get("spec", {}).get("volumes", [])}
-    claim = volumes.get(f"wazuh-manager-{role}", {}).get("persistentVolumeClaim")
+    containers = [c for c in pod.get("spec", {}).get("containers", [])
+                  if c.get("name") == MANAGER_CONTAINER]
+    mounts = [mount for mount in containers[0].get("volumeMounts", [])
+              if mount.get("mountPath") == MANAGER_DATA_PATH] if len(containers) == 1 else []
+    claim = (volumes.get(mounts[0].get("name"), {}).get("persistentVolumeClaim")
+             if len(mounts) == 1 else None)
     if not isinstance(claim, dict) or claim.get("claimName") != name:
-        raise ValueError("Manager data volume does not resolve to the reviewed claim")
+        raise ValueError("Manager database mount does not resolve to the reviewed claim")
 
 
 def check_delegation(application):
