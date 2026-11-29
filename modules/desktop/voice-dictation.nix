@@ -12,7 +12,7 @@ _: {
       pkgs.writeText "voice-parakeet-hotwords.txt"
       (builtins.concatStringsSep "
 " glossary.hotwords);
-    parakeet = pkgs.callPackage ../../packages/_parakeet-cpp.nix {};
+    parakeet = pkgs.callPackage ../packages/_parakeet-cpp.nix {};
     runtime = with pkgs; [voxtype parakeet python3 systemd wl-clipboard libnotify coreutils pipewire];
     controller = pkgs.writeShellApplication {
       name = "voice-dictation";
