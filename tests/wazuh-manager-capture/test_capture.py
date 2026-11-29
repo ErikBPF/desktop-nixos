@@ -886,20 +886,65 @@ def test_prepare_reclaims_interrupted_export_staging(tmp_path, monkeypatch):
     assert not any(entry.name.startswith(".incomplete-") for entry in managers.iterdir())
 
 
-def test_cleanup_clears_record_when_snapshot_absence_is_confirmed(tmp_path, monkeypatch):
+def test_cleanup_clears_record_when_parent_enumeration_confirms_absence(tmp_path, monkeypatch):
     import json
     import subprocess
     storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
     storage.state.mkdir()
     record = storage.state / "snapshot.json"
     record.write_text(json.dumps({"name": storage.snapshot_name}))
-    monkeypatch.setattr(
-        subprocess, "run",
-        lambda args, **kwargs: subprocess.CompletedProcess(
-            args, 1, "", "cannot open 'fast-pool/data@wazuh-x': dataset does not exist\n"),
-    )
+
+    def run(args, **kwargs):
+        if "-r" in args:
+            return subprocess.CompletedProcess(args, 0, "fast-pool/data@unrelated\n", "")
+        return subprocess.CompletedProcess(
+            args, 1, "", "cannot open 'fast-pool/data@wazuh-x': dataset does not exist\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
     storage.cleanup()
     assert not record.exists()
+
+
+def test_cleanup_keeps_record_when_the_pool_is_not_imported(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    record = storage.state / "snapshot.json"
+    record.write_text(json.dumps({"name": storage.snapshot_name}))
+
+    def run(args, **kwargs):
+        if "-r" in args:
+            return subprocess.CompletedProcess(args, 1, "", "cannot open 'fast-pool': no such pool\n")
+        return subprocess.CompletedProcess(
+            args, 1, "", "cannot open 'fast-pool/data@wazuh-x': dataset does not exist\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="retain cleanup record"):
+        storage.cleanup()
+    assert record.exists(), "an unimported pool must not erase the reclaim name"
+
+
+def test_cleanup_keeps_record_when_the_parent_still_lists_the_snapshot(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    record = storage.state / "snapshot.json"
+    record.write_text(json.dumps({"name": storage.snapshot_name}))
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        if "-r" in args:
+            return subprocess.CompletedProcess(args, 0, storage.snapshot_name + "\n", "")
+        return subprocess.CompletedProcess(args, 1, "", "permission denied\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="retain cleanup record"):
+        storage.cleanup()
+    assert record.exists()
+    assert not any(call[:2] == ["zfs", "destroy"] for call in calls)
 
 
 def test_cleanup_keeps_record_when_the_query_fails(tmp_path, monkeypatch):

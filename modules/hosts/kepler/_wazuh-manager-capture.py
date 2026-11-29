@@ -622,8 +622,16 @@ class LocalStorage:
         if exists.returncode == 0:
             subprocess.run(["zfs", "destroy", name], check=True, timeout=ZFS_DESTROY_TIMEOUT_SECONDS,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif not any(token in (exists.stderr or "").lower() for token in ("does not exist", "no such")):
-            raise RuntimeError("Cannot establish task snapshot existence; retain cleanup record")
+        else:
+            # A missing name and an unimported pool produce the same diagnostic,
+            # and recovery does not require /fast. Only a successful enumeration
+            # of the parent dataset proves the named snapshot is absent; without
+            # that proof keep the name for a later tick to reclaim.
+            listed = subprocess.run(
+                ["zfs", "list", "-H", "-r", "-t", "snapshot", "-o", "name", "fast-pool/data"],
+                capture_output=True, text=True, timeout=ZFS_QUERY_TIMEOUT_SECONDS)
+            if listed.returncode != 0 or name in listed.stdout.splitlines():
+                raise RuntimeError("Cannot establish task snapshot existence; retain cleanup record")
         # Absence is confirmed (or the destroy succeeded): drop the record durably.
         path.unlink()
         directory = os.open(self.state, os.O_DIRECTORY)
