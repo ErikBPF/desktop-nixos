@@ -54,7 +54,13 @@ def recover(api, storage):
             try:
                 api.wait_ready(verify)
             except Exception:
+                # Persist progress per role: a recovered role must not be
+                # scaled again if an operator stops it before the next tick.
+                for role in api.ready_roles(verify):
+                    storage.mark_recovered(role)
                 raise RuntimeError("Manager readiness did not pass; intent retained") from None
+            for role in verify:
+                storage.mark_recovered(role)
         if failed or unresolved:
             raise RuntimeError("Manager recovery incomplete; explicit reconciliation required")
     storage.clear_intent()
@@ -567,6 +573,11 @@ class Cluster:
         if failures:
             raise RuntimeError("Scale failed for " + ", ".join(failures))
 
+    def ready_roles(self, roles):
+        """Roles whose named Pod is Ready right now, for progress persistence."""
+        return [role for role in roles
+                if self.ready(self.request(self.pod_path(role)))]
+
     def wait(self, ready, roles=MANAGERS):
         import time
         deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
@@ -734,7 +745,21 @@ class LocalStorage:
                                                 "identities": identities,
                                                 "versions": versions,
                                                 "scaled_down": [],
+                                                "recovered": [],
                                                 "attempts": {}})
+
+    def mark_recovered(self, role):
+        """Move a Ready role out of the actionable recovery sets."""
+        intent = self.read_intent()
+        if intent is None:
+            return
+        intent["scaled_down"] = [item for item in intent.get("scaled_down", [])
+                                 if item != role]
+        intent.setdefault("attempts", {}).pop(role, None)
+        recovered = intent.setdefault("recovered", [])
+        if role not in recovered:
+            recovered.append(role)
+        atomic_json(self.state / "intent.json", intent)
 
     def record_scale_attempt(self, role, version):
         intent = self.read_intent()

@@ -19,6 +19,7 @@ class API:
         self.conflicts = set()
         self.restore_conflicts = set()
         self.unresolved = set()
+        self.unready = set()
         self.restored = []
 
     def preflight(self):
@@ -35,6 +36,9 @@ class API:
         if verify:
             self.scale(1, verify)
         return verify, unresolved, failed
+
+    def ready_roles(self, roles):
+        return [role for role in roles if role not in self.unready]
 
     def scale(self, replicas, roles=controller.MANAGERS, versions=None):
         self.events.append(f"scale:{replicas}")
@@ -97,8 +101,16 @@ class Storage:
 
     def save_intent(self, identities, versions=None):
         self.intent = {"identities": identities, "versions": versions,
-                       "scaled_down": [], "attempts": {}}
+                       "scaled_down": [], "recovered": [], "attempts": {}}
         self.events.append("intent")
+
+    def mark_recovered(self, role):
+        self.intent["scaled_down"] = [item for item in self.intent.get("scaled_down", [])
+                                      if item != role]
+        self.intent.setdefault("attempts", {}).pop(role, None)
+        recovered = self.intent.setdefault("recovered", [])
+        if role not in recovered:
+            recovered.append(role)
 
     def record_scale_attempt(self, role, version):
         self.intent.setdefault("attempts", {})[role] = version
@@ -418,6 +430,23 @@ def test_restore_conflict_keeps_the_intent():
     assert storage.intent is not None
 
 
+def test_partial_recovery_does_not_restore_an_operator_stopped_role():
+    events = []
+    api, storage = API(events), Storage(events)
+    storage.intent = {"scaled_down": ["master", "worker"]}
+    api.restore_conflicts = {"worker"}
+    with pytest.raises(RuntimeError, match="recovery incomplete"):
+        controller.recover(api, storage)
+    assert storage.intent["scaled_down"] == ["worker"]
+    assert storage.intent["recovered"] == ["master"]
+    # The operator now stops the already recovered master; rescue must leave it.
+    api.restore_conflicts = set()
+    api.restored.clear()
+    controller.recover(api, storage)
+    assert api.restored == ["worker"], "recovery restored an operator-stopped recovered role"
+    assert storage.intent is None
+
+
 def restore_cluster(count, version, bump=True, after_count=None):
     cluster = object.__new__(controller.Cluster)
     patches = []
@@ -556,6 +585,9 @@ def test_recovery_rechecks_readiness_before_clearing_intent():
                 return {"metadata": {"name": f"wazuh-manager-{role}",
                                      "resourceVersion": "rev-" + role},
                         "spec": {"replicas": 1}}
+            if path == cluster.pod_path(role):
+                return {"metadata": {"uid": "uid-" + role},
+                        "status": {"conditions": []}}
         raise AssertionError("restore PATCHed an already restored role")
 
     cluster.request = request
