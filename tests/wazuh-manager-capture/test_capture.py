@@ -1541,6 +1541,44 @@ def test_capture_restores_surviving_intent_before_archive_work(tmp_path, monkeyp
     assert not (store.state / "intent.json").exists()
 
 
+def test_idle_reclaim_succeeds_without_an_archive_directory(tmp_path):
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    assert controller.reclaim_pending(storage) is True
+
+
+def test_idle_rescue_releases_locks_before_archive_staging(tmp_path, monkeypatch):
+    import fcntl
+    import sys
+    import time
+    storage = Storage([])
+    storage.state = tmp_path
+    storage.intent = None
+    monkeypatch.setattr(controller, "LocalStorage", lambda state, output: storage)
+    monkeypatch.setattr(controller, "Cluster", lambda token, ca: API([]))
+    monkeypatch.setattr(time, "monotonic", lambda: 2000.0)
+    monkeypatch.setattr(sys, "argv", ["capture", "rescue", "--token-file", "token",
+                                      "--ca-file", "ca", "--transport-revision", "r",
+                                      "--transport-sha256", "s"])
+    seen = []
+
+    def staging(store):
+        for name in ("admission.lock", "run.lock"):
+            lock = (tmp_path / name).open("a")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                seen.append(name + "-free")
+            except BlockingIOError:
+                seen.append(name + "-busy")
+            finally:
+                lock.close()
+
+    monkeypatch.setattr(controller, "reclaim_staging", staging)
+    controller.main()
+    assert seen == ["admission.lock-free", "run.lock-free"], \
+        "rescue held a controller lock during archive staging"
+
+
 def test_rescue_reclaims_staging_and_owned_snapshot_after_intent_clear(tmp_path, monkeypatch):
     import json
     import subprocess
@@ -1603,8 +1641,7 @@ def test_reclaim_reclaims_the_snapshot_even_when_the_archive_is_unavailable(tmp_
         return subprocess.CompletedProcess(args, 0, storage.snapshot_name + "\n", "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    with pytest.raises(OSError):
-        controller.reclaim_pending(storage)
+    assert controller.reclaim_pending(storage) is True
     assert not record.exists(), "an unreachable archive pinned the fast-pool snapshot"
     assert ["zfs", "destroy", storage.snapshot_name] in commands
 

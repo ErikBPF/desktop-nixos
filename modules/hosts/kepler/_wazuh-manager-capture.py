@@ -71,25 +71,12 @@ def recover(api, storage):
     storage.clear_intent()
 
 
-def reclaim_pending(storage, run_lock=None):
-    """Reclaim interrupted storage when no capture intent survives.
-
-    An explicit stop during export bypasses Python cleanup, leaving staging and
-    a recorded snapshot with no intent to gate rescue. The run lock is taken
-    without blocking: any active controller owns it, so a false result means
-    "leave it alone". With the lock held, the snapshot is reclaimed before
-    archive storage is touched so an unavailable /bulk cannot pin fast-pool
-    blocks; the export lock still gates staging removal.
-    """
+def reclaim_staging(storage):
+    """Remove interrupted staging under the export lock alone, if reachable."""
     import fcntl
-    if run_lock is None:
-        with (storage.state / "run.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return False
-            return reclaim_pending(storage, lock)
-    storage.cleanup()
+    if not storage.output.is_dir():
+        # No archive volume (or not yet created); there is nothing to reclaim.
+        return True
     with (storage.output / "capture.lock").open("a") as export_lock:
         try:
             fcntl.flock(export_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -97,6 +84,18 @@ def reclaim_pending(storage, run_lock=None):
             return False
         storage.reclaim_incomplete()
         return True
+
+
+def reclaim_pending(storage):
+    """Reclaim after an interrupted run: snapshot under run lock, then staging."""
+    import fcntl
+    with (storage.state / "run.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        storage.cleanup()
+    return reclaim_staging(storage)
 
 
 def capture(api, storage):
@@ -1048,6 +1047,8 @@ def main():
         admission = (storage.state / "admission.lock").open("a")
         fcntl.flock(admission, fcntl.LOCK_EX)
         run_lock = (storage.state / "run.lock").open("a")
+        reclaim = False
+        stopped = False
         try:
             # The run lock, not the marker, decides whether a capture is live.
             # A free lock recovers any surviving intent even if a recycled
@@ -1059,33 +1060,45 @@ def main():
                 pass
             else:
                 if storage.read_intent() is None:
-                    # Intent clears before archive export, so an interrupted
-                    # export leaves reclaimable storage with no intent.
-                    reclaim_pending(storage, run_lock)
+                    # Snapshot cleanup is /fast-only and stays under the run
+                    # lock; archive staging waits until both controller locks
+                    # are released so slow /bulk I/O cannot block admission.
+                    storage.cleanup()
+                    reclaim = True
                 else:
                     cluster = Cluster(arguments.token_file, arguments.ca_file)
                     recover(cluster, storage)
                     storage.cleanup()
-                return
-            intent = storage.read_intent()
-            if intent is None:
-                return
-            boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            if rescue_is_stale(intent, boot_id, time.monotonic()):
-                marker = storage.read_run_marker()
-                if (marker is not None
-                        and marker.get("capture_id") != intent.get("capture_id")
-                        and marker_is_live(marker, boot_id)):
-                    # A replacement capture owns the unit now; the stale intent
-                    # belongs to an invocation that is gone.
+                if not reclaim:
                     return
-                subprocess.run(["systemctl", "stop", "wazuh-manager-capture.service"],
-                               check=True, timeout=STOP_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not reclaim:
+                intent = storage.read_intent()
+                if intent is None:
+                    return
+                boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+                if rescue_is_stale(intent, boot_id, time.monotonic()):
+                    marker = storage.read_run_marker()
+                    if (marker is not None
+                            and marker.get("capture_id") != intent.get("capture_id")
+                            and marker_is_live(marker, boot_id)):
+                        # A replacement capture owns the unit now; the stale
+                        # intent belongs to an invocation that is gone.
+                        return
+                    subprocess.run(["systemctl", "stop", "wazuh-manager-capture.service"],
+                                   check=True, timeout=STOP_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    stopped = True
         finally:
             fcntl.flock(admission, fcntl.LOCK_UN)
             admission.close()
             admission = None
             run_lock.close()
+        if reclaim:
+            reclaim_staging(storage)
+            return
+        if not stopped:
+            return
+        # A stop was issued: fall through to the common path, which reacquires
+        # the now-free run lock and recovers the interrupted managers.
         # A fresh intent can still need recovery: a stop, restart or deployment
         # after scale-down kills Python before its finally block and does not
         # fail the unit, so OnFailure never runs. The run lock below decides:
