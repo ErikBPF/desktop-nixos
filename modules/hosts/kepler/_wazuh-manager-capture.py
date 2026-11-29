@@ -1024,7 +1024,6 @@ def main():
                                                arguments.transport_sha256)
                     receipt = pipeline(cluster, storage, transport,
                                        lambda value: write_freshness(freshness, value))
-                    write_freshness(freshness, receipt)
                 finally:
                     storage.cleanup()
         finally:

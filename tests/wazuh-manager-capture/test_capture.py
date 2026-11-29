@@ -1213,6 +1213,7 @@ def run_capture(tmp_path, monkeypatch, events, fail=False, intent=None):
         events.append(("marker", storage.read_run_marker()))
         if fail:
             raise RuntimeError("capture failed")
+        retry_freshness({"source_started": 123})
         return {"source_started": 123}
 
     monkeypatch.setattr(controller, "pipeline", probe)
@@ -1243,6 +1244,13 @@ def test_capture_run_marker_is_removed_after_failure(tmp_path, monkeypatch):
         run_capture(tmp_path, monkeypatch, events, fail=True)
     assert events[0][1]["capture_id"]
     assert not (tmp_path / "state" / "run.json").exists()
+
+
+def test_entry_point_publishes_freshness_once_per_receipt(tmp_path, monkeypatch):
+    events = []
+    run_capture(tmp_path, monkeypatch, events)
+    assert events.count("freshness") == 1, \
+        "the entry point wrote freshness outside the receipt callback"
 
 
 def test_capture_restores_surviving_intent_before_archive_work(tmp_path, monkeypatch):
