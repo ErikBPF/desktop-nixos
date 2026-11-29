@@ -1126,6 +1126,40 @@ def test_missing_archive_without_a_receipt_is_dropped(tmp_path, monkeypatch):
     assert storage.read_pending() == []
 
 
+def test_transient_receipt_lookup_error_keeps_the_pair_queued(tmp_path, monkeypatch):
+    import errno
+    import json
+    import os as os_module
+    proof = tmp_path / "proof"
+    proof.mkdir()
+    monkeypatch.setattr(controller, "PROOF_ROOT", str(proof))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    index = "/bulk/k8s/index-captures/wazuh-20260101t000000z-abcdef12"
+    record = {"capture_id": "wazuh-" + "c" * 32, "index_capture": index}
+    storage.write_pending([record])
+    receipt = {"snapshot_id": "f" * 64, "source_started": 123}
+    (proof / "wazuh-20260101t000000z-abcdef12.json").write_text(json.dumps(receipt))
+    real_open = os_module.open
+    lookups = [0]
+
+    def flaky_open(path, *args, **kwargs):
+        if str(path).startswith(str(proof)) and lookups[0] == 0:
+            lookups[0] += 1
+            raise OSError(errno.EIO, "transient lookup error")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os_module, "open", flaky_open)
+    published = []
+    with pytest.raises(OSError, match="transient"):
+        storage.retry_pending(PendingTransport(), published.append)
+    assert storage.read_pending() == [record], "a transient lookup error dropped the pair"
+    assert published == []
+    storage.retry_pending(PendingTransport(), published.append)
+    assert published == [receipt]
+    assert storage.read_pending() == []
+
+
 @pytest.fixture
 def private_transport(tmp_path, monkeypatch):
     import os
