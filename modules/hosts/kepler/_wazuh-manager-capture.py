@@ -197,6 +197,14 @@ def write_freshness(path, receipt):
             os.fchmod(output.fileno(), 0o644)
             os.fsync(output.fileno())
         os.replace(temporary, path)
+        # Persist the directory entry from the rename before the caller drops
+        # the pending pair, so a power loss cannot keep the dequeue but lose
+        # the acknowledged freshness.
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

@@ -1508,6 +1508,37 @@ def test_invalid_freshness_does_not_replace_prior_evidence(tmp_path):
     assert path.read_text() == "old"
 
 
+def test_freshness_syncs_the_metric_directory_after_rename(tmp_path, monkeypatch):
+    import os
+    import stat
+    modes = []
+    real_fsync = os.fsync
+
+    def fsync(fd):
+        modes.append(os.fstat(fd).st_mode)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    controller.write_freshness(tmp_path / "wazuh-recovery.prom", {"source_started": 123})
+    assert any(stat.S_ISDIR(mode) for mode in modes), \
+        "the rename was not persisted to the metric directory"
+
+
+def test_freshness_directory_sync_failure_propagates(tmp_path, monkeypatch):
+    import os
+    import stat
+    real_fsync = os.fsync
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("directory sync failed")
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    with pytest.raises(OSError, match="directory sync failed"):
+        controller.write_freshness(tmp_path / "wazuh-recovery.prom", {"source_started": 123})
+
+
 def manager_pod(role, containers=None):
     claim = f"wazuh-manager-{role}-wazuh-manager-{role}-0"
     return {"metadata": {"uid": "uid-" + role},
