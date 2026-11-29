@@ -698,7 +698,7 @@ def read_delivery_receipt(index_capture):
     path = os.path.join(PROOF_ROOT, os.path.basename(str(index_capture)) + ".json")
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         # Only a definitively absent receipt proves the pair was not delivered.
         return None
     try:

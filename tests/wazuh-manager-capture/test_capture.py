@@ -1220,6 +1220,30 @@ def test_missing_archive_without_a_receipt_is_dropped(tmp_path, monkeypatch):
     assert storage.read_pending() == []
 
 
+def test_unreadable_proof_directory_keeps_the_pair_until_repaired(tmp_path, monkeypatch):
+    import json
+    blocker = tmp_path / "blocked"
+    blocker.write_text("")
+    monkeypatch.setattr(controller, "PROOF_ROOT", str(blocker / "proof"))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    index = "/bulk/k8s/index-captures/wazuh-20260101t000000z-abcdef12"
+    record = {"capture_id": "wazuh-" + "e" * 32, "index_capture": index}
+    storage.write_pending([record])
+    published = []
+    with pytest.raises(NotADirectoryError):
+        storage.retry_pending(PendingTransport(), published.append)
+    assert storage.read_pending() == [record], "an unreadable proof path dropped the pair"
+    blocker.unlink()
+    blocker.mkdir()
+    (blocker / "proof").mkdir()
+    receipt = {"snapshot_id": "f" * 64, "source_started": 9}
+    (blocker / "proof" / "wazuh-20260101t000000z-abcdef12.json").write_text(json.dumps(receipt))
+    storage.retry_pending(PendingTransport(), published.append)
+    assert published == [receipt]
+    assert storage.read_pending() == []
+
+
 def test_invalid_receipt_keeps_the_pair_until_repaired(tmp_path, monkeypatch):
     import json
     proof = tmp_path / "proof"
