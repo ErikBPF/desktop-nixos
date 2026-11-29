@@ -1718,17 +1718,17 @@
     "homelab-iac": {
       "flake": false,
       "locked": {
-        "lastModified": 1795963453,
-        "narHash": "sha256-DrCoFEkdAWCGyIoWllL1UFw3Mr6Y/Dsd9zm67hpYdD4=",
+        "lastModified": 1795970407,
+        "narHash": "sha256-CNqBpafb3iPnRgAhbAYhcNxbKc4bJzMwvBWE4vYKO6A=",
         "owner": "ErikBPF",
         "repo": "homelab-iac",
-        "rev": "cf36607f22e76b04db049406377474fa69ba2729",
+        "rev": "1682a3d62413b348ae94c4815d45ac2258a36e0c",
         "type": "github"
       },
       "original": {
         "owner": "ErikBPF",
         "repo": "homelab-iac",
-        "rev": "cf36607f22e76b04db049406377474fa69ba2729",
+        "rev": "1682a3d62413b348ae94c4815d45ac2258a36e0c",
         "type": "github"
       }
     },
