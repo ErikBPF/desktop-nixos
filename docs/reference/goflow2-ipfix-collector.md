@@ -54,10 +54,11 @@ zcat /var/lib/goflow2/flows.jsonl.1.gz | jq -r '.src_addr' |
   sort | uniq -c | sort -rn | head -20
 ```
 
-Rotation copies then truncates the file, and an idle gateway still rotates
-daily. The collector keeps running, so its IPFIX template cache survives; the
-cost is that a record appended during the copy window is lost and the archive
-is not a lossless audit trail. Seven files of roughly 500 MB each fit the
+Rotation copies then truncates the file. `ifempty` is set locally because the
+NixOS logrotate module enables `notifempty` globally, so an idle gateway still
+rotates daily. The collector keeps running, so its IPFIX template cache
+survives; the cost is that a record appended during the copy window is lost and
+the archive is not a lossless audit trail. Seven files of roughly 500 MB each fit the
 host's spare capacity; raise `rotate` only after checking `df -h /var/lib`.
 
 ## Configuration
@@ -68,11 +69,12 @@ The unit runs:
 
 ```
 goflow2 -listen=netflow://192.168.10.230:2055?workers=2&queue_size=50000 \
-        -addr=127.0.0.1:8081 -transport=file -format=json -loglevel=info
+        -addr=127.0.0.1:8081 -transport=file \
+        -transport.file=/var/lib/goflow2/flows.jsonl -format=json -loglevel=info
 ```
 
-An empty `-transport.file` means stdout, and the unit sends stdout to
-`/var/lib/goflow2/flows.jsonl` in append mode.
+goflow2 opens the file itself with `O_APPEND` after systemd creates
+`StateDirectory=goflow2`, so a fresh host starts without a pre-existing file.
 
 `netflow://` is goflow2's scheme for NetFlow v5/v9 and IPFIX v10. The listen
 address is explicit, so the socket binds only the LAN address. The HTTP

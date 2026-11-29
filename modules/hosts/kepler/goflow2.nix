@@ -11,10 +11,10 @@ in {
     # only the gateway source (enforced in kepler-networking's iptables chain).
     # Flow records are written as JSON lines so "which client opened this
     # flow" is answerable; the Prometheus counters come from the same process.
-    # Rotation uses copy+truncate: the collector cannot reopen its output
-    # without a restart, and a restart would drop the IPFIX template cache.
-    # The cost is that a record appended during the copy window is lost; it is
-    # small, but the archive is not a lossless audit trail.
+    # goflow2 opens the file itself with O_APPEND after systemd creates the
+    # state directory. Rotation uses copy+truncate so the decoder keeps its
+    # IPFIX template cache; a record appended during the copy window is lost,
+    # which is why the archive is not a lossless audit trail.
     systemd.services.goflow2 = {
       description = "goflow2 IPFIX collector for the UDM LAN gateway";
       wantedBy = ["multi-user.target"];
@@ -27,6 +27,7 @@ in {
           "-listen=netflow://${keplerIp}:2055?workers=2&queue_size=50000"
           "-addr=127.0.0.1:8081"
           "-transport=file"
+          "-transport.file=/var/lib/goflow2/flows.jsonl"
           "-format=json"
           "-loglevel=info"
         ];
@@ -65,7 +66,7 @@ in {
         CapabilityBoundingSet = "";
         AmbientCapabilities = "";
 
-        StandardOutput = "append:/var/lib/goflow2/flows.jsonl";
+        StandardOutput = "journal";
         StandardError = "journal";
         SyslogIdentifier = "goflow2";
       };
@@ -79,8 +80,9 @@ in {
         rotate = 7;
         compress = true;
         missingok = true;
-        # No notifempty: an idle day still rotates, so rotate=7 is seven days
-        # rather than seven days with traffic.
+        # The module sets notifempty globally; override it so an idle day still
+        # rotates and rotate=7 means seven days, not seven days with traffic.
+        ifempty = true;
         copytruncate = true;
       };
     };
