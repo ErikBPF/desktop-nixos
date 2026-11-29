@@ -712,13 +712,13 @@ def read_delivery_receipt(index_capture):
         if fd is not None:
             os.close(fd)
     if len(data) > 65536:
-        return None
+        raise ValueError("Invalid transport receipt")
     try:
         receipt = json.loads(data)
     except ValueError:
-        return None
+        raise ValueError("Invalid transport receipt") from None
     if not isinstance(receipt, dict) or type(receipt.get("source_started")) is not int:
-        return None
+        raise ValueError("Invalid transport receipt")
     return receipt
 
 

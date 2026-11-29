@@ -1220,6 +1220,30 @@ def test_missing_archive_without_a_receipt_is_dropped(tmp_path, monkeypatch):
     assert storage.read_pending() == []
 
 
+def test_invalid_receipt_keeps_the_pair_until_repaired(tmp_path, monkeypatch):
+    import json
+    proof = tmp_path / "proof"
+    proof.mkdir()
+    monkeypatch.setattr(controller, "PROOF_ROOT", str(proof))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.state.mkdir()
+    index = "/bulk/k8s/index-captures/wazuh-20260101t000000z-abcdef12"
+    record = {"capture_id": "wazuh-" + "d" * 32, "index_capture": index}
+    storage.write_pending([record])
+    receipt_path = proof / "wazuh-20260101t000000z-abcdef12.json"
+    receipt_path.write_text("{not-json")
+    published = []
+    with pytest.raises(ValueError, match="Invalid transport receipt"):
+        storage.retry_pending(PendingTransport(), published.append)
+    assert storage.read_pending() == [record], "an invalid receipt dropped the pair"
+    assert published == []
+    receipt = {"snapshot_id": "f" * 64, "source_started": 7}
+    receipt_path.write_text(json.dumps(receipt))
+    storage.retry_pending(PendingTransport(), published.append)
+    assert published == [receipt]
+    assert storage.read_pending() == []
+
+
 def test_transient_receipt_lookup_error_keeps_the_pair_queued(tmp_path, monkeypatch):
     import errno
     import json
