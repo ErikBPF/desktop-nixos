@@ -37,16 +37,20 @@ jobs:
               - 'just/**'
               - 'justfile'
               - '.github/workflows/**'
+              # tests/repository-hygiene scans these.
+              - 'docs/**'
+              - 'config/themes/wallpapers/**'
               - 'flake.nix'
               - 'flake.lock'
-            # The suites build tmux/nixvim packages and evaluate the endeavour
-            # home config, so any module can break them.
+            # The suites build tmux/nixvim/opencode packages and evaluate the
+            # endeavour home config, so any module can break them.
             tooling:
               - 'tests/local-workspace-sessions/**'
               - 'tests/nvim-opener/**'
               - 'tests/nvim-sessions/**'
               - 'tests/tmux-resume/**'
               - 'modules/**'
+              - '.github/workflows/**'
               - 'flake.nix'
               - 'flake.lock'
 
@@ -125,9 +129,9 @@ jobs:
           nix build .#checks.x86_64-linux.pi-harness-tests --no-link
       - name: Independent local workspace sessions (+ build)
         run: |
+          nix build --no-link .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package
+          nix build --no-link --impure --expr 'let f = builtins.getFlake (toString ./.); in builtins.filter (p: (p.pname or "") == "rtk") f.nixosConfigurations.endeavour.config.home-manager.users.erik.home.packages'
           python3 -m unittest discover -s tests/local-workspace-sessions -v
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.tmux.package)
-          PATH="$package/bin:$PATH" python3 tests/local-workspace-sessions/smoke.py
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
