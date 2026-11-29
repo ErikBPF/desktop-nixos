@@ -42,6 +42,8 @@ class Storage:
         self.marker = None
         self.fail_snapshot = False
         self.selected = None
+        self.published = False
+        self.abandoned = False
 
     def retry_pending(self, transport):
         self.events.append("retry-pending")
@@ -50,7 +52,14 @@ class Storage:
         self.selected = index_capture
 
     def abandon_delivery(self):
+        self.abandoned = True
         self.selected = None
+
+    def archive_published(self):
+        return self.published
+
+    def discard_incomplete(self):
+        self.events.append("discard-incomplete")
 
     def deliver_current(self, transport):
         return transport.assemble(self.output / "managers" / self.capture_id,
@@ -679,6 +688,23 @@ def test_publication_failure_is_failure_after_managers_recover():
     with pytest.raises(ValueError):
         controller.pipeline(API(events), storage, Transport(events, "publish"))
     assert storage.intent is None and "ready" in events
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_export_failure_keeps_the_pair_only_after_publication(published):
+    events = []
+    storage = pipeline_storage(events)
+    storage.published = published
+
+    def export(identities):
+        events.append("export")
+        raise RuntimeError("export failed")
+
+    storage.export = export
+    with pytest.raises(RuntimeError, match="export failed"):
+        controller.pipeline(API(events), storage, Transport(events))
+    assert storage.abandoned is (not published), \
+        "an already published archive was dropped from delivery retry"
 
 
 def test_undelivered_pair_is_retried_after_transport_recovers(tmp_path):

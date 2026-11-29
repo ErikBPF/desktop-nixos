@@ -108,7 +108,10 @@ def pipeline(api, storage, transport):
     try:
         capture(api, storage)
     except BaseException:
-        storage.abandon_delivery()
+        # A published archive is retryable delivery, not a broken capture; keep
+        # its pair. Only an unpublished export is discarded.
+        if not storage.archive_published():
+            storage.abandon_delivery()
         raise
     return storage.deliver_current(transport)
 
@@ -709,6 +712,9 @@ class LocalStorage:
     def abandon_delivery(self):
         self.write_pending([record for record in self.read_pending()
                             if record.get("capture_id") != self.capture_id])
+
+    def archive_published(self):
+        return (self.output / "managers" / self.capture_id).is_dir()
 
     def retry_pending(self, transport):
         """Deliver every earlier pair; a failure retains it for the next tick."""
