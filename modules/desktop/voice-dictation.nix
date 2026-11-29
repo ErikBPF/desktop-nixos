@@ -6,6 +6,8 @@ _: {
     ...
   }: let
     voxtype = pkgs.voxtype.override {onnxSupport = true;};
+    glossary = import ../../data/voice-glossary.nix;
+    asrPrompt = pkgs.writeText "voice-asr-prompt.txt" glossary.prompt;
     runtime = with pkgs; [voxtype python3 systemd wl-clipboard libnotify coreutils pipewire];
     controller = pkgs.writeShellApplication {
       name = "voice-dictation";
@@ -77,6 +79,7 @@ _: {
           "PATH=${lib.makeBinPath ([configuredVoxtype] ++ runtime)}"
           "RUST_LOG=error"
           "VOICE_API_KEY_FILE=${config.xdg.configHome}/voice-dictation/litellm-api-key"
+          "VOICE_ASR_PROMPT_FILE=${asrPrompt}"
         ];
         UMask = "0077";
         TimeoutStopSec = 10;

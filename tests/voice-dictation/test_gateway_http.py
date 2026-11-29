@@ -45,6 +45,19 @@ class Wire(unittest.TestCase):
             self.assertIn(b'name="prompt"\r\n\r\nDitado t\xc3\xa9cnico',req.data)
             self.assertIn(b'Azure CLI',req.data)
 
+    def test_prompt_file_overrides_the_builtin_glossary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory)
+            (directory/'litellm-api-key').write_text('test-only-key')
+            prompt=directory/'prompt.txt';prompt.write_text('Custom glossary.')
+            audio=directory/'audio.wav';audio.write_bytes(b'RIFF-test-audio')
+            response=MagicMock();response.__enter__.return_value.read.return_value=b'{"text":"result"}'
+            opener=MagicMock();opener.open.return_value=response
+            with patch.dict(voice.os.environ,{'CREDENTIALS_DIRECTORY':str(directory),'VOICE_ASR_GLOSSARY':'1','VOICE_ASR_PROMPT_FILE':str(prompt)}),patch.object(voice.urllib.request,'build_opener',return_value=opener):
+                self.assertEqual(voice.transcribe(audio),'result')
+            req=opener.open.call_args.args[0]
+            self.assertIn(b'name="prompt"\r\n\r\nCustom glossary.',req.data)
+
     def test_redirect_handler_refuses_credential_forwarding(self):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory,'litellm-api-key').write_text('test-only-key')

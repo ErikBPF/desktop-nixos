@@ -1,6 +1,11 @@
 _: {
   flake.modules.nixos.kepler-parakeet = {pkgs, ...}: let
     parakeet = pkgs.callPackage ../../packages/_parakeet-cpp.nix {};
+    glossary = import ../../../data/voice-glossary.nix;
+    hotwords =
+      pkgs.writeText "parakeet-hotwords.txt"
+      (builtins.concatStringsSep "
+" glossary.terms);
   in {
     # Kepler's single 8 GiB card: 8 176 MiB total, measured VRAM peak 6 389 MiB
     # with 1 787 MiB free while whisper (:9000), parakeet (:9001) and the 4B
@@ -21,7 +26,7 @@ _: {
         StateDirectory = "parakeet";
         StateDirectoryMode = "0700";
         Group = "users";
-        ExecStart = "${parakeet}/bin/parakeet-server --model /fast/ai-models/parakeet-cpp/tdt-0.6b-v3-f16.gguf --host 0.0.0.0 --port 9001";
+        ExecStart = "${parakeet}/bin/parakeet-server --model /fast/ai-models/parakeet-cpp/tdt-0.6b-v3-f16.gguf --host 0.0.0.0 --port 9001 --hotwords ${hotwords} --hotword-bonus 10";
         Restart = "always";
         RestartSec = 3;
         # /dev/dri access for the AMD GPU.
