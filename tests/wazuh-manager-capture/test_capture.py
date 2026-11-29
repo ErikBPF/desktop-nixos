@@ -418,21 +418,22 @@ def test_restore_conflict_keeps_the_intent():
     assert storage.intent is not None
 
 
-def restore_cluster(count, version, bump=True):
+def restore_cluster(count, version, bump=True, after_count=None):
     cluster = object.__new__(controller.Cluster)
     patches = []
-    state = {"version": version}
+    state = {"version": version, "count": count}
 
     def request(path, replicas=None, resource_version=None):
         for role in controller.MANAGERS:
             if path == cluster.statefulset_path(role):
                 return {"metadata": {"name": f"wazuh-manager-{role}",
                                      "resourceVersion": state["version"]},
-                        "spec": {"replicas": count}}
+                        "spec": {"replicas": state["count"]}}
             if path == cluster.scale_path(role):
                 patches.append((role, replicas, resource_version))
                 if bump and replicas is not None:
                     state["version"] = version + "-bumped"
+                    state["count"] = count if after_count is None else after_count
                 return {}
         raise AssertionError("unexpected API request " + path)
 
@@ -454,6 +455,19 @@ def test_recovery_retains_intent_when_the_fence_patch_is_a_no_op():
     cluster, patches = restore_cluster(1, "rev", bump=False)
     assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
     assert patches == [("master", 1, "rev")]
+
+
+def test_recovery_retains_intent_when_the_fenced_stop_lands_on_zero():
+    # The delayed scale-down committed between the PATCH and the re-read: a new
+    # version with zero desired replicas is still not a recovered manager.
+    cluster, patches = restore_cluster(1, "rev", after_count=0)
+    assert cluster.restore((), {"master": "rev"}) == ([], ["master"], [])
+    assert patches == [("master", 1, "rev")]
+    storage = Storage([])
+    storage.intent = {"attempts": {"master": "rev"}}
+    with pytest.raises(RuntimeError, match="explicit reconciliation"):
+        controller.recover(cluster, storage)
+    assert storage.intent is not None
 
 
 def test_recovery_allows_a_scale_down_whose_precondition_can_no_longer_match():

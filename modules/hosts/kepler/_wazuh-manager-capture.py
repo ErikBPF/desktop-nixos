@@ -532,9 +532,13 @@ class Cluster:
                     # require the version to move before trusting the fence.
                     self.request(self.scale_path(role), 1, version)
                     current = self.request(self.statefulset_path(role)) or {}
-                    if resource_version(role, current) == version:
-                        # A no-op PATCH did not bump the version, so a delayed
-                        # scale-down can still commit; keep the intent.
+                    current_replicas = current.get("spec", {}).get("replicas")
+                    if (resource_version(role, current) == version
+                            or not isinstance(current_replicas, int)
+                            or current_replicas < 1):
+                        # A no-op PATCH did not bump the version, or the
+                        # delayed stop committed and left zero replicas; in
+                        # both cases keep the intent.
                         unresolved.append(role)
                     else:
                         verify.append(role)
