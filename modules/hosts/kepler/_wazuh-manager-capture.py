@@ -171,6 +171,18 @@ BINDINGS = {
 }
 
 
+def check_retention(role, statefulset):
+    """Scaling to zero deletes claims only when the StatefulSet opts in."""
+    policy = statefulset.get("spec", {}).get("persistentVolumeClaimRetentionPolicy")
+    if statefulset.get("metadata", {}).get("name") != f"wazuh-manager-{role}":
+        raise ValueError("Cannot verify manager claim retention")
+    # The API defaults both fields to Retain, so an absent policy or field keeps
+    # the live claim. Any other value deletes it on scale-down.
+    if policy is not None and (not isinstance(policy, dict)
+                               or policy.get("whenScaled", "Retain") != "Retain"):
+        raise ValueError("Manager claim retention deletes claims on scale-down")
+
+
 def check_delegation(application):
     spec = application.get("spec", {})
     if "RespectIgnoreDifferences=true" not in spec.get("syncPolicy", {}).get("syncOptions", []):
@@ -360,6 +372,10 @@ class Cluster:
     def scale_path(role):
         return f"/apis/apps/v1/namespaces/wazuh/statefulsets/wazuh-manager-{role}/scale"
 
+    @staticmethod
+    def statefulset_path(role):
+        return f"/apis/apps/v1/namespaces/wazuh/statefulsets/wazuh-manager-{role}"
+
     def preflight(self):
         check_delegation(self.request("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/wazuh") or {})
         check_volume("indexer", self.request(f"/api/v1/persistentvolumes/pvc-{BINDINGS['indexer']}") or {})
@@ -388,6 +404,12 @@ class Cluster:
                         for c in pod.get("status", {}).get("conditions", [])))
 
     def scale(self, replicas):
+        # A scale to zero can delete the live claims when the StatefulSet opts
+        # into `whenScaled: Delete`, so verify both policies before either
+        # PATCH. An unreadable object fails closed.
+        if replicas == 0:
+            for role in MANAGERS:
+                check_retention(role, self.request(self.statefulset_path(role)) or {})
         failures = []
         for role in MANAGERS:
             try:

@@ -221,6 +221,66 @@ def test_recovery_attempts_both_managers_even_if_first_api_fails():
     assert len(calls) == 2 and all(replicas == 1 for _, replicas in calls)
 
 
+def retention_cluster(policies):
+    cluster = object.__new__(controller.Cluster)
+    patches = []
+
+    def request(path, replicas=None):
+        for role in controller.MANAGERS:
+            if path == cluster.statefulset_path(role):
+                return policies[role]
+            if path == cluster.scale_path(role):
+                patches.append(role)
+                return {}
+        raise AssertionError("unexpected API request " + path)
+
+    cluster.request = request
+    return cluster, patches
+
+
+def statefulset(role, policy=None):
+    spec = {} if policy is None else {"persistentVolumeClaimRetentionPolicy": policy}
+    return {"metadata": {"name": f"wazuh-manager-{role}"}, "spec": spec}
+
+
+def test_scale_down_verifies_both_retention_policies_before_either_patch():
+    cluster, patches = retention_cluster({role: statefulset(role) for role in controller.MANAGERS})
+    cluster.scale(0)
+    assert patches == list(controller.MANAGERS)
+
+
+@pytest.mark.parametrize("policy", [{"whenScaled": "Retain"}, {"whenDeleted": "Delete"},
+                                    {"whenScaled": "Retain", "whenDeleted": "Delete"}])
+def test_scale_down_accepts_retained_claims(policy):
+    cluster, patches = retention_cluster(
+        {role: statefulset(role, policy) for role in controller.MANAGERS})
+    cluster.scale(0)
+    assert patches == list(controller.MANAGERS)
+
+
+@pytest.mark.parametrize("policy", [{"whenScaled": "Delete"}, "Retain", []])
+def test_scale_down_fails_closed_on_deleting_or_malformed_retention(policy):
+    cluster, patches = retention_cluster(
+        {role: statefulset(role, policy) for role in controller.MANAGERS})
+    with pytest.raises(ValueError, match="retention"):
+        cluster.scale(0)
+    assert patches == [], "a scale PATCH ran before both retention policies were verified"
+
+
+def test_scale_down_fails_closed_when_a_policy_cannot_be_read():
+    cluster, patches = retention_cluster(
+        {"master": statefulset("master"), "worker": None})
+    with pytest.raises(ValueError, match="retention"):
+        cluster.scale(0)
+    assert patches == []
+
+
+def test_scale_up_does_not_require_retention_metadata():
+    cluster, patches = retention_cluster({})
+    cluster.scale(1)
+    assert patches == list(controller.MANAGERS)
+
+
 def test_request_deadline_aborts_a_trickling_response(monkeypatch, tmp_path):
     import http.server
     import threading
