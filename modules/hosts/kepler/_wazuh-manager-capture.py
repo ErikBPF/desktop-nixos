@@ -521,7 +521,7 @@ class LocalStorage:
             return
         for entry in managers.iterdir():
             if entry.name.startswith(".incomplete-") and entry.name != keep:
-                shutil.rmtree(entry, ignore_errors=True)
+                remove_staging(entry)
 
     def prepare(self):
         import shutil
@@ -592,7 +592,6 @@ class LocalStorage:
             os.close(directory)
 
     def verify_shutdown(self, identities):
-        import json
         import time
         from pathlib import Path
         for role in MANAGERS:
@@ -641,8 +640,7 @@ class LocalStorage:
             os.close(directory)
 
     def discard_incomplete(self):
-        import shutil
-        shutil.rmtree(self.output / "managers" / (".incomplete-" + self.capture_id), ignore_errors=True)
+        remove_staging(self.output / "managers" / (".incomplete-" + self.capture_id))
 
     def export(self, identities):
         import hashlib

@@ -874,6 +874,38 @@ def test_incomplete_staging_does_not_count_as_an_unconsumed_capture(tmp_path, mo
         storage.prepare()
 
 
+def test_failed_staging_reclamation_prevents_scale_down(tmp_path, monkeypatch):
+    import shutil
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: type("Usage", (), {"free": 1 << 40})())
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    managers = tmp_path / "output" / "managers"
+    managers.mkdir(parents=True)
+    (managers / ".incomplete-orphan").mkdir()
+
+    def fail(path):
+        raise OSError("staging is still mounted")
+
+    monkeypatch.setattr(shutil, "rmtree", fail)
+    events = []
+    with pytest.raises(OSError, match="staging is still mounted"):
+        controller.capture(API(events), storage)
+    assert "scale:0" not in events, "capture quiesced managers despite failed reclamation"
+
+
+def test_failed_staging_discard_is_not_suppressed(tmp_path, monkeypatch):
+    import shutil
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    staging = tmp_path / "output" / "managers" / (".incomplete-" + storage.capture_id)
+    staging.mkdir(parents=True)
+
+    def fail(path):
+        raise OSError("staging is still mounted")
+
+    monkeypatch.setattr(shutil, "rmtree", fail)
+    with pytest.raises(OSError, match="staging is still mounted"):
+        storage.discard_incomplete()
+
+
 def test_prepare_reclaims_interrupted_export_staging(tmp_path, monkeypatch):
     import shutil
     monkeypatch.setattr(shutil, "disk_usage", lambda path: type("Usage", (), {"free": 1 << 40})())
