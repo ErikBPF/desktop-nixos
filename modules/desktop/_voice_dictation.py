@@ -150,6 +150,16 @@ def degraded(error):
     notify('Using local fallback', 'Check the LiteLLM credential.' if auth else 'LiteLLM unavailable or returned an invalid result.')
 
 
+def asr_prompt():
+    path = os.environ.get('VOICE_ASR_PROMPT_FILE')
+    if path:
+        try:
+            return Path(path).read_text(encoding='utf-8').strip()
+        except OSError:
+            pass
+    return ASR_PROMPT
+
+
 def transcribe_with_metadata(audio):
     prompt_used = os.environ.get('VOICE_ASR_GLOSSARY') == '1'
     try:
@@ -157,7 +167,7 @@ def transcribe_with_metadata(audio):
         # Off by default: enable only after the documented 10-20 utterance
         # human-speech comparison shows it helps without hurting everyday speech.
         if prompt_used:
-            payload['prompt'] = ASR_PROMPT
+            payload['prompt'] = asr_prompt()
         result = gateway('audio/transcriptions', payload, audio)
         text = result['text']
         if not isinstance(text, str) or len(text) > 20000:
@@ -174,7 +184,32 @@ def transcribe(audio):
     return transcribe_with_metadata(audio)[0]
 
 
+def local_parakeet(audio):
+    model = os.environ.get('VOICE_LOCAL_PARAKEET_MODEL')
+    if not model or not Path(model).is_file():
+        return None
+    args = ['parakeet-cli', 'transcribe', '--model', model, '--input', str(audio),
+            '--beam-size', '8', '--nbest', '1', '--json']
+    if os.environ.get('VOICE_ASR_GLOSSARY') == '1':
+        hotwords = os.environ.get('VOICE_LOCAL_PARAKEET_HOTWORDS')
+        if hotwords:
+            args += ['--hotwords', hotwords, '--hotword-bonus', '10']
+    try:
+        output = run(args, timeout=180)
+        result = json.loads(output)
+        text = result['hypotheses'][0]['text'].strip()
+    except (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError,
+            KeyError, IndexError, TypeError):
+        return None
+    if not text or len(text) > 20000:
+        return None
+    return text
+
+
 def local_transcribe(audio):
+    parakeet_text = local_parakeet(audio)
+    if parakeet_text:
+        return parakeet_text
     output = run(['voxtype', '--quiet', 'transcribe', str(audio)], timeout=120)
     # Voxtype prints a three-line banner, an optional VAD line, a blank line,
     # then the transcript. Anything before the Processing line is diagnostic.
