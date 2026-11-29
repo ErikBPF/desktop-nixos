@@ -11,8 +11,10 @@ in {
     # only the gateway source (enforced in kepler-networking's iptables chain).
     # Flow records are written as JSON lines so "which client opened this
     # flow" is answerable; the Prometheus counters come from the same process.
-    # logrotate renames the file and restarts the unit, so every record lands
-    # in exactly one file. The restart drops at most one export interval.
+    # Rotation uses copy+truncate: the collector cannot reopen its output
+    # without a restart, and a restart would drop the IPFIX template cache.
+    # The cost is that a record appended during the copy window is lost; it is
+    # small, but the archive is not a lossless audit trail.
     systemd.services.goflow2 = {
       description = "goflow2 IPFIX collector for the UDM LAN gateway";
       wantedBy = ["multi-user.target"];
@@ -77,14 +79,9 @@ in {
         rotate = 7;
         compress = true;
         missingok = true;
-        # Rotate even while the gateway is idle, so rotate=7 means seven days
-        # rather than seven active days.
-        ifempty = true;
-        create = true;
-        # The unit writes to stdout, which systemd opened before exec. A
-        # restart gives it a fresh descriptor on the new file; copytruncate
-        # could lose records written between copy and truncate.
-        postrotate = "systemctl restart goflow2.service >/dev/null 2>&1 || true";
+        # No notifempty: an idle day still rotates, so rotate=7 is seven days
+        # rather than seven days with traffic.
+        copytruncate = true;
       };
     };
   };

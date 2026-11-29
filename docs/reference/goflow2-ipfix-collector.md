@@ -54,10 +54,11 @@ zcat /var/lib/goflow2/flows.jsonl.1.gz | jq -r '.src_addr' |
   sort | uniq -c | sort -rn | head -20
 ```
 
-Rotation renames the file and restarts the unit, so a record lands in exactly
-one file and an idle gateway still rotates daily; the restart drops at most one
-5 s export interval. Seven files of roughly 500 MB each fit the host's spare
-capacity; raise `rotate` only after checking `df -h /var/lib`.
+Rotation copies then truncates the file, and an idle gateway still rotates
+daily. The collector keeps running, so its IPFIX template cache survives; the
+cost is that a record appended during the copy window is lost and the archive
+is not a lossless audit trail. Seven files of roughly 500 MB each fit the
+host's spare capacity; raise `rotate` only after checking `df -h /var/lib`.
 
 ## Configuration
 
