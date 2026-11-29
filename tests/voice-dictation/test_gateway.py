@@ -1,7 +1,6 @@
 """Routing boundaries: one primary attempt, bounded local fallback, no data loss."""
 import importlib.util
 import http.client
-import subprocess
 import json
 from pathlib import Path
 import tempfile
@@ -160,54 +159,6 @@ class FailureBoundaries(unittest.TestCase):
                         with self.assertRaises(type(error)): voice.dictate('context', Path(directory))
                     self.assertFalse(audio.exists())
                     self.assertFalse(any('wl-copy' in c.args[0] for c in commands.call_args_list))
-
-class LocalParakeet(unittest.TestCase):
-    def test_parakeet_timeout_falls_back_to_voxtype(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            model = directory / 'model.gguf'
-            model.write_bytes(b'model')
-            audio = directory / 'capture.wav'
-            calls = []
-            preamble = ('Loading audio file: "capture.wav"\nAudio format: 16000 Hz, '
-                        '1 channel(s), Int\nProcessing 16000 samples (1.00s)...\n\n')
-            def run(args, **kwargs):
-                calls.append(args)
-                if args[0] == 'parakeet-cli':
-                    raise subprocess.TimeoutExpired(args, 180)
-                return preamble + 'voxtype text'
-            with patch.dict(voice.os.environ, {
-                    'VOICE_LOCAL_PARAKEET_MODEL': str(model),
-                    'VOICE_LOCAL_PARAKEET_HOTWORDS': '/hotwords.txt',
-                    'VOICE_ASR_GLOSSARY': '0',
-                }), patch.object(voice, 'run', side_effect=run):
-                self.assertEqual(voice.local_transcribe(audio), 'voxtype text')
-            self.assertEqual([call[0] for call in calls], ['parakeet-cli', 'voxtype'])
-
-
-    def test_hotwords_are_passed_only_when_the_glossary_is_enabled(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            model = directory / 'model.gguf'
-            model.write_bytes(b'model')
-            audio = directory / 'capture.wav'
-            calls = []
-            def run(args, **kwargs):
-                calls.append(args)
-                return '{"hypotheses":[{"text":"parakeet text"}]}'
-            for glossary in ('0', '1'):
-                with self.subTest(glossary=glossary), \
-                        patch.dict(voice.os.environ, {
-                            'VOICE_LOCAL_PARAKEET_MODEL': str(model),
-                            'VOICE_LOCAL_PARAKEET_HOTWORDS': '/hotwords.txt',
-                            'VOICE_ASR_GLOSSARY': glossary,
-                        }), patch.object(voice, 'run', side_effect=run):
-                    self.assertEqual(voice.local_transcribe(audio), 'parakeet text')
-                if glossary == '0':
-                    self.assertNotIn("--hotwords", calls[-1])
-                else:
-                    self.assertIn("--hotwords", calls[-1])
-                    self.assertIn("--hotword-bonus", calls[-1])
 
 class Capture(unittest.TestCase):
     def test_recording_wait_keeps_the_duration_limit(self):

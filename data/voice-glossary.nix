@@ -42,7 +42,6 @@ let
   ];
 in {
   inherit terms;
-  hotwords = ["Azure CLI" "Airflow" "dags" "DAGs"];
   prompt =
     "Ditado técnico em português com termos em inglês: "
     + builtins.concatStringsSep ", " terms
