@@ -19,8 +19,8 @@ stdenv.mkDerivation (finalAttrs: {
 
   src = fetchgit {
     url = "https://github.com/ErikBPF/parakeet.cpp";
-    rev = "2fb83e8fc5384a91ed5a9e22cdff87b0965b1632";
-    hash = "sha256-5RHXVTR/Z+9OYfeCAMfsM8Ztgbal3sZLJEdJBYxTaRc=";
+    rev = "afe8038dbf28b0915439d0cf139cc3d274832d73";
+    hash = "sha256-KDb0buv131lReP6oVNlkQPrmRmphVdHe9BtXN170+8o=";
     fetchSubmodules = true;
   };
 
