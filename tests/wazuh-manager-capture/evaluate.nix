@@ -20,6 +20,7 @@ let
   capture = enabled.systemd.services.wazuh-manager-capture;
   recovery = enabled.systemd.services.wazuh-manager-capture-recovery;
   rescue = enabled.systemd.services.wazuh-manager-capture-rescue;
+  directories = enabled.systemd.services.wazuh-manager-capture-directories;
   # Report the sets the assertions below constrain, so a reviewer can compare
   # all three modes without another evaluation.
   dependencyReport = builtins.toJSON {
@@ -42,7 +43,11 @@ in
   assert lib.hasInfix "--token-file /run/wazuh-manager-scale/token" enabled.systemd.services.wazuh-manager-capture.serviceConfig.ExecStart;
   assert lib.hasInfix enabled.services.wazuhManagerCapture.transportRevision enabled.systemd.services.wazuh-manager-capture.serviceConfig.ExecStart;
   assert lib.hasInfix enabled.services.wazuhManagerCapture.transportSha256 enabled.systemd.services.wazuh-manager-capture.serviceConfig.ExecStart;
-  assert builtins.elem "d /bulk/k8s/wazuh-recovery-proof 0755 root root -" enabled.systemd.tmpfiles.rules;
+  assert directories.unitConfig.RequiresMountsFor == ["/bulk"];
+  assert builtins.elem "wazuh-manager-capture-directories.service" capture.requires;
+  assert builtins.elem "wazuh-manager-capture-directories.service" capture.after;
+  assert !(builtins.elem "wazuh-manager-capture-directories.service" recovery.requires);
+  assert !(builtins.elem "wazuh-manager-capture-directories.service" rescue.requires);
   # A plain stop must not discard the token an interrupted capture still needs.
   assert enabled.systemd.services.wazuh-manager-scale-credential.serviceConfig.RuntimeDirectoryPreserve == "yes";
   # Capture must not run without a credential agent. Recovery and rescue keep

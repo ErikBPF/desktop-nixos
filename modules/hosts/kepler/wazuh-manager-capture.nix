@@ -94,11 +94,18 @@ _: {
           message = "Wazuh capture owns only Kepler's reviewed PVC backing dataset.";
         }
       ];
-      systemd.tmpfiles.rules = [
-        "d /bulk/backups/wazuh 0700 root root -"
-        "d /bulk/backups/wazuh/managers 0700 root root -"
-        "d /bulk/k8s/wazuh-recovery-proof 0755 root root -"
-      ];
+      systemd.services.wazuh-manager-capture-directories = {
+        description = "Create Wazuh capture directories on the mounted bulk volume";
+        unitConfig.RequiresMountsFor = ["/bulk"];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = ''
+          ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root /bulk/backups/wazuh /bulk/backups/wazuh/managers
+          ${pkgs.coreutils}/bin/install -d -m 0755 -o root -g root /bulk/k8s/wazuh-recovery-proof
+        '';
+      };
       systemd.services.wazuh-manager-scale-credential = {
         after = ["network-online.target" "sops-nix.service" "tailscaled-autoconnect.service"];
         wants = ["network-online.target" "tailscaled-autoconnect.service"];
@@ -141,6 +148,8 @@ _: {
       systemd.services.wazuh-manager-capture =
         (service "capture")
         // {
+          after = (service "capture").after ++ ["wazuh-manager-capture-directories.service"];
+          requires = (service "capture").requires ++ ["wazuh-manager-capture-directories.service"];
           onFailure = ["wazuh-manager-capture-recovery.service"];
         };
       systemd.services.wazuh-manager-capture-recovery =
