@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -24,8 +26,9 @@ def test_host_mutation_restore_without_control_or_content(tmp_path):
     original = 'synthetic-original-never-an-actual-ssh-config\n'
     changed = 'synthetic-changed-private-content-not-an-alert\n'
     marker.write_text(original)
-    queue = tmp_path / 'queue'
-    queue.mkdir()
+    # A pytest tmp_path can exceed the 108-byte Unix-socket limit, so bind in a
+    # short private directory under /tmp and remove it after the container exits.
+    queue = Path(tempfile.mkdtemp(prefix='fim-q-', dir='/tmp'))
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     listener.bind(str(queue / 'queue'))
     listener.settimeout(0.2)
@@ -102,3 +105,4 @@ def test_host_mutation_restore_without_control_or_content(tmp_path):
     finally:
         subprocess.run([ENGINE, 'rm', '-f', name], capture_output=True, timeout=10)
         listener.close()
+        shutil.rmtree(queue, ignore_errors=True)
