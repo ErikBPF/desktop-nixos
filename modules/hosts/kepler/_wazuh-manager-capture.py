@@ -162,6 +162,7 @@ def write_freshness(path, receipt):
 
 
 MANAGERS = ("master", "worker")
+MANAGER_CONTAINER = "wazuh-manager"
 MANAGER_DIGEST = "sha256:8665c9807a5765253c79e4b072a1b7462c997bd69be949118a8d82ce44dd33e9"
 AUTHD_FINGERPRINT = "3D:53:33:FB:58:6F:22:DA:2A:72:71:23:9F:F4:3A:EB:B0:F9:20:3F:35:2D:0A:66:76:94:00:B4:34:9B:05:27".replace(":", "")
 BINDINGS = {
@@ -390,7 +391,8 @@ class Cluster:
             if (scale.get("spec", {}).get("replicas") != 1
                     or scale.get("status", {}).get("replicas") != 1
                     or not self.ready(pod)
-                    or not any(c.get("image", "").endswith("@" + MANAGER_DIGEST)
+                    or not any(c.get("name") == MANAGER_CONTAINER
+                               and c.get("image", "").endswith("@" + MANAGER_DIGEST)
                                for c in pod.get("spec", {}).get("containers", []))):
                 raise ValueError("Both named managers must be healthy at one replica")
             identities[role] = pod["metadata"]["uid"]

@@ -904,15 +904,24 @@ def test_invalid_freshness_does_not_replace_prior_evidence(tmp_path):
     assert path.read_text() == "old"
 
 
-@pytest.mark.parametrize("index_changed", [False, True])
-def test_indexer_backing_volume_must_still_match_reviewed_binding(index_changed):
+def manager_pod(role, containers=None):
+    return {"metadata": {"uid": "uid-" + role},
+            "status": {"conditions": [{"type": "Ready", "status": "True"}]},
+            "spec": {"containers": containers if containers is not None else [
+                {"name": controller.MANAGER_CONTAINER,
+                 "image": "fixture@" + controller.MANAGER_DIGEST}]}}
+
+
+def preflight_cluster(pods=None, index_volume=None):
     cluster = object.__new__(controller.Cluster)
+    pods = pods or {}
+
     def request(path):
         if "applications/wazuh" in path:
             return delegation()
         if controller.BINDINGS["indexer"] in path:
-            if index_changed:
-                return {"metadata": {"name": "replacement"}}
+            if index_volume is not None:
+                return index_volume
             uid = controller.BINDINGS["indexer"]
             return {"metadata": {"name": "pvc-" + uid}, "status": {"phase": "Bound"},
                     "spec": {"claimRef": {"uid": uid, "name": "wazuh-indexer-wazuh-indexer-0", "namespace": "wazuh"},
@@ -924,14 +933,33 @@ def test_indexer_backing_volume_must_still_match_reviewed_binding(index_changed)
                 return volume
             if "persistentvolumeclaims/" in path and role in path:
                 return claim
+            if path == cluster.statefulset_path(role):
+                return {"metadata": {"name": f"wazuh-manager-{role}"}, "spec": {}}
             if path == cluster.scale_path(role):
                 return {"spec": {"replicas": 1}, "status": {"replicas": 1}}
             if path == cluster.pod_path(role):
-                return {"metadata": {"uid": "uid-" + role},
-                        "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                        "spec": {"containers": [{"image": "fixture@" + controller.MANAGER_DIGEST}]}}
+                return pods.get(role, manager_pod(role))
         raise AssertionError("unexpected API request")
+
     cluster.request = request
+    return cluster
+
+
+def test_preflight_requires_the_named_manager_container_to_run_the_reviewed_digest():
+    # A sidecar on the approved digest must not stand in for an unreviewed manager.
+    pod = manager_pod("master", [
+        {"name": "sidecar", "image": "fixture@" + controller.MANAGER_DIGEST},
+        {"name": controller.MANAGER_CONTAINER, "image": "fixture@sha256:" + "0" * 64},
+    ])
+    with pytest.raises(ValueError, match="healthy at one replica"):
+        preflight_cluster({"master": pod}).preflight()
+    assert preflight_cluster().preflight() == {"master": "uid-master", "worker": "uid-worker"}
+
+
+@pytest.mark.parametrize("index_changed", [False, True])
+def test_indexer_backing_volume_must_still_match_reviewed_binding(index_changed):
+    volume = {"metadata": {"name": "replacement"}} if index_changed else None
+    cluster = preflight_cluster(index_volume=volume)
     if index_changed:
         with pytest.raises(ValueError):
             cluster.preflight()
