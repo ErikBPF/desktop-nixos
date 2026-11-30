@@ -256,7 +256,24 @@ BINDINGS = {
 
 
 def shutdown_marker_path(role):
-    return f"{FAST_ROOT}/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/queue/.host-integrity-stop.json"
+    return f"{FAST_ROOT}/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/queue/{MARKER_NAME}"
+
+
+def open_queue_directory(role):
+    """Open the manager queue dir without following any filesystem symlink."""
+    import os
+    directory = os.open(FAST_ROOT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for component in ("k8s", f"pvc-{BINDINGS[role]}", "wazuh", "var", "ossec", "queue"):
+            child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                            dir_fd=directory)
+            os.close(directory)
+            directory = child
+        result, directory = directory, None
+        return result
+    finally:
+        if directory is not None:
+            os.close(directory)
 
 
 def check_retention(role, statefulset):
@@ -676,27 +693,32 @@ def check_shutdown(proof, uid, started, now):
 # The shutdown proof is one small JSON object. Bound it before decoding so a
 # FIFO cannot stall recovery and an oversized file cannot exhaust the unit.
 SHUTDOWN_MARKER_MAX_BYTES = 4096
+MARKER_NAME = ".host-integrity-stop.json"
 # client.keys is a small enrollment list; bound the snapshot/live comparison.
 ENROLLMENT_MAX_BYTES = 65536
 
 
-def read_shutdown_marker(path):
-    """Read the proof without following the final symlink or blocking on a FIFO."""
+def read_shutdown_marker(role):
+    """Read the proof without following a symlink or blocking on a FIFO."""
     import json
     import os
     import stat
-    path = str(path)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    directory = open_queue_directory(role)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > SHUTDOWN_MARKER_MAX_BYTES:
-            raise ValueError("Wazuh shutdown proof is not a bounded regular file")
-        with os.fdopen(fd, "rb") as source:
-            fd = None
-            data = source.read(SHUTDOWN_MARKER_MAX_BYTES + 1)
+        fd = os.open(MARKER_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=directory)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > SHUTDOWN_MARKER_MAX_BYTES:
+                raise ValueError("Wazuh shutdown proof is not a bounded regular file")
+            with os.fdopen(fd, "rb") as source:
+                fd = None
+                data = source.read(SHUTDOWN_MARKER_MAX_BYTES + 1)
+        finally:
+            if fd is not None:
+                os.close(fd)
     finally:
-        if fd is not None:
-            os.close(fd)
+        os.close(directory)
     if len(data) > SHUTDOWN_MARKER_MAX_BYTES:
         raise ValueError("Wazuh shutdown proof is not a bounded regular file")
     return json.loads(data)
@@ -896,26 +918,22 @@ class LocalStorage:
             os.close(directory)
 
     def invalidate_shutdown_marker(self, role):
-        """Remove any previous proof before this scale-down can write a new one."""
+        """Remove any previous proof through the trusted queue directory fd."""
         import os
-        from pathlib import Path
-        path = Path(shutdown_marker_path(role))
+        directory = open_queue_directory(role)
         try:
-            path.unlink()
-        except FileNotFoundError:
-            return
-        directory = os.open(path.parent, os.O_DIRECTORY)
-        try:
+            try:
+                os.unlink(MARKER_NAME, dir_fd=directory)
+            except FileNotFoundError:
+                return
             os.fsync(directory)
         finally:
             os.close(directory)
 
     def verify_shutdown(self, identities):
         import time
-        from pathlib import Path
         for role in MANAGERS:
-            marker = Path(shutdown_marker_path(role))
-            check_shutdown(read_shutdown_marker(marker), identities[role], self.started, int(time.time()))
+            check_shutdown(read_shutdown_marker(role), identities[role], self.started, int(time.time()))
 
     def snapshot(self):
         import subprocess

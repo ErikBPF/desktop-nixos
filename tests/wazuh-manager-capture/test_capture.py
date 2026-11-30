@@ -972,34 +972,57 @@ def test_shutdown_marker_rejects_stale_failed_or_wrong_pod(change):
         controller.check_shutdown(proof, "current", 100, 110)
 
 
-def test_shutdown_marker_rejects_a_fifo_without_blocking(tmp_path):
+def manager_marker(tmp_path, monkeypatch, role="master"):
+    monkeypatch.setattr(controller, "FAST_ROOT", str(tmp_path))
+    path = Path(controller.shutdown_marker_path(role))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_shutdown_marker_rejects_a_fifo_without_blocking(tmp_path, monkeypatch):
     import os
-    marker = tmp_path / "marker"
+    marker = manager_marker(tmp_path, monkeypatch)
     os.mkfifo(marker)
     with pytest.raises(ValueError, match="bounded regular file"):
-        controller.read_shutdown_marker(marker)
+        controller.read_shutdown_marker("master")
 
 
-def test_shutdown_marker_does_not_follow_a_final_symlink(tmp_path):
+def test_shutdown_marker_does_not_follow_a_final_symlink(tmp_path, monkeypatch):
+    marker = manager_marker(tmp_path, monkeypatch)
     target = tmp_path / "target"
     target.write_text('{"schema": 1}')
-    marker = tmp_path / "marker"
     marker.symlink_to(target)
     with pytest.raises(OSError):
-        controller.read_shutdown_marker(marker)
+        controller.read_shutdown_marker("master")
 
 
-def test_shutdown_marker_rejects_oversized_input_before_json(tmp_path):
-    marker = tmp_path / "marker"
+def test_shutdown_marker_rejects_oversized_input_before_json(tmp_path, monkeypatch):
+    marker = manager_marker(tmp_path, monkeypatch)
     marker.write_bytes(b" " * controller.SHUTDOWN_MARKER_MAX_BYTES + b'{"schema": 1}')
     with pytest.raises(ValueError, match="bounded regular file"):
-        controller.read_shutdown_marker(marker)
+        controller.read_shutdown_marker("master")
 
 
-def test_shutdown_marker_reads_a_bounded_regular_proof(tmp_path):
-    marker = tmp_path / "marker"
+def test_shutdown_marker_reads_a_bounded_regular_proof(tmp_path, monkeypatch):
+    marker = manager_marker(tmp_path, monkeypatch)
     marker.write_text('{"schema": 1}')
-    assert controller.read_shutdown_marker(marker) == {"schema": 1}
+    assert controller.read_shutdown_marker("master") == {"schema": 1}
+
+
+def test_symlinked_queue_directory_cannot_redirect_marker_unlink(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(controller, "FAST_ROOT", str(tmp_path))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    marker = outside / controller.MARKER_NAME
+    marker.write_text(json.dumps({"schema": 1}))
+    (tmp_path / "k8s").symlink_to(outside)
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    with pytest.raises(OSError):
+        storage.invalidate_shutdown_marker("master")
+    assert marker.exists(), "a symlinked queue component redirected the unlink"
+    with pytest.raises(OSError):
+        storage.verify_shutdown({"master": "uid-master"})
 
 
 def test_previous_shutdown_marker_cannot_authorize_a_snapshot(tmp_path, monkeypatch):
