@@ -681,6 +681,36 @@ def test_scale_up_does_not_pin_a_version():
     assert patches == [(cluster.scale_path(role), 1, None) for role in controller.MANAGERS]
 
 
+def test_capture_waits_for_archive_staging_cleanup(tmp_path, monkeypatch):
+    import fcntl
+    import threading
+    import time
+    lock_path = tmp_path / "capture.lock"
+    held = threading.Event()
+    release = threading.Event()
+
+    def holder():
+        with lock_path.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.set()
+            release.wait(5)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert held.wait(2)
+    monkeypatch.setattr(controller, "BUNDLE_LOCK_POLL_SECONDS", 0.02)
+    try:
+        with lock_path.open("a") as handle:
+            threading.Timer(0.2, release.set).start()
+            started = time.monotonic()
+            controller.lock_with_wait(handle, seconds=2)
+            assert time.monotonic() - started < 2, \
+                "capture gave up on a short staging-cleanup wait"
+    finally:
+        release.set()
+        thread.join()
+
+
 def test_request_deadline_aborts_a_trickling_response(monkeypatch, tmp_path):
     import http.server
     import threading

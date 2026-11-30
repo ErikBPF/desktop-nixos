@@ -22,6 +22,11 @@ ZFS_DESTROY_TIMEOUT_SECONDS = 30
 # those deadlines and below the unit's 40-minute capture budget.
 RESCUE_STALE_SECONDS = 30 * 60
 
+# Idle rescue may hold the archive lock briefly while removing staging. A
+# scheduled capture waits a bounded time instead of missing its run.
+BUNDLE_LOCK_WAIT_SECONDS = 60
+BUNDLE_LOCK_POLL_SECONDS = 0.25
+
 
 def rescue_is_stale(intent, boot_id, now):
     return intent.get("boot_id") != boot_id or now - intent["monotonic"] >= RESCUE_STALE_SECONDS
@@ -69,6 +74,21 @@ def recover(api, storage):
         if failed or unresolved:
             raise RuntimeError("Manager recovery incomplete; explicit reconciliation required")
     storage.clear_intent()
+
+
+def lock_with_wait(lock, seconds=BUNDLE_LOCK_WAIT_SECONDS):
+    """Take an exclusive flock, waiting a bounded time for short contention."""
+    import fcntl
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(BUNDLE_LOCK_POLL_SECONDS)
 
 
 def reclaim_staging(storage):
@@ -1177,7 +1197,7 @@ def main():
             recover(cluster, storage)
             freshness = Path("/var/lib/node-exporter-textfile/wazuh-recovery.prom")
             with (storage.output / "capture.lock").open("a") as bundle_lock:
-                fcntl.flock(bundle_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_with_wait(bundle_lock)
                 try:
                     transport = load_transport(state / "transport" / arguments.transport_revision / "wazuh-backup.py",
                                                arguments.transport_sha256)
