@@ -70,6 +70,8 @@ class Storage:
         self.abandoned = False
         self.retry_receipts = []
         self.cleaned = False
+        self.fail_invalidation = set()
+        self.attempts = []
 
     def retry_pending(self, transport, on_receipt=None):
         self.events.append("retry-pending")
@@ -115,6 +117,7 @@ class Storage:
             recovered.append(role)
 
     def record_scale_attempt(self, role, version):
+        self.attempts.append(role)
         self.intent.setdefault("attempts", {})[role] = version
 
     def clear_scale_attempt(self, role):
@@ -134,6 +137,8 @@ class Storage:
         self.events.append("shutdown-proof")
 
     def invalidate_shutdown_marker(self, role):
+        if role in self.fail_invalidation:
+            raise OSError("marker invalidation failed")
         self.events.append(f"invalidate:{role}")
 
     def snapshot(self):
@@ -160,6 +165,22 @@ def test_capture_restores_before_export_and_persists_before_stop():
                       "invalidate:master", "scale:0", "invalidate:worker", "scale:0", "stopped",
                       "shutdown-proof", "snapshot", "scale:1", "ready", "clear",
                       "export", "cleanup"]
+
+
+def test_failed_marker_invalidation_leaves_no_scale_attempt():
+    events = []
+    api, storage = API(events), Storage(events)
+    storage.fail_invalidation = {"master"}
+    with pytest.raises(OSError, match="marker invalidation"):
+        controller.capture(api, storage)
+    assert storage.attempts == [], "a failed invalidation recorded a scale attempt"
+    assert storage.intent is None
+
+    # The next capture is not blocked by a stale attempt.
+    storage.fail_invalidation = set()
+    events.clear()
+    controller.capture(api, storage)
+    assert "export" in events
 
 
 @pytest.mark.parametrize("failure", ["stop", "snapshot"])

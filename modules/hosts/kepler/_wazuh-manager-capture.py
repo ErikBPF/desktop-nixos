@@ -130,8 +130,10 @@ def capture(api, storage):
         # before sending leaves an unchanged object that recovery can fence; a
         # conflicting PATCH is an operator change and is rolled back out.
         for role in MANAGERS:
-            storage.record_scale_attempt(role, versions[role])
+            # Invalidate before recording the attempt: a failed invalidation
+            # must leave no attempt, so recovery has nothing to scale.
             storage.invalidate_shutdown_marker(role)
+            storage.record_scale_attempt(role, versions[role])
             try:
                 api.scale(0, roles=(role,), versions=versions)
             except Conflict:
