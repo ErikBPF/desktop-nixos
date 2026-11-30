@@ -111,6 +111,7 @@ def capture(api, storage):
         # conflicting PATCH is an operator change and is rolled back out.
         for role in MANAGERS:
             storage.record_scale_attempt(role, versions[role])
+            storage.invalidate_shutdown_marker(role)
             try:
                 api.scale(0, roles=(role,), versions=versions)
             except Conflict:
@@ -226,11 +227,16 @@ MANAGER_DATA_PATH = "/var/ossec/queue"
 MANAGER_DATA_SUBPATH = "wazuh/var/ossec/queue"
 MANAGER_DIGEST = "sha256:8665c9807a5765253c79e4b072a1b7462c997bd69be949118a8d82ce44dd33e9"
 AUTHD_FINGERPRINT = "3D:53:33:FB:58:6F:22:DA:2A:72:71:23:9F:F4:3A:EB:B0:F9:20:3F:35:2D:0A:66:76:94:00:B4:34:9B:05:27".replace(":", "")
+FAST_ROOT = "/fast"
 BINDINGS = {
     "master": "24bb0968-7b98-463a-af73-249a186fddc8",
     "worker": "f310f72b-ce47-44df-929f-1fdf16c145be",
     "indexer": "4c197eed-4b28-431b-bb4c-99e17fc3d460",
 }
+
+
+def shutdown_marker_path(role):
+    return f"{FAST_ROOT}/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/queue/.host-integrity-stop.json"
 
 
 def check_retention(role, statefulset):
@@ -869,11 +875,26 @@ class LocalStorage:
         finally:
             os.close(directory)
 
+    def invalidate_shutdown_marker(self, role):
+        """Remove any previous proof before this scale-down can write a new one."""
+        import os
+        from pathlib import Path
+        path = Path(shutdown_marker_path(role))
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
     def verify_shutdown(self, identities):
         import time
         from pathlib import Path
         for role in MANAGERS:
-            marker = Path(f"/fast/k8s/pvc-{BINDINGS[role]}/wazuh/var/ossec/queue/.host-integrity-stop.json")
+            marker = Path(shutdown_marker_path(role))
             check_shutdown(read_shutdown_marker(marker), identities[role], self.started, int(time.time()))
 
     def snapshot(self):

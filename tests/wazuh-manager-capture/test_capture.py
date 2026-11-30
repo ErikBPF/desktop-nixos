@@ -133,6 +133,9 @@ class Storage:
     def verify_shutdown(self, identities):
         self.events.append("shutdown-proof")
 
+    def invalidate_shutdown_marker(self, role):
+        self.events.append(f"invalidate:{role}")
+
     def snapshot(self):
         self.events.append("snapshot")
         if self.fail_snapshot:
@@ -153,7 +156,8 @@ class Storage:
 def test_capture_restores_before_export_and_persists_before_stop():
     events = []
     controller.capture(API(events), Storage(events))
-    assert events == ["preflight", "capacity", "intent", "scale:0", "scale:0", "stopped",
+    assert events == ["preflight", "capacity", "intent",
+                      "invalidate:master", "scale:0", "invalidate:worker", "scale:0", "stopped",
                       "shutdown-proof", "snapshot", "scale:1", "ready", "clear",
                       "export", "cleanup"]
 
@@ -966,6 +970,27 @@ def test_shutdown_marker_reads_a_bounded_regular_proof(tmp_path):
     marker = tmp_path / "marker"
     marker.write_text('{"schema": 1}')
     assert controller.read_shutdown_marker(marker) == {"schema": 1}
+
+
+def test_previous_shutdown_marker_cannot_authorize_a_snapshot(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(controller, "FAST_ROOT", str(tmp_path))
+    storage = controller.LocalStorage(tmp_path / "state", tmp_path / "output")
+    storage.started = 100
+    for role in controller.MANAGERS:
+        path = Path(controller.shutdown_marker_path(role))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"schema": 1, "pod_uid": "uid-" + role,
+                                    "stopped_at": 105,
+                                    "wazuh_databases_gracefully_stopped": True}))
+    storage.invalidate_shutdown_marker("master")
+    with pytest.raises(OSError):
+        storage.verify_shutdown({"master": "uid-master", "worker": "uid-worker"})
+    # A fresh proof written for this scale-down still authorizes the snapshot.
+    Path(controller.shutdown_marker_path("master")).write_text(json.dumps({
+        "schema": 1, "pod_uid": "uid-master", "stopped_at": 106,
+        "wazuh_databases_gracefully_stopped": True}))
+    storage.verify_shutdown({"master": "uid-master", "worker": "uid-worker"})
 
 
 def test_enrollment_reads_are_bounded_and_do_not_follow_or_block(tmp_path):
