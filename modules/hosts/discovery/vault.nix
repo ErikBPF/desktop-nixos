@@ -234,12 +234,14 @@ in {
       key = "openbao_harbor_reader_discovery_role_id";
       owner = username;
       mode = "0400";
+      restartUnits = ["harbor-reader.service"];
     };
     sops.secrets."openbao-harbor-reader-discovery-secret-id" = {
       inherit sopsFile;
       key = "openbao_harbor_reader_discovery_secret_id";
       owner = username;
       mode = "0400";
+      restartUnits = ["harbor-reader.service"];
     };
     # Incidents Discord webhook — sops copy of the value vault-agent renders to
     # /run/vault-agent/discord_webhook_incidents. That render VANISHES exactly

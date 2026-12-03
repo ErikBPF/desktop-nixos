@@ -190,12 +190,14 @@ in {
       key = "openbao_harbor_reader_endeavour_role_id";
       owner = flakeConfig.username;
       mode = "0400";
+      restartUnits = ["harbor-reader.service"];
     };
     sops.secrets."openbao-harbor-reader-endeavour-secret-id" = {
       sopsFile = ../../../secrets/sops/secrets.yaml;
       key = "openbao_harbor_reader_endeavour_secret_id";
       owner = flakeConfig.username;
       mode = "0400";
+      restartUnits = ["harbor-reader.service"];
     };
     services.harborReader = {
       enable = true;

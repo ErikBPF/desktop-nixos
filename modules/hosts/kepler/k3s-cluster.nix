@@ -622,11 +622,13 @@ in {
             inherit sopsFile;
             key = "openbao_harbor_reader_kepler_role_id";
             mode = "0400";
+            restartUnits = ["harbor-reader.service"];
           };
           openbao-harbor-reader-kepler-secret-id = {
             inherit sopsFile;
             key = "openbao_harbor_reader_kepler_secret_id";
             mode = "0400";
+            restartUnits = ["harbor-reader.service"];
           };
           k3s-bootstrap-argocd-repo-ssh-key = {
             inherit sopsFile;
