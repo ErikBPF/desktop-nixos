@@ -222,6 +222,25 @@ in {
         inherit (base) permissions;
         plugins = base.plugins ++ ["file://${threeLevelPlugin}"];
         skills = ["${config.home.homeDirectory}/.agents/skills"];
+        # Gateway MCP servers for the work (ow) backend only. The gateway key is
+        # the same one the work provider uses; it is read from the environment at
+        # connect time and never written into the generated config.
+        mcp =
+          (base.mcp or {})
+          // lib.optionalAttrs (project.name == "dataplatform") {
+            nsds = {
+              type = "remote";
+              url = "https://llm-gateway-dataplatform-dev.nstech.com.br/mcp/nsds";
+              oauth = false;
+              headers = {Authorization = "Bearer {env:OPENCODE_WORK_KEY}";};
+            };
+            knowledge = {
+              type = "remote";
+              url = "https://llm-gateway-dataplatform-dev.nstech.com.br/mcp/knowledge";
+              oauth = false;
+              headers = {Authorization = "Bearer {env:OPENCODE_WORK_KEY}";};
+            };
+          };
         experimental =
           base.experimental
           // {
