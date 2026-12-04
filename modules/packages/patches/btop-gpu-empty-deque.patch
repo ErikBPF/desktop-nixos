@@ -1,0 +1,54 @@
+From: ErikBPF
+Subject: [PATCH] linux: always sample amdgpu power and VRAM deques
+
+btop 1.4.8 marks `pwr_usage` and VRAM usage as supported whenever the
+amdgpu sysfs nodes exist, but it only pushes a graph sample when the
+denominator is above zero. A runtime-suspended card, or one whose
+hwmon power node returns an error such as EOPNOTSUPP or EBUSY, reads
+as 0, so `gpu-pwr-totals` and `gpu-vram-totals` stay empty.
+
+`Cpu::draw` and `Gpu::draw` call `.back()` on those deques without an
+empty check, so the first draw dereferences an empty deque. That is
+undefined behaviour: it usually reads mapped heap memory, but can
+segfault when the read lands on an unmapped page.
+
+Always push a sample, 0 when the denominator is 0, and keep the
+existing percentage otherwise. This is the collector-side fix proposed
+in https://github.com/aristocratos/btop/issues/1973.
+
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -2184,10 +2184,12 @@
+ 				if (not d.power.empty()) {
+ 					gpu.pwr_usage = read_ll(d.power) / 1000; //? microwatts → milliwatts
+ 					gpu.pwr_max_usage = std::max(gpu.pwr_max_usage, gpu.pwr_usage);
+-					if (gpu.pwr_max_usage > 0) {
+-						gpu.gpu_percent.at("gpu-pwr-totals").push_back(
+-							std::clamp((long long)std::round((double)gpu.pwr_usage * 100.0 / (double)gpu.pwr_max_usage), 0LL, 100LL));
+-					}
++					//? A runtime-suspended card can fail the power read, which reads as 0.
++					//? Cpu::draw calls back() whenever pwr_usage is supported, so always
++					//? push a sample to keep the deque non-empty.
++					gpu.gpu_percent.at("gpu-pwr-totals").push_back(gpu.pwr_max_usage > 0
++						? std::clamp((long long)std::round((double)gpu.pwr_usage * 100.0 / (double)gpu.pwr_max_usage), 0LL, 100LL)
++						: 0LL);
+ 				}
+ 
+ 				if (d.has_freq) {
+@@ -2197,10 +2199,11 @@
+ 				if (d.has_vram) {
+ 					gpu.mem_total = read_ll(d.device / "mem_info_vram_total");
+ 					gpu.mem_used = read_ll(d.device / "mem_info_vram_used");
+-					if (gpu.mem_total > 0) {
+-						gpu.gpu_percent.at("gpu-vram-totals").push_back(
+-							std::clamp((long long)std::round((double)gpu.mem_used * 100.0 / (double)gpu.mem_total), 0LL, 100LL));
+-					}
++					//? Same as power: mem_info_vram_total can read 0 while the card is
++					//? suspended, and Cpu::draw always calls back() when vram is supported.
++					gpu.gpu_percent.at("gpu-vram-totals").push_back(gpu.mem_total > 0
++						? std::clamp((long long)std::round((double)gpu.mem_used * 100.0 / (double)gpu.mem_total), 0LL, 100LL)
++						: 0LL);
+ 				}
+ 			}
+ 			return true;
