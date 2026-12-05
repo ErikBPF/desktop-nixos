@@ -51,6 +51,9 @@ in {
         set -ga terminal-features "xterm*:hyperlinks"
         # OpenCode forces OSC 8 links when its terminal is a multiplexer.
         set-environment -g FORCE_HYPERLINK 1
+        # Temporarily yield the mouse to the outer terminal: native drag
+        # selection and Ctrl+click links work while this is off.
+        bind F12 if-shell -F '#{?mouse,1,0}' 'set -g mouse off; display-message "tmux mouse off: native selection/links"' 'set -g mouse on; display-message "tmux mouse on"'
       '';
     };
 
