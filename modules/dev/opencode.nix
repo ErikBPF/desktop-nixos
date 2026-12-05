@@ -123,6 +123,11 @@
 
     home.packages = [graphify donsetch];
 
+    # OpenCode normally enables OSC 8 links only when it recognises the
+    # terminal. Inside tmux the term name is tmux-256color, so force them;
+    # tmux passes them through when its hyperlinks feature is enabled.
+    home.sessionVariables.FORCE_HYPERLINK = "1";
+
     # rtk comes from modules/dev/codex.nix (hiPrio 0.48.0). Adding pkgs.rtk here
     # too put two different store paths with the same bin/rtk subpath in one
     # home-manager buildEnv and broke every rebuild.
@@ -488,7 +493,10 @@
               name = "tokyonight";
               mode = "system";
             };
-            mouse = true;
+            # Let tmux/Ghostty own mouse selection. OpenCode's mouse capture
+            # swallowed drag-selection in every pane, including its own
+            # panels; the TUI remains keyboard-first.
+            mouse = false;
             scroll = {
               speed = 3;
               acceleration = false;
