@@ -235,11 +235,15 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
                 text = script.read_text()
                 wrapper = self.config["opencodeWrapper"] + "/bin/opencode"
                 package = self.config["opencode"] + "/bin/opencode"
-                self.assertTrue(wrapper in text or package in text)
-                if wrapper in text:
+                if name in ("ol", "ow"):
+                    self.assertIn(wrapper, text)
+                    self.assertNotIn(package, text)
                     wrapper_text = (Path(self.config["opencodeWrapper"]) / "bin/opencode").read_text()
                     self.assertIn("FORCE_HYPERLINK=1", wrapper_text)
                     self.assertIn("[ -t 1 ]", wrapper_text)
+                else:
+                    self.assertIn(package, text)
+                    self.assertNotIn(wrapper, text)
                 text = text.replace(self.config["home"], environment["HOME"])
                 text = text.replace(wrapper, str(stub))
                 text = text.replace(package, str(stub))
