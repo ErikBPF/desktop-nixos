@@ -98,15 +98,8 @@
       map (resource: {inherit action effect resource;}) resources;
     approvedModels = builtins.fromJSON (builtins.readFile ./pi-harness/src/approved-models.json);
     # Force OSC 8 only for OpenCode, not every command in the login shell or
-    # every pane in tmux. The wrapper keeps redirected non-interactive use out
-    # of the override unless OpenCode itself is the program.
-    opencodeHyperlink = pkgs.writeShellScriptBin "opencode" ''
-      # Only interactive OpenCode: a redirected run must keep plain text.
-      if [ -t 1 ]; then
-        export FORCE_HYPERLINK=1
-      fi
-      exec ${config.programs.opencode.package}/bin/opencode "$@"
-    '';
+    # every pane in tmux. Shared with the ol/ow interactive launchers.
+    opencodeHyperlink = import ./_opencode-hyperlink.nix {inherit config pkgs;};
     codexModel = name: reasoningEffort: {
       name = "${name} (Codex subscription)";
       cost = {
