@@ -16,6 +16,9 @@ in {
     ...
   }: let
     herdr = inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    # Same wrapper the PATH `opencode` uses, so ol/ow also force OSC 8 only
+    # for an interactive client. The backend service keeps the plain package.
+    opencodeInteractive = import ../dev/_opencode-hyperlink.nix {inherit config pkgs;};
     projects = [
       {
         name = "dataplatform";
@@ -435,7 +438,7 @@ in {
                 directory=${lib.escapeShellArg project.directory}
               fi
               # Auto-approve only this workspace client; other clients stay prompt.
-              exec ${config.programs.opencode.package}/bin/opencode --auto --server http://127.0.0.1:${toString project.port} "$directory" "$@"
+              exec ${opencodeInteractive}/bin/opencode --auto --server http://127.0.0.1:${toString project.port} "$directory" "$@"
             '';
           })
         backends;
