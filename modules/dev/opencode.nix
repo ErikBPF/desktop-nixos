@@ -1,5 +1,10 @@
 {inputs, ...}: {
-  flake.modules.home.opencode = {pkgs, ...}: let
+  flake.modules.home.opencode = {
+    config,
+    lib,
+    pkgs,
+    ...
+  }: let
     # Keep the V2 adapter: upstream 5.1.1 did not load in native runtime checks.
     ponytailV2 = pkgs.runCommand "opencode-ponytail-v2-0.1.0" {} ''
       mkdir -p "$out"
@@ -92,6 +97,16 @@
     permissionRules = action: effect: resources:
       map (resource: {inherit action effect resource;}) resources;
     approvedModels = builtins.fromJSON (builtins.readFile ./pi-harness/src/approved-models.json);
+    # Force OSC 8 only for OpenCode, not every command in the login shell or
+    # every pane in tmux. The wrapper keeps redirected non-interactive use out
+    # of the override unless OpenCode itself is the program.
+    opencodeHyperlink = pkgs.writeShellScriptBin "opencode" ''
+      # Only interactive OpenCode: a redirected run must keep plain text.
+      if [ -t 1 ]; then
+        export FORCE_HYPERLINK=1
+      fi
+      exec ${config.programs.opencode.package}/bin/opencode "$@"
+    '';
     codexModel = name: reasoningEffort: {
       name = "${name} (Codex subscription)";
       cost = {
@@ -121,12 +136,7 @@
       inputs.opencode-flake.homeManagerModules.withPackageV2
     ];
 
-    home.packages = [graphify donsetch];
-
-    # OpenCode normally enables OSC 8 links only when it recognises the
-    # terminal. Inside tmux the term name is tmux-256color, so force them;
-    # tmux passes them through when its hyperlinks feature is enabled.
-    home.sessionVariables.FORCE_HYPERLINK = "1";
+    home.packages = [graphify donsetch (lib.hiPrio opencodeHyperlink)];
 
     # rtk comes from modules/dev/codex.nix (hiPrio 0.48.0). Adding pkgs.rtk here
     # too put two different store paths with the same bin/rtk subpath in one
