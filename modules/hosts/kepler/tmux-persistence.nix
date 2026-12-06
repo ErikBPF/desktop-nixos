@@ -47,7 +47,7 @@ in {
         set -g @resurrect-processes '"nvim->nvim" ssh'
         # Match the shared terminal profile for xterm-256color clients, where
         # the xterm-ghostty feature does not apply.
-        set -ga terminal-features "*:RGB"
+        set -ga terminal-features "xterm*:RGB"
         set -ga terminal-features "xterm*:hyperlinks"
         # Temporarily yield the mouse to the outer terminal: native drag
         # selection and Ctrl+click links work while this is off.

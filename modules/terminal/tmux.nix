@@ -111,7 +111,7 @@ _: {
       extraConfig = ''
         # Pass 24-bit truecolor through from the outer terminal so
         # zsh-syntax-highlighting's fg=#hex styles render inside tmux.
-        set -ga terminal-features "*:RGB"
+        set -ga terminal-features "xterm*:RGB"
         # OSC 8 hyperlinks (e.g. opencode links) are stripped at the tmux
         # layer unless the feature is declared for the client's term name.
         # Ghostty usually connects as xterm-256color over SSH, not
