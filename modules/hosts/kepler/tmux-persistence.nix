@@ -45,9 +45,8 @@ in {
         set -g destroy-unattached off
         set -g @resurrect-dir "${resurrectDir}"
         set -g @resurrect-processes '"nvim->nvim" ssh'
-        # Match the shared terminal profile for xterm-256color clients, where
-        # the xterm-ghostty feature does not apply.
-        set -ga terminal-features "xterm*:RGB"
+        # OSC 8 hyperlinks survive for the xterm-256color clients Ghostty
+        # presents over SSH. Truecolor is left to tmux detection.
         set -ga terminal-features "xterm*:hyperlinks"
         # Temporarily yield the mouse to the outer terminal: native drag
         # selection and Ctrl+click links work while this is off.
