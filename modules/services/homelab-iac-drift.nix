@@ -69,6 +69,10 @@
       while IFS= read -r line; do
         case "$line" in ""|"#"*) continue ;; esac
         key="''${line%%=*}"
+        # When the container supplies the provider key above, the pinned
+        # .env.sops copy must not overwrite it: that copy goes stale on every
+        # rotation. Without a container, the dotenv value stays the fallback.
+        [ -n "''${LITELLM_API_KEY:-}" ] && [ "$key" = LITELLM_API_KEY ] && continue
         value="''${line#*=}"
         value="''${value%\"}"
         value="''${value#\"}"
@@ -91,8 +95,6 @@
       unset bao_token
       export BAO_ADDR=http://127.0.0.1:8200
       export BAO_TOKEN="$(cat /run/vault-agent/token)"
-      export GITHUB_APP_MANAGEMENT_REFRESH_TOKEN="$(${pkgs.openbao}/bin/bao kv get -field=GITHUB_APP_MANAGEMENT_REFRESH_TOKEN -mount=secret home/github-app-management)"
-      export GITHUB_APP_MANAGEMENT_TOKEN="$(bash bin/refresh-github-app-token.sh)"
     '';
   in {
     options.services.homelabIacDrift = {
@@ -188,6 +190,12 @@
       systemd.tmpfiles.rules = [
         "d /var/lib/homelab-iac-drift-health 0700 root root - -"
         "d /var/lib/homelab-iac-drift-metrics 0755 root root - -"
+        # The drift and apply units share this cache. It must be owned by the
+        # service user, or `tofu init` cannot install a newly pinned provider.
+        # Leave the group unset: `cfg.user` may come from NSS rather than
+        # `users.users`, and only owner write access is needed.
+        "d /var/lib/homelab-iac-tf-plugin-cache 0755 ${cfg.user} - - -"
+        "Z /var/lib/homelab-iac-tf-plugin-cache - ${cfg.user} - - -"
       ];
       systemd.services.homelab-iac-drift-report = {
         description = "Restore durable drift lifecycle gauges";

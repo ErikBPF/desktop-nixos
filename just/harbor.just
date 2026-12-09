@@ -68,6 +68,11 @@ capture-harbor-project-iam-approle-secrets:
 capture-harbor-fleet-publisher-secret-id confirmation="":
     @python3 scripts/capture-harbor-fleet-publisher-secret-id.py "$1"
 
+# Refresh only Discovery's reader bootstrap without revoking other credentials.
+[positional-arguments]
+capture-discovery-harbor-reader-secret-id confirmation="":
+    @python3 scripts/capture-harbor-fleet-publisher-secret-id.py --discovery-reader "$1"
+
 # Rotate the fleet-reader publisher plus each projected host's exact-read
 # AppRole directly into Sops. Harbor robot values remain OpenBao-only.
 capture-harbor-fleet-reader-approle-secrets:

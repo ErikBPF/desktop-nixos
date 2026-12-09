@@ -28,13 +28,13 @@ in {
       auxiliary = {
         compression = {
           provider = "opencode-go";
-          model = "mimo";
+          model = "deepseek-v4.1-flash";
           base_url = litellmUrl;
           api_key = "\${OPENAI_API_KEY}";
         };
         session_search = {
           provider = "opencode-go";
-          model = "mimo";
+          model = "deepseek-v4.1-flash";
           base_url = litellmUrl;
           api_key = "\${OPENAI_API_KEY}";
         };
@@ -51,21 +51,6 @@ in {
           provider = "opencode-go";
           base_url = litellmUrl;
         };
-        kimi = {
-          model = "kimi-k2-code";
-          provider = "opencode-go";
-          base_url = litellmUrl;
-        };
-        mimo = {
-          model = "mimo";
-          provider = "opencode-go";
-          base_url = litellmUrl;
-        };
-        mimo-pro = {
-          model = "mimo-pro";
-          provider = "opencode-go";
-          base_url = litellmUrl;
-        };
       };
     };
   in {
@@ -78,9 +63,31 @@ in {
     # poster owns the bot token; the agent never receives it.
     services.hermes-pr-review = {
       enable = true;
+      # Pinned, not inherited: an unpinned job that sees the container default
+      # change is skipped by Hermes ("drift_skip") and the pipeline stalls with
+      # leases expiring. This must name the same model as daedalus's default.
+      workerModel = "codex-gpt-6.2-astra";
       # Five workers, each claiming one bundle atomically.
       parallelism = 5;
       publishInterval = "30s";
+      # A third of the PRs across these repositories are version bumps, and a
+      # lock or action-digest bump has nothing a reviewer can act on. Skipping
+      # them costs no coverage that the gate check would otherwise provide:
+      # a filtered head still gets a neutral hackerman-cr/evaluation run, so
+      # the required check passes and the PR can merge.
+      ignoreTitle = "^(chore|fix|build)\\(deps(-dev)?\\)|^chore: update packaged upstream";
+      # Host-side OCR candidate list. One repo first: the collector clones it
+      # with the App token, runs the cheap model, and the worker keeps the
+      # verdict. Widen once the packets compare well.
+      ocrEnable = true;
+      ocrRepos = ["ErikBPF/desktop-nixos"];
+      # Same route as the worker. The pass is advisory and the worker keeps the
+      # verdict. Effort stays `low`: OCR's own `--effort` preset is the only
+      # reasoning dial its client exposes, it multiplies the review rounds, and
+      # the per-head budget is divided by those rounds — so `high` would hand
+      # the CLI a third of the time and truncate anything above a median diff.
+      ocrModel = "codex-gpt-6.2-astra";
+      ocrEffort = "low";
       # Human gate: review packets accumulate until this is flipped after a
       # dry-run packet is approved.
       allowPublish = true;
@@ -141,6 +148,8 @@ in {
       openaiBaseUrl = litellmUrl;
       memoryMax = "4g";
       networks = ["homelab-net"];
+      # The outer API loop owns retries; streaming must not multiply them.
+      extraEnvironment.HERMES_STREAM_RETRIES = "0";
       soulFile = ./daedalus-SOUL.md;
       extraVolumes = [
         "/home/${username}/hermes-skills/meta:/opt/skills-meta:ro"
@@ -151,6 +160,17 @@ in {
       settings =
         commonSettings
         // {
+          # The review worker runs on the ChatGPT/Codex subscription route the
+          # LiteLLM proxy already carries, at high reasoning: measured against
+          # deepseek it finds fewer findings (1 vs 2-3 per complex PR), so it is
+          # a deliberate cost/latency choice, not a quality one. `reasoning_effort`
+          # is global to this container; the cron jobs also pass
+          # `--reasoning-effort high`, which wins for review runs.
+          model = commonSettings.model // {default = "codex-gpt-6.2-astra";};
+          agent.reasoning_effort = "high";
+          agent.api_max_retries = 3;
+          # Bounds HTTP phases/read gaps, not total review wall time.
+          providers.opencode-go.models."codex-gpt-6.2-astra".timeout_seconds = 90;
           # Review isolation. A review must not see another PR's context:
           # memory persists across sessions and session_search reads the shared
           # session DB, so both are contamination channels between reviews.
@@ -165,19 +185,10 @@ in {
           };
           skills.external_dirs = ["/opt/skills-meta" "/opt/skills-research" "/opt/skills-development"];
           mcp_servers = {
-            docs_search = {
-              url = "http://kepler:8765/mcp";
-              headers.Authorization = "Bearer \${DOCS_SEARCH_API_KEY}";
-              connect_timeout = 30;
-              timeout = 120;
-              supports_parallel_tool_calls = true;
-              tools = {
-                include = ["search_docs" "fetch_chunk" "source_status"];
-                resources = false;
-                prompts = false;
-              };
-              sampling.enabled = false;
-            };
+            # docs_search (kepler:8765) is not deployed: nothing listens on that
+            # port, so every review session spent three connect attempts on a
+            # dead server before parking it. Re-add the block — with a short
+            # connect_timeout — when a docs-search server actually runs there.
             context7 = {
               url = "https://mcp.context7.com/mcp";
               connect_timeout = 30;

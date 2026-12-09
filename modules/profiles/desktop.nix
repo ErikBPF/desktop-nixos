@@ -1,7 +1,13 @@
 {config, ...}: let
   m = config.flake.modules;
 in {
-  flake.modules.nixos.profile-desktop = {...}: {
+  flake.modules.nixos.profile-desktop = {pkgs, ...}: {
+    # One kernel series for the desktop group, matching profile-server. The
+    # stock 7.3 build is on cache.nixos.org; `linuxPackages_latest` moved the
+    # whole group to a new series on every nixpkgs bump and `linuxPackages_zen`
+    # built a second kernel per host. See issue #459 for the server side.
+    boot.kernelPackages = pkgs.linuxPackages_7_3;
+
     imports = [
       # moved out of profile-base: GUI/workstation-only concerns
       m.nixos.xserver
@@ -11,9 +17,8 @@ in {
       m.nixos.vms
       m.nixos.containers
       m.nixos.file-systems
+      m.nixos.profile-erik
 
-      m.nixos.hermes-client
-      m.nixos.opencode-client
       m.nixos.stylix
       m.nixos.nix-index
       m.nixos.hyprland
@@ -24,14 +29,6 @@ in {
       m.nixos.audio
       m.nixos.bluetooth
       m.nixos.packages-desktop
-      m.nixos.dev-dotnet
-      m.nixos.dev-go
-      m.nixos.dev-java
-      m.nixos.dev-javascript
-      m.nixos.dev-python
-      m.nixos.dev-paths
-      m.nixos.dev-nix-ld
-      m.nixos.firefox-policies
     ];
   };
 
@@ -60,21 +57,13 @@ in {
       m.home.kitty
       m.home.brave
       m.home.firefox
-      m.home.qutebrowser
       m.home.obsidian
       m.home.obsidian-sync
       m.home.github-fork-sync
       m.home.basalt
       m.home.vscode
-      m.home.nvim
-      m.home.claude-code
-      m.home.codex
-      m.home.tuicr
+      m.home.profile-erik
       m.home.buzz
-      m.home.opencode
-      m.home.goose
-      m.home.hermes-agent
-      m.home.herdr
       m.home.tmux
       m.home.grafatui
       m.home.packages-desktop

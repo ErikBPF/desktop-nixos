@@ -1,5 +1,10 @@
 {inputs, ...}: {
-  flake.modules.home.opencode = {pkgs, ...}: let
+  flake.modules.home.opencode = {
+    config,
+    lib,
+    pkgs,
+    ...
+  }: let
     # Keep the V2 adapter: upstream 5.1.1 did not load in native runtime checks.
     ponytailV2 = pkgs.runCommand "opencode-ponytail-v2-0.1.0" {} ''
       mkdir -p "$out"
@@ -89,66 +94,12 @@
         platforms = ["x86_64-linux"];
       };
     };
-    protectedReads = [
-      "*.secrets.json"
-      "*.secret.json"
-      "*.env*"
-      ".env*"
-      "*/.env*"
-      "*.age"
-      ".ssh/*"
-      "*/.ssh/*"
-      ".config/sops/age/*"
-      "*/.config/sops/age/*"
-      "/run/secrets/*"
-    ];
     permissionRules = action: effect: resources:
       map (resource: {inherit action effect resource;}) resources;
-    # Shell is host-authority, not a sandbox. The global policy allows every
-    # command up to the deny tail below. The tail matches the LITERAL command
-    # text, per subcommand: it cannot see a path that a glob expands to, and
-    # `git -C <dir>` changes the prefix, so a determined caller can still reach
-    # a denied form. These patterns are defence in depth, not a content
-    # boundary; the read action and the tool.use policies are the boundary.
-    shellDenies = [
-      "rm -rf /"
-      "rm -rf /*"
-      "rm -rf ~*"
-      "docker volume rm *"
-      "docker rm -f *"
-      "git branch -D*"
-      "git branch -f*"
-      "git branch -m*"
-      # Blob forms that can print a protected file the substring denials miss.
-      "git show *:.env"
-      "git show *.env"
-      "git show *.age"
-      "git show *.secrets.json"
-      "git show *.secret.json"
-      "git show *:secrets/*"
-      "git show *:.ssh/*"
-      "git show *:.config/sops/age/*"
-      # Environment files use path-shaped forms so `os.environ` and kubectl
-      # `.env[*]` pass. Secret directories stay broad: quoted and prefixed
-      # spellings are otherwise easy to miss.
-      "*.env"
-      "*.env.*"
-      "* .env*"
-      "*/.env*"
-      "* \".env*"
-      "* '.env*"
-      "*\".env*"
-      "*'.env*"
-      "*.secrets.json*"
-      "*.secret.json*"
-      "*.age"
-      "*secrets/*"
-      "*/.ssh/*"
-      "*/.config/sops/age/*"
-      "*nixos-rebuild*--target-host*"
-      "*ssh*nixos-rebuild*switch*"
-      "ssh *docker compose*up*"
-    ];
+    approvedModels = builtins.fromJSON (builtins.readFile ./pi-harness/src/approved-models.json);
+    # Force OSC 8 only for OpenCode, not every command in the login shell or
+    # every pane in tmux. Shared with the ol/ow interactive launchers.
+    opencodeHyperlink = import ./_opencode-hyperlink.nix {inherit config pkgs;};
     codexModel = name: reasoningEffort: {
       name = "${name} (Codex subscription)";
       cost = {
@@ -178,7 +129,7 @@
       inputs.opencode-flake.homeManagerModules.withPackageV2
     ];
 
-    home.packages = [graphify donsetch];
+    home.packages = [graphify donsetch (lib.hiPrio opencodeHyperlink)];
 
     # rtk comes from modules/dev/codex.nix (hiPrio 0.48.0). Adding pkgs.rtk here
     # too put two different store paths with the same bin/rtk subpath in one
@@ -226,6 +177,10 @@
         # token-tracking port is not verified; optional experiments are opt-in.
         "file://${./opencode-plugins-v2/rtk}"
         "file://${./opencode-plugins-v2/gateway-headers}"
+        {
+          package = "file://${./opencode-plugins-v2/model-allowlist}";
+          options.models = approvedModels;
+        }
         "${ponytailV2}"
       ];
       model = "litellm/deepseek-v4.1-flash";
@@ -236,7 +191,20 @@
       enabled_providers = ["litellm" "work" "opencode-go" "openai"];
 
       # Gateway /model/info snapshot, 2026-09-10; costs per million tokens.
-      provider = {
+      # Explicit models are applied after plugin catalog transforms.
+      provider = builtins.mapAttrs (provider: settings:
+        if settings ? models
+        then
+          settings
+          // {
+            models =
+              builtins.intersectAttrs (builtins.listToAttrs (map (name: {
+                inherit name;
+                value = null;
+              }) (approvedModels.${provider} or [])))
+              settings.models;
+          }
+        else settings) {
         litellm = {
           npm = "@ai-sdk/openai-compatible";
           name = "Orion";
@@ -245,10 +213,14 @@
             apiKey = "{env:OPENCODE_LITELLM_KEY}";
           };
           models = {
-            "codex-gpt-6-astra" = codexModel "Astra" "low";
-            "codex-gpt-5.6-sol" = codexModel "Sol" "low";
-            "codex-gpt-5.6-terra" = codexModel "Terra" "medium";
-            "codex-gpt-5.6-luna" = codexModel "Luna" "medium";
+            "codex-gpt-6.2-astra" =
+              (codexModel "Astra" "low")
+              // {
+                provider.npm = "@opencode/ai/providers/openai-compatible/responses";
+              };
+            "codex-gpt-6.2-sol" = codexModel "Sol" "low";
+            "codex-gpt-6.1-terra" = codexModel "Terra" "medium";
+            "codex-gpt-6-luna" = codexModel "Luna" "medium";
             "deepseek-v4.1-flash" = {
               name = "DeepSeek V4.1 Flash (LiteLLM → OpenCode Go)";
               cost = {
@@ -274,11 +246,12 @@
                 medium.disabled = true;
               };
             };
-            "glm-5.3-flash" = {
-              name = "GLM-5.3 Flash (LiteLLM → OpenCode Go)";
+            "glm-5.3" = {
+              name = "GLM-5.3 (LiteLLM → OpenCode Go)";
               cost = {
-                input = 0.075;
-                output = 0.25;
+                input = 1.4;
+                output = 4.4;
+                cache_read = 0.26;
               };
               limit = {
                 context = 1000000;
@@ -292,19 +265,8 @@
                 max.reasoningEffort = "max";
               };
             };
-            qwen-chat = {
-              name = "Qwen Chat (Orion)";
-              cost = {
-                input = 0.25;
-                output = 0.75;
-              };
-              limit = {
-                context = 98304;
-                output = 32768;
-              };
-            };
-            "apollo-deepseek-v41-flash" = {
-              name = "DeepSeek V4.1 Flash (Apollo)";
+            "deepseek-flash-local" = {
+              name = "DeepSeek V4.1 Flash (local)";
               cost = {
                 input = 0.0;
                 output = 0.0;
@@ -312,17 +274,6 @@
               limit = {
                 context = 262144;
                 output = 8192;
-              };
-            };
-            "qwen3.8-flash" = {
-              name = "Qwen3.8 Flash (LiteLLM → OpenCode Go)";
-              cost = {
-                input = 0.15;
-                output = 0.47;
-              };
-              limit = {
-                context = 1000000;
-                output = 131072;
               };
             };
           };
@@ -399,7 +350,7 @@
               reasoning = false;
               tool_call = true;
             };
-            "glm-5.3-flash" = {
+            "glm-5.3" = {
               limit = {
                 context = 1048576;
                 output = 131072;
@@ -436,50 +387,39 @@
       # Todos are off by default in V2; long autonomous runs need the task list.
       experimental.todo = true;
 
-      experimental.policies =
-        [
-          {
-            effect = "deny";
-            action = "provider.use";
-            resource = "*";
-          }
-          {
-            effect = "allow";
-            action = "provider.use";
-            resource = "litellm";
-          }
-          {
-            effect = "allow";
-            action = "provider.use";
-            resource = "work";
-          }
-          {
-            effect = "allow";
-            action = "provider.use";
-            resource = "opencode-go";
-          }
-          {
-            effect = "allow";
-            action = "provider.use";
-            resource = "openai";
-          }
-        ]
-        # V2 2.0.27 renames this action; keep it aligned with the consumer pin.
-        ++ permissionRules "tool.use" "deny" (map (path: "read:${path}") protectedReads);
+      experimental.policies = [
+        {
+          effect = "deny";
+          action = "provider.use";
+          resource = "*";
+        }
+        {
+          effect = "allow";
+          action = "provider.use";
+          resource = "litellm";
+        }
+        {
+          effect = "allow";
+          action = "provider.use";
+          resource = "work";
+        }
+        {
+          effect = "allow";
+          action = "provider.use";
+          resource = "opencode-go";
+        }
+        {
+          effect = "allow";
+          action = "provider.use";
+          resource = "openai";
+        }
+      ];
 
-      # Shell executes without a prompt. The deny tail below is the only gate.
+      # Match Pi's coding tools: OS permissions, with no harness approval gate.
       permissions =
         permissionRules "read" "allow" ["*"]
-        ++ permissionRules "read" "deny" protectedReads
         ++ permissionRules "edit" "allow" ["*"]
-        ++ permissionRules "edit" "ask" ["flake.lock"]
-        ++ permissionRules "edit" "deny" ["*.sops" "*.env*" ".env*" "*/.env*" "*.age" "secrets/*"]
-        # Later rules win, so this re-admits the env *template* the deny above
-        # catches: .env.example enumerates keys and holds no values, while the
-        # secrets-bearing .env / .env.<name> files stay denied.
-        ++ permissionRules "edit" "allow" ["*.env.example"]
-        ++ permissionRules "shell" "allow" ["*"]
-        ++ permissionRules "shell" "deny" shellDenies;
+        ++ permissionRules "shell" "allow" ["*"];
 
       # Helpers inherit the selected gateway, model and global permissions.
       agents = {
@@ -556,7 +496,10 @@
               name = "tokyonight";
               mode = "system";
             };
-            mouse = true;
+            # Let tmux/Ghostty own mouse selection. OpenCode's mouse capture
+            # swallowed drag-selection in every pane, including its own
+            # panels; the TUI remains keyboard-first.
+            mouse = false;
             scroll = {
               speed = 3;
               acceleration = false;
@@ -569,10 +512,7 @@
               volume = 0.4;
               sound_pack = "opencode.default";
             };
-            # Auto-accept is the default: `ask` never reaches a human, so the
-            # allow and deny lists above are the whole gate. Inspection is
-            # allowed explicitly; everything else is auto-accepted except the
-            # deny patterns. `ol`/`ow` pass --auto for the same effect.
+            # Pi-equivalent coding authority also applies to interactive sessions.
             session.permissions = "autoaccept";
             session.sidebar = "auto";
             # tmux owns windowing; per-cwd tab pools leak sessions across

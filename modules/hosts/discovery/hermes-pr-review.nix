@@ -69,52 +69,42 @@ _: {
         export JOB_NAME=${lib.escapeShellArg cfg.jobName}
         export SCHEDULE=${lib.escapeShellArg cfg.schedule}
         export PARALLELISM=${toString cfg.parallelism}
+        export WORKER_MODEL=${lib.escapeShellArg cfg.workerModel}
+        export WORKER_PROVIDER=${lib.escapeShellArg cfg.workerProvider}
         exec ${pkgs.bash}/bin/bash ${../../../scripts/pr-review/bootstrap-cron.sh}
       '';
     };
-    dispatch = pkgs.writeShellApplication {
-      name = "hermes-pr-review-dispatch";
-      runtimeInputs = [python pkgs.docker pkgs.systemd pkgs.coreutils];
+    metrics = pkgs.writeShellApplication {
+      name = "hermes-pr-review-metrics";
+      runtimeInputs = [python pkgs.coreutils];
       text = ''
-                export PYTHONPATH=${../../../scripts/pr-review}
-                ledger=${lib.escapeShellArg "${ledgerDir}/ledger.db"}
-                count="$(${python}/bin/python3 -c '
-        import sys
-        import ledger
-        db = ledger.connect(sys.argv[1])
-        print(ledger.claimable_count(db))
-        ' "$ledger")" || exit $?
-        [ "$count" -gt 0 ] || exit 0
-        [ "$count" -le ${toString cfg.parallelism} ] || count=${toString cfg.parallelism}
-        started=0
-        for i in $(${pkgs.coreutils}/bin/seq 1 ${toString cfg.parallelism}); do
-          [ "$started" -lt "$count" ] || break
-          unit="hermes-pr-review-trigger-$i"
-          if ${pkgs.systemd}/bin/systemctl is-active --quiet "$unit"; then
-            continue
-          fi
-          if ${pkgs.systemd}/bin/systemd-run --quiet --collect --unit="$unit" \
-            ${pkgs.docker}/bin/docker exec \
-            -u ${toString cfg.agentUid}:${toString cfg.agentGid} \
-            -e HOME=/opt/data ${lib.escapeShellArg cfg.containerName} \
-            ${lib.escapeShellArg cfg.hermesCli} \
-            cron run "${cfg.jobName}-$i"; then
-            started=$((started + 1))
-          else
-            echo "dispatch: worker $i did not start" >&2
-          fi
-        done
+        export PYTHONPATH=${../../../scripts/pr-review}
+        exec ${python}/bin/python3 ${../../../scripts/pr-review/metrics.py} \
+          --data-dir ${lib.escapeShellArg cfg.dataDir} \
+          --ledger ${lib.escapeShellArg "${ledgerDir}/ledger.db"} \
+          --executions ${lib.escapeShellArg "${cfg.dataDir}/cron/executions.db"}
       '';
     };
     configFile = pkgs.writeText "hermes-pr-review-repos.json" (builtins.toJSON {
       review_drafts = cfg.reviewDrafts;
+      ocr = {
+        enable = cfg.ocrEnable;
+        binary = "${pkgs.opencodereview}/bin/ocr";
+        repos = cfg.ocrRepos;
+        model = cfg.ocrModel;
+        effort = cfg.ocrEffort;
+        timeout_minutes = cfg.ocrTimeoutMinutes;
+      };
       repos =
         map (entry: {
           inherit (entry) repo credential;
           bot_login = entry.botLogin;
           ignore_authors = entry.ignoreAuthors;
           ignore_labels = entry.ignoreLabels;
-          ignore_title = entry.ignoreTitle;
+          ignore_title =
+            if entry.ignoreTitle != ""
+            then entry.ignoreTitle
+            else cfg.ignoreTitle;
         })
         cfg.repos;
     });
@@ -152,11 +142,17 @@ _: {
             ignoreTitle = lib.mkOption {
               type = lib.types.str;
               default = "";
-              description = "Python regular expression; PR titles that match are skipped. An invalid pattern is reported and ignored.";
+              description = "Python regular expression; PR titles that match are skipped. An invalid pattern is reported and ignored. A repository that sets its own pattern replaces the fleet-wide one.";
             };
           };
         });
         default = [];
+      };
+
+      ignoreTitle = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "Python regular expression applied to every repository whose entry does not set its own. A matching head is not reviewed: it gets a neutral gate check, so the required check still passes.";
       };
 
       reviewDrafts = lib.mkOption {
@@ -211,11 +207,32 @@ _: {
       parallelism = lib.mkOption {
         type = lib.types.ints.positive;
         default = 1;
-        description = "Number of concurrent review workers; each claims one bundle atomically.";
+        description = "Number of concurrent review workers; each claims one bundle atomically. One Hermes cron job per worker.";
       };
       schedule = lib.mkOption {
         type = lib.types.str;
-        default = "*/10 * * * *";
+        default = "*/2 * * * *";
+        description = "Cron expression for each worker job. This is also the pickup latency for a new bundle; the Hermes ticker owns the schedule, so nothing dispatches workers out of band.";
+      };
+      workerModel = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "Pin every worker job to this model with `--model`. Hermes skips an unpinned job whose global model drifted since the job was created (\"drift_skip\", to prevent unintended spend), so changing the container default without pinning here stops the workers silently. Empty follows the container default and accepts that risk.";
+      };
+      workerProvider = lib.mkOption {
+        type = lib.types.str;
+        default = "opencode-go";
+        description = "Provider paired with `workerModel` when it is set.";
+      };
+      settleMinutes = lib.mkOption {
+        type = lib.types.ints.between 0 60;
+        default = 5;
+        description = "Skip a new head until it has been the PR's head for this long. Collapses a burst of pushes into one review; 0 reviews every head immediately.";
+      };
+      retainBundles = lib.mkOption {
+        type = lib.types.ints.between 0 500;
+        default = 20;
+        description = "Finished bundles kept per repository in review-done. The newest published head of every PR is always kept because verdict reuse reads it; 0 keeps everything.";
       };
       collectInterval = lib.mkOption {
         type = lib.types.str;
@@ -224,6 +241,41 @@ _: {
       publishInterval = lib.mkOption {
         type = lib.types.str;
         default = "2min";
+      };
+
+      ocrEnable = lib.mkEnableOption "a host-side OCR candidate list in review bundles";
+
+      ocrRepos = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        description = "Repositories that receive an Open Code Review candidate pass. The collector clones these on the host; the agent container never sees the credential.";
+      };
+      ocrModel = lib.mkOption {
+        type = lib.types.str;
+        default = "deepseek-v4.1-flash";
+        description = "LiteLLM model for the OCR pass. The scoped key must allow it.";
+      };
+      ocrEffort = lib.mkOption {
+        type = lib.types.enum ["low" "medium" "high"];
+        default = "low";
+      };
+      ocrTimeoutMinutes = lib.mkOption {
+        # 16 min + 2 min of slack is exactly the per-head cap the run budget
+        # leaves, so a larger value would leave the wrapper nothing to hand the
+        # CLI once the effort rounds divide it.
+        type = lib.types.ints.between 1 16;
+        default = 15;
+        description = "Budget in minutes for one head's candidate pass. OCR's `--timeout` bounds that pass's tasks and is scaled by the effort preset (low 1, medium 2, high 3), so the collector hands over this budget divided by those rounds, with two minutes of slack kept above it for the CLI to write its JSON. Measured passes need about 2 minutes at the median and 7 for a 13-file diff; a pass with more groups than OCR's concurrency can still outlast the allowance, and whatever the CLI wrote is kept as a `partial` result instead of being discarded. The allowance is clamped to a 26-minute OCR budget per collect run after a fixed fetch/worktree reserve, and the unit keeps a 40-minute start bound.";
+      };
+      ocrBaseUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "http://127.0.0.1:4000/v1";
+        description = "LiteLLM endpoint for the candidate pass. The collector runs on the same host as the proxy, so it takes the loopback the compose stack publishes; the public tunnel is for remote consumers and has taken the pass down with it when it flapped (502, all subtasks failed).";
+      };
+      ocrEnvFile = lib.mkOption {
+        type = lib.types.str;
+        default = "/run/vault-agent/hermes-ocr.env";
+        description = "Environment file holding OCR_LLM_TOKEN, rendered by vault-agent from secret/home/ocr-review-litellm.";
       };
     };
 
@@ -270,16 +322,33 @@ _: {
           StateDirectory = "hermes-pr-review";
           Group = toString cfg.agentGid;
           UMask = "0002";
-          EnvironmentFile = "-${cfg.upstreamTokenFile}";
+          EnvironmentFile =
+            ["-${cfg.upstreamTokenFile}"]
+            ++ lib.optionals cfg.ocrEnable ["-${cfg.ocrEnvFile}"];
+          Environment = lib.optionals cfg.ocrEnable [
+            # ocr resolves its config under $HOME; the collector has none.
+            "HOME=${cfg.dataDir}/ocr-home"
+            "OCR_LLM_URL=${cfg.ocrBaseUrl}"
+            "OCR_LLM_MODEL=${cfg.ocrModel}"
+            "OCR_LLM_PROTOCOL=openai"
+            "OCR_LLM_EXTRA_HEADERS=x-opencode-session={ocr_session_key}"
+            "OCR_LLM_TIMEOUT=300"
+          ];
           ExecCondition = "${tokenGate}";
           ExecStartPre = [
             ensureLedger
             "${pkgs.coreutils}/bin/install -d -m 0755 ${cfg.dataDir}/review-in"
             "${pkgs.coreutils}/bin/install -d -o ${toString cfg.agentUid} -g ${toString cfg.agentGid} -m 0755 ${cfg.dataDir}/review-out"
+            "${pkgs.coreutils}/bin/install -d -m 0700 ${cfg.dataDir}/ocr-home"
+            "${pkgs.coreutils}/bin/install -d -m 0700 ${cfg.dataDir}/repo-cache"
           ];
-          ExecStart = "${collect}/bin/hermes-pr-review-collect --config ${configFile} --data-dir ${cfg.dataDir} --state-dir /var/lib/hermes-pr-review --ledger ${ledgerDir}/ledger.db --app-credential ${cfg.appCredentialFile} --app-token-cache ${cfg.appTokenCache}";
-          ExecStartPost = "${dispatch}/bin/hermes-pr-review-dispatch";
-          TimeoutStartSec = "15min";
+          ExecStart = "${collect}/bin/hermes-pr-review-collect --config ${configFile} --data-dir ${cfg.dataDir} --state-dir /var/lib/hermes-pr-review --ledger ${ledgerDir}/ledger.db --app-credential ${cfg.appCredentialFile} --app-token-cache ${cfg.appTokenCache} --settle-minutes ${toString cfg.settleMinutes} --retain-bundles ${toString cfg.retainBundles}";
+          # OCR adds a bounded model run per new head; the collector stays
+          # serial so the repo cache and the state lock never race.
+          TimeoutStartSec =
+            if cfg.ocrEnable
+            then "40min"
+            else "15min";
         };
       };
 
@@ -323,6 +392,27 @@ _: {
           OnUnitActiveSec = cfg.publishInterval;
           Persistent = true;
           RandomizedDelaySec = "30s";
+        };
+      };
+
+      # Queue health as textfile metrics. Without these, "is Hackerman
+      # throttling?" costs a ledger dump, the Hermes execution table and a
+      # manual journal read; with them it is one Grafana panel.
+      systemd.services.hermes-pr-review-metrics = {
+        description = "Export PR review queue metrics";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${metrics}/bin/hermes-pr-review-metrics";
+        };
+      };
+
+      systemd.timers.hermes-pr-review-metrics = {
+        description = "Export PR review queue metrics periodically";
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnBootSec = "2min";
+          OnUnitActiveSec = "60s";
+          RandomizedDelaySec = "10s";
         };
       };
     };

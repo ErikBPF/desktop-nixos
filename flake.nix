@@ -4,25 +4,20 @@
     kepler-recovery-baseline.url = "github:ErikBPF/desktop-nixos/a3f290e015eacce61e718f8596cdb6acc3716c7c";
     kepler-recovery-guest.url = "github:ErikBPF/desktop-nixos/228bc67bf427fa1c4d33508f3f5967e2b1008d7a";
 
-    # Pinned to the master revision whose qutebrowser entry no longer carries
-    # the upstream-reverted insecure mark; nixos-unstable still lags it.
-    # Restore github:nixos/nixpkgs/nixos-unstable once the channel advances.
-    nixpkgs.url = "github:nixos/nixpkgs/5c3cda7610193a82ba555e178e80de6667ae03de";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # Kepler imports this fixed revision because ZFS 2.4.4 supports kernels up
-    # to 7.2 and the root input dropped that series. Apollo and the
-    # `profile-server` hosts follow the root revision pin; endeavour and
-    # pathfinder pin `linuxPackages_zen` themselves.
-    # Revisit once ZFS supports 7.3: https://github.com/ErikBPF/desktop-nixos/issues/459
+    # Kepler imports this fixed revision because OpenZFS 2.4.4 declares
+    # `Linux-Maximum: 7.2` and the root input dropped that series. Every other
+    # host follows the root revision pin on `linuxPackages_7_3` — both
+    # `profile-server` and `profile-desktop` — and Orion pins that same series
+    # explicitly.
+    # OpenZFS master (2.4.99) declares `Linux-Maximum: 7.3`; drop this input
+    # and move Kepler with the fleet when the next release ships.
+    # Tracked in: https://github.com/ErikBPF/desktop-nixos/issues/459
     nixpkgs-gpu-kernel.url = "github:nixos/nixpkgs/d3b13ad75cc492690728f9307e443dec9ef9a20e";
 
     # Kepler recovery tooling is reviewed against SecretSpec 0.13.0.
     nixpkgs-secretspec.url = "github:nixos/nixpkgs/e7a3ca8092b61ff85b6a45bf863ea2b2d6a661b3";
-
-    # Pinned solely for orca-slicer: 2.3.2 fails GL init ("Unable to init glew
-    # library, Missing GL version" -> empty build plate) on Mesa 26.x/Wayland.
-    # 2.3.1 from this commit renders correctly. Drop once nixpkgs ships a fix.
-    nixpkgs-orca.url = "github:nixos/nixpkgs/09061f748ee21f68a089cd5d91ec1859cd93d0be";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -151,7 +146,7 @@
 
     # Runtime jobs execute this reviewed source revision, never a mutable checkout.
     homelab-iac = {
-      url = "github:ErikBPF/homelab-iac/7c5d785420c794769cb2c4952fb9916e99788450";
+      url = "github:ErikBPF/homelab-iac/1682a3d62413b348ae94c4815d45ac2258a36e0c";
       flake = false;
     };
 
@@ -160,6 +155,13 @@
     # its own nixpkgs (no `follows`) so the Rust toolchain it builds against
     # stays the one upstream tested. See modules/dev/herdr.nix.
     herdr.url = "github:herdrdev/herdr/v0.8.0";
+
+    # Second agent harness, installed alongside opencode as a shadow. Pinned to
+    # a release tag and left on its own nixpkgs (no `follows`) so it builds
+    # against the toolchain upstream tested, as with herdr.
+    pi = {
+      url = "github:earendil-works/pi/v1.6.0";
+    };
 
     # k3s test cluster on kepler runs each node as a NixOS MicroVM.
     # See docs/proposals/2026-06-19-kepler-k3s-microvm-cluster.md.

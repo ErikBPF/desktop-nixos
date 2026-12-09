@@ -5,10 +5,9 @@ _: {
       stacks = [
         "shared" # scrutiny-collector
         "monitoring" # prometheus-podman-exporter
-        "ai-models" # llama-server (AMD Vulkan GPU)
         "sync" # restic backup
-        "retrieval" # temporary CPU BGE placement; Kepler stays paused
         # hermes-agent relocated to Discovery 2026-05-23 (always-on host)
+        # voice retired 2026-11-28 — ASR stays on Kepler, no Orion ASR server.
       ];
     };
   };

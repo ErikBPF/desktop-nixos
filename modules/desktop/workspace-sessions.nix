@@ -16,10 +16,14 @@ in {
     ...
   }: let
     herdr = inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    # Same wrapper the PATH `opencode` uses, so ol/ow also force OSC 8 only
+    # for an interactive client. The backend service keeps the plain package.
+    opencodeInteractive = import ../dev/_opencode-hyperlink.nix {inherit config pkgs;};
     projects = [
       {
         name = "dataplatform";
-        directory = "${config.home.homeDirectory}/Documents/nstech/dataplatform";
+        directory = config.homelab.desktopWorkspaces.dataplatformDirectory;
+        remoteDirectory = config.homelab.desktopWorkspaces.remoteDataplatformDirectory;
         # Routing range for `launch shell|nvim|yazi` by active workspace.
         workspaces = lib.range 2 4;
         # Workspace that owns this project's eight window sessions.
@@ -29,7 +33,8 @@ in {
       }
       {
         name = "homelab";
-        directory = "${config.home.homeDirectory}/Documents/erik/homelab";
+        directory = config.homelab.desktopWorkspaces.homelabDirectory;
+        remoteDirectory = config.homelab.desktopWorkspaces.remoteHomelabDirectory;
         workspaces = lib.range 5 12;
         workspace = 7;
         prefix = "l";
@@ -45,34 +50,25 @@ in {
     sessions = lib.concatMap (project:
       map (index: {
         name = "${project.prefix}${toString index}";
-        inherit (project) directory workspace;
+        inherit (project) workspace;
       }) (lib.range 1 project.count))
     projects;
-    # Session state (scrollback, cwd, running programs, pane layout) is saved
-    # here by tmux-resurrect and restored when desktop-tmux.service starts.
-    resurrect = "${pkgs.tmuxPlugins.resurrect}/share/tmux-plugins/resurrect";
-    resurrectDir = "${config.xdg.dataHome}/tmux/workspace-desktop";
     manifest = pkgs.writeText "desktop-workspaces.json" (builtins.toJSON {
-      inherit resurrect resurrectDir;
       remoteHome = "/home/${flakeConfig.username}";
-      projects = map (project:
-        project
-        // {
-          remoteDirectory = "/fast/compute/${flakeConfig.username}/Documents/${lib.removePrefix "${config.home.homeDirectory}/Documents/" project.directory}";
-        })
-      projects;
-      shell = "${pkgs.zsh}/bin/zsh";
+      inherit projects;
     });
     coordinator = pkgs.writeShellApplication {
       name = "desktop-workspaces";
-      runtimeInputs = [
-        pkgs.tmux
-        pkgs.python3
-        pkgs.openssh
-        pkgs.systemd
-        config.programs.ghostty.package
-        config.wayland.windowManager.hyprland.package
-      ];
+      runtimeInputs =
+        [
+          pkgs.python3
+          pkgs.openssh
+          pkgs.systemd
+        ]
+        ++ lib.optionals config.homelab.desktopWorkspaces.enable [
+          pkgs.ghostty
+          pkgs.hyprland
+        ];
       text = ''
         exec python3 ${./_workspace-sessions.py} ${manifest} "$@"
       '';
@@ -87,7 +83,6 @@ in {
     # Three-level agent framework: L1 plans, L2 coordinates a slice, L3 executes.
     # Backend profiles replace the plain build agent with this hierarchy.
     threeLevelPlugin = ../dev/opencode-plugins-v2/three-level;
-    protected = builtins.filter (rule: rule.effect == "deny") base.permissions;
     mkProfile = project: let
       model = "${project.provider}/deepseek-v4.1-flash";
       # Work's OpenRouter route rejects reasoning_effort and exposes no variants.
@@ -116,42 +111,29 @@ in {
             broad implementation to L2 slices; edit directly only for small work that
             unblocks the plan.
           '';
-          permissions =
-            [
-              # Every role runs shell, invokes native subagents and edits source.
-              # The protected deny tail appended below still blocks secret paths
-              # and destructive commands.
-              {
-                action = "shell";
-                resource = "*";
-                effect = "allow";
-              }
-              {
-                action = "subagent";
-                resource = "*";
-                effect = "allow";
-              }
-              {
-                action = "dispatch_slice";
-                resource = "*";
-                effect = "allow";
-              }
-              {
-                action = "slice_status";
-                resource = "*";
-                effect = "allow";
-              }
-            ]
-            ++ protected
-            # The protected tail re-applies the global env deny after the
-            # global template allow. Re-admit the value-free template last.
-            ++ [
-              {
-                action = "edit";
-                resource = "*.env.example";
-                effect = "allow";
-              }
-            ];
+          permissions = [
+            # Every role runs shell, invokes native subagents and edits source.
+            {
+              action = "shell";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "subagent";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "dispatch_slice";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "slice_status";
+              resource = "*";
+              effect = "allow";
+            }
+          ];
         };
         pilot-l2 = {
           mode = "primary";
@@ -169,32 +151,23 @@ in {
             state outcome, changed files, verification evidence, decisions, remaining
             work and blockers. A tool returning is not proof of accepted work.
           '';
-          permissions =
-            [
-              {
-                action = "subagent";
-                resource = "*";
-                effect = "allow";
-              }
-              {
-                action = "dispatch_slice";
-                resource = "*";
-                effect = "deny";
-              }
-              {
-                action = "slice_status";
-                resource = "*";
-                effect = "deny";
-              }
-            ]
-            ++ protected
-            ++ [
-              {
-                action = "edit";
-                resource = "*.env.example";
-                effect = "allow";
-              }
-            ];
+          permissions = [
+            {
+              action = "subagent";
+              resource = "*";
+              effect = "allow";
+            }
+            {
+              action = "dispatch_slice";
+              resource = "*";
+              effect = "deny";
+            }
+            {
+              action = "slice_status";
+              resource = "*";
+              effect = "deny";
+            }
+          ];
         };
         pilot-l3 = {
           mode = "subagent";
@@ -248,23 +221,29 @@ in {
         # discovery, so load the workspace instructions by absolute path.
         # Nested AGENTS.md discovery does not apply to these backends.
         instructions = base.instructions ++ ["${project.directory}/AGENTS.md"];
-        # Backend state holds the server password; role agents must not read it.
-        permissions =
-          builtins.filter (rule: rule.action != "provider.use") base.permissions
-          ++ [
-            {
-              action = "read";
-              resource = "${config.xdg.stateHome}/opencode-v2-backends/*";
-              effect = "deny";
-            }
-            {
-              action = "edit";
-              resource = "${config.xdg.stateHome}/opencode-v2-backends/*";
-              effect = "deny";
-            }
-          ];
+        # All profiles inherit the same OS-level coding authority as Pi.
+        inherit (base) permissions;
         plugins = base.plugins ++ ["file://${threeLevelPlugin}"];
         skills = ["${config.home.homeDirectory}/.agents/skills"];
+        # Gateway MCP servers for the work (ow) backend only. The gateway key is
+        # the same one the work provider uses; it is read from the environment at
+        # connect time and never written into the generated config.
+        mcp =
+          (base.mcp or {})
+          // lib.optionalAttrs (project.name == "dataplatform") {
+            nsds = {
+              type = "remote";
+              url = "https://llm-gateway-dataplatform-dev.nstech.com.br/mcp/nsds";
+              oauth = false;
+              headers = {Authorization = "Bearer {env:OPENCODE_WORK_KEY}";};
+            };
+            knowledge = {
+              type = "remote";
+              url = "https://llm-gateway-dataplatform-dev.nstech.com.br/mcp/knowledge";
+              oauth = false;
+              headers = {Authorization = "Bearer {env:OPENCODE_WORK_KEY}";};
+            };
+          };
         experimental =
           base.experimental
           // {
@@ -337,6 +316,9 @@ in {
             unset OPENCODE_SERVER_PASSWORD OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT
             unset OPENCODE_LITELLM_KEY OPENCODE_WORK_KEY
             export OPENCODE_CONFIG_DIR=${lib.escapeShellArg "${config.xdg.configHome}/opencode"}
+            # gh children resolve this explicit path even when an agent rewrites
+            # XDG_CONFIG_HOME; the rendered multi-account hosts file lives here.
+            export GH_CONFIG_DIR=${lib.escapeShellArg "${config.xdg.configHome}/gh"}
             # Inline config wins over global/project config; project config is
             # disabled so a repository file cannot widen role permissions.
             export OPENCODE_CONFIG_CONTENT=${lib.escapeShellArg (builtins.toJSON profiles.${project.name})}
@@ -372,6 +354,43 @@ in {
       ${pkgs.coreutils}/bin/unlink -- "$legacy"
     '';
   in {
+    options.homelab.desktopWorkspaces = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Enable the graphical desktop windows that attach Kepler sessions.";
+      };
+      homelabDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "${config.home.homeDirectory}/Documents/erik/homelab";
+        description = "Homelab checkout used by the ol backend.";
+      };
+      dataplatformDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "${config.home.homeDirectory}/Documents/nstech/dataplatform";
+        description = "Dataplatform checkout used by the ow backend.";
+      };
+      # Keep these in sync with the seeder paths in
+      # modules/hosts/kepler/tmux-persistence.nix. They are independent of the
+      # local checkout because the local desktop is only an SSH client here.
+      remoteHomelabDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "/fast/compute/${config.home.username}/Documents/erik/homelab";
+        description = "Homelab checkout on Kepler used by the l1..l8 sessions.";
+      };
+      remoteDataplatformDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "/fast/compute/${config.home.username}/Documents/nstech/dataplatform";
+        description = "Dataplatform checkout on Kepler used by the w1..w8 sessions.";
+      };
+      projects = lib.mkOption {
+        type = lib.types.listOf lib.types.raw;
+        internal = true;
+        readOnly = true;
+        description = "Generated project/window mapping handed to the coordinator.";
+      };
+    };
+
     # Inspectable projection of the generated backend profiles (tests and ops).
     options.programs.opencode-backends.profiles = lib.mkOption {
       type = lib.types.attrsOf lib.types.raw;
@@ -380,6 +399,7 @@ in {
       description = "Generated three-level OpenCode profiles per workspace backend.";
     };
     config = {
+      homelab.desktopWorkspaces.projects = projects;
       programs.opencode-backends.profiles = profiles;
       # Permission-only repair: never create, open, or import the preserved V1 DB.
       home.activation.protectLegacyOpencodeHomelab = lib.hm.dag.entryAfter ["writeBoundary"] ''
@@ -418,66 +438,42 @@ in {
                 directory=${lib.escapeShellArg project.directory}
               fi
               # Auto-approve only this workspace client; other clients stay prompt.
-              exec ${config.programs.opencode.package}/bin/opencode --auto --server http://127.0.0.1:${toString project.port} "$directory" "$@"
+              exec ${opencodeInteractive}/bin/opencode --auto --server http://127.0.0.1:${toString project.port} "$directory" "$@"
             '';
           })
         backends;
 
-      # Bare w1..w8 / l1..l8 attach this machine's persistent tmux session.
-      # Reuses the same exact-name bootstrap the desktop windows use, so a
-      # missing session is created (never a duplicate) before attaching.
-      programs.zsh.shellAliases = lib.listToAttrs (map (session: {
+      # Bare w1..w8 / l1..l8 attach the same Kepler tmux session as the
+      # desktop windows. `new-session -A` creates it only when absent.
+      programs.zsh.shellAliases = lib.mkIf config.homelab.desktopWorkspaces.enable (lib.listToAttrs (map (session: {
           inherit (session) name;
-          value = "${command} bootstrap ${session.name} && exec tmux -N -L workspace-desktop attach-session -t =${session.name}";
+          value = "${command} attach ${session.name}";
         })
-        sessions);
+        sessions));
 
+      # Migration unit: Home Manager's sd-switch stops removed units, so keep
+      # the pre-2026-11-28 local server and its panes alive across activation.
+      # Nothing starts or requires it; it is not part of the boot path.
       xdg.configFile."tmux/desktop-workspaces.conf".text = ''
         source-file "${config.xdg.configHome}/tmux/tmux.conf"
         set-option -s exit-empty off
-        set-option -s exit-unattached off
         set-option -g destroy-unattached off
-        set-option -g @resurrect-dir "${resurrectDir}"
-        set-option -g @resurrect-processes '"nvim->nvim" ssh'
-        run-shell "${resurrect}/resurrect.tmux"
       '';
 
       systemd.user.services =
         {
           desktop-tmux = {
             Unit = {
-              Description = "Persistent desktop tmux server";
+              Description = "Persistent desktop tmux server (retired migration)";
               X-SwitchMethod = "keep-old";
             };
             Service = {
               ExecStart = "${pkgs.tmux}/bin/tmux -D -L workspace-desktop -f ${config.xdg.configHome}/tmux/desktop-workspaces.conf";
-              # Restore the last resurrect snapshot before any window unit's
-              # bootstrap runs (a unit is only active once ExecStartPost exits).
-              ExecStartPost = "-${command} restore";
               Environment = ["PATH=${servicePath}"];
               UnsetEnvironment = ["TMUX"];
               Restart = "on-failure";
               RestartSec = 2;
             };
-          };
-          tmux-save = {
-            Unit.Description = "Save desktop tmux session state";
-            Service = {
-              Type = "oneshot";
-              ExecStart = "${command} save";
-            };
-          };
-          tmux-save-shutdown = {
-            Unit = {
-              Description = "Save desktop tmux session state before shutdown";
-              DefaultDependencies = false;
-              Before = ["shutdown.target"];
-            };
-            Service = {
-              Type = "oneshot";
-              ExecStart = "${command} save";
-            };
-            Install.WantedBy = ["shutdown.target"];
           };
         }
         // builtins.listToAttrs (map ({
@@ -529,14 +525,10 @@ in {
           lib.nameValuePair "desktop-window-${session.name}" {
             Unit = {
               Description = "Desktop window for ${session.name}";
-              Requires = ["desktop-tmux.service"];
-              After = ["desktop-tmux.service"];
               PartOf = ["graphical-session.target"];
             };
             Service = {
-              ExecStartPre = "${command} bootstrap ${session.name}";
-              ExecStart = "${config.programs.ghostty.package}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${pkgs.tmux}/bin/tmux -N -L workspace-desktop attach-session -t =${session.name}";
-              WorkingDirectory = session.directory;
+              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name}";
               UnsetEnvironment = ["TMUX"];
               TimeoutStartSec = 240;
               Restart = "no";
@@ -544,17 +536,7 @@ in {
           })
         sessions);
 
-      systemd.user.timers.tmux-save = {
-        Unit.Description = "Periodically save desktop tmux session state";
-        Timer = {
-          OnStartupSec = "5min";
-          OnUnitActiveSec = "5min";
-          Unit = "tmux-save.service";
-        };
-        Install.WantedBy = ["timers.target"];
-      };
-
-      wayland.windowManager.hyprland.settings = {
+      wayland.windowManager.hyprland.settings = lib.mkIf (config.wayland.windowManager.hyprland.enable or false) {
         terminal = lib.mkForce {_var = "${command} launch shell";};
         terminalEditor = lib.mkForce {_var = "${command} launch nvim";};
         fileManagerTui = lib.mkForce {_var = "${command} launch yazi";};

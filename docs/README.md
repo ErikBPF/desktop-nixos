@@ -35,6 +35,7 @@ developer-tool changes and preserved runtime boundaries.
 | [`reference/hermes-agent-runtime-one-pager.md`](reference/hermes-agent-runtime-one-pager.md) · [`behavior contract`](behaviors/hermes-agent-runtime.feature) | Verified image pins, Argus lifecycle/dedup and synthetic state roundtrip. |
 | [`reference/hermes-agent-hardening-one-pager.md`](reference/hermes-agent-hardening-one-pager.md) · [`behavior contract`](behaviors/hermes-agent-hardening.feature) | Argus evidence/leak boundaries, terminal-only RTK rewriting, and Romozinha health/webhook scope. |
 | [`reference/pr-review-ledger.md`](reference/pr-review-ledger.md) | Per-head review ledger, leases, fast collect, and worker dispatch for the Hackerman PR gate. |
+| [`behaviors/pr-review-hardening/one-pager.md`](behaviors/pr-review-hardening/one-pager.md) | OCR deadline accounting, partial-result reporting, and progress evidence. |
 | [`behaviors/orion-apollo-builders/one-pager.md`](behaviors/orion-apollo-builders/one-pager.md) | Orion-only build placement, no local fallback, documented Orion-targeted recovery dependency, dedicated server enrollment and guest-only KACE. |
 | [`reference/roaming-dns-probe.md`](reference/roaming-dns-probe.md) | Manual off-LAN acceptance: client routes, Discovery DNS, system resolution, and TLS-verified LiteLLM/AdGuard ingress. |
 | [`behaviors/opencode-v2-migration/one-pager.md`](behaviors/opencode-v2-migration/one-pager.md) · [`session guide`](guides/opencode-v2-sessions.md) | Native two-backend V2 migration, package/plugin checks, preserved V1 state and optional context/quota trials. |
@@ -43,6 +44,8 @@ developer-tool changes and preserved runtime boundaries.
 | [`reference/2026-10-02-cp1-clocksource-canary.md`](reference/2026-10-02-cp1-clocksource-canary.md) | Kepler guest clocksource, dependency-stop recovery, etcd failure investigation and serial worker update evidence. |
 | [`behaviors/local-workspace-sessions/opencode-v2-default-one-pager.md`](behaviors/local-workspace-sessions/opencode-v2-default-one-pager.md) | OpenCode v2 as the default: packaged v2 lane in `opencode-flake`, single-config v2 plugins, `ol`/`ow` via the default alias, v1 removal. |
 | [`behaviors/local-workspace-sessions/opencode-backends-one-pager.md`](behaviors/local-workspace-sessions/opencode-backends-one-pager.md) | Endeavour persistent homelab/work backends, attach commands and deployment evidence. |
+| [`behaviors/local-workspace-sessions/kepler-attach-one-pager.md`](behaviors/local-workspace-sessions/kepler-attach-one-pager.md) | Desktop `w1`–`w8`/`l1`–`l8` windows attach Kepler tmux sessions; local tmux server and snapshots retired. |
+| [`behaviors/opencode-pi-permissions/one-pager.md`](behaviors/opencode-pi-permissions/one-pager.md) | Pi-equivalent coding-tool authority, regression evidence and activation receipt. |
 | [`behaviors/opencode-three-level-backends/one-pager.md`](behaviors/opencode-three-level-backends/one-pager.md) | Three-level `pilot-l1`/`pilot-l2`/`pilot-l3` profiles on the `ol`/`ow` backends, dispatch plugin, inline config and per-backend state. |
 | [`behaviors/opencode-shell-and-mcp-health/one-pager.md`](behaviors/opencode-shell-and-mcp-health/one-pager.md) | L1 shell allow, the retuned shell deny tail, and the Nix-packaged donsetch MCP server. |
 | [`reference/2026-09-07-telemetry-drill.md`](reference/2026-09-07-telemetry-drill.md) | Bounded Discovery Alloy identity-loss procedure, rollback and live evidence; isolated Loki error handling. |
@@ -55,6 +58,8 @@ developer-tool changes and preserved runtime boundaries.
 | [`reference/kepler-apollo-gpu-exchange.md`](reference/kepler-apollo-gpu-exchange.md) | GPU exchange, bounded CUDA correctness check and household inference suspension. |
 | [`reference/kepler-ai-serving.md`](reference/kepler-ai-serving.md) | Retired Kepler AI-serving topology, retained as historical routing and model context. |
 | [`reference/kepler-zfs-setup.md`](reference/kepler-zfs-setup.md) | Imperative ZFS pool creation on kepler (pools are *not* in disko). Needed when reprovisioning or adding bulk-pool. |
+[`reference/goflow2-ipfix-collector.md`](reference/goflow2-ipfix-collector.md) | Kepler IPFIX collection from the UDM gateway: source-restricted firewall, goflow2 unit, Alloy scrape, metric names and accounting limits. |
+[`behaviors/goflow2-ipfix/one-pager.md`](behaviors/goflow2-ipfix/one-pager.md) | goflow2 collector implementation record: seed, changes, build/test evidence, metrics-only decision, and the disabled gateway export. |
 | [`reference/kepler-k3s-platform-status.md`](reference/kepler-k3s-platform-status.md) | As-built status of the kepler k3s cluster + `homelab-gitops` workloads: topology, what's implemented/validated, next steps, cluster gotchas. |
 | [`reference/kepler-etcd-member-recovery.md`](reference/kepler-etcd-member-recovery.md) | Preserved divergent etcd evidence, failed bounded recovery, and the K3s bootstrap prerequisite. |
 | [`reference/cp1-targeted-activation.md`](reference/cp1-targeted-activation.md) | Guarded guest-only activation and the separate next-boot persistence boundary. |
@@ -84,12 +89,14 @@ developer-tool changes and preserved runtime boundaries.
 
 [Captive Wi-Fi login](behaviors/captive-portal/stage-one-pager.md) records automatic login windows once per connection and HTTP portal navigation.
 
+[Kindle automatic ejection](behaviors/kindle-auto-eject/one-pager.md) records Endeavour's safe USB storage ejection and transfer controls.
+
 [Bluetooth pairing prompts](behaviors/bluetooth-prompts/stage-one-pager.md) proposes visible approvals and supervised Blueman startup on Endeavour.
 
 | Doc | Purpose |
 |-----|---------|
 | [`proposals/2026-10-31-repository-simplification.md`](proposals/2026-10-31-repository-simplification.md) · [`behavior contract`](behaviors/repository-simplification/repository-simplification.feature) | Deletion manifest and delivery record for finished-migration tooling, unwired tests, pointer stubs, and the Discovery stateful-stack helpers. |
-| [`proposals/2026-11-13-opencode-shell-permissions.md`](proposals/2026-11-13-opencode-shell-permissions.md) | Effective OpenCode shell policy: explicit `shell allow *`, removed patch and history denials, architect inherits the global rules, preserved secret, blob-read and cross-host deploy denials. |
+| [`implemented/2026-11-13-opencode-shell-permissions.md`](implemented/2026-11-13-opencode-shell-permissions.md) | Historical shell-policy decisions before Pi-equivalent coding authority replaced the deny tail. |
 | [`proposals/2026-09-08-fleet-capability-composition.md`](proposals/2026-09-08-fleet-capability-composition.md) · [`behavior contract`](behaviors/fleet-capability-composition/composition.feature) | grounded `/pl` and `/ip` draft for shared wake/routing capabilities, developer-tool composition and import-only profiles; no implementation or deployment. |
 | [`Independent local workspace sessions`](proposals/2026-09-12-local-workspace-sessions.md) | preserves the recorded September 12 activation; isolated publication checks validate the corrected independent-session behavior. |
 | [`proposals/2026-08-24-kepler-cold-restart-resilience.md`](proposals/2026-08-24-kepler-cold-restart-resilience.md) · [`behavior contract`](behaviors/kepler-cold-restart/kepler-cold-restart.feature) | Implementation planned — reviewed `/pl` contract and `/ip` slices define a forced-off, two-minute-off, power-on sequence, exact storage/source gates, and a 10-minute return deadline. |
@@ -115,9 +122,16 @@ New design work: add an RFC under `proposals/` named
 
 - [Wazuh enrollment trust](reference/wazuh-enrollment-trust.md) — pinned manager identity, isolated proof and FIM handoff.
 
+- [S07 Kepler manager capture](behaviors/wazuh-capture-s07/one-pager.md) — disabled source preparation and recovery gates.
+
 - [Kepler bootstrap maintenance](behaviors/kepler-bootstrap-maintenance/one-pager.md): preserve operator-stopped K3s while retaining healthy credential reconciliation.
 
 - [Durable cp1 host boot containment](behaviors/kepler-cp1-host-containment/one-pager.md) — held supplemental recovery output and exact baseline custody.
 
 - [Durable cp1 recovery sequence](reference/cp1-durable-recovery.md) — staged host containment and separately approved member replacement.
 - [Cp1 boot containment checks](reference/cp1-boot-containment-check.md) — installer, boot entry and rollback completion evidence.
+- [Orion voice host wiring](behaviors/voice-litellm/one-pager.md) — independent ASR lifecycle and access boundary.
+- [Orion pqnld readiness](behaviors/orion-pqnld-readiness/one-pager.md) — required Strata dependency and loaded-model startup ordering.
+- [Local clipboard dictation](behaviors/voice-dictation/one-pager.md) — local models, capture shortcuts and validation record.
+- [LiteLLM voice migration](behaviors/voice-dictation/litellm-one-pager.md) — routing candidate, provisioned resources and rollout gates.
+- [Wazuh host-view FIM fixture](behaviors/wazuh-s07/one-pager.md) — isolated mutation/restoration proof and unresolved rollout gates.

@@ -15,16 +15,17 @@ def test_drift_exit_is_not_a_failed_unit():
     assert 'SuccessExitStatus = [2];' in module
 
 
-def test_github_app_token_is_refreshed_at_runtime():
+def test_no_app_credential_is_handed_to_the_apply_path():
     module = (
         Path(__file__).parents[2] / "modules/services/homelab-iac-drift.nix"
     ).read_text()
 
-    assert "githubAppManagementEnvFile" in module
-    assert "refresh-github-app-token.sh" in module
-    assert "GITHUB_APP_MANAGEMENT_REFRESH_TOKEN=" in module
-    assert "bao kv get -field=GITHUB_APP_MANAGEMENT_REFRESH_TOKEN" in module
-    assert 'GITHUB_APP_MANAGEMENT_TOKEN="$(bash bin/refresh-github-app-token.sh)"' in module
+    # The app-installation grant is owned in the app's installation settings; the
+    # apply path keeps only the PAT, so no expiring app credential can block it.
+    assert "GITHUB_APP_PEM_FILE" not in module
+    assert "GITHUB_APP_MANAGEMENT_REFRESH_TOKEN=" not in module
+    assert "refresh-github-app-token.sh" not in module
+    assert 'export GITHUB_TOKEN="$(BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$bao_token"' in module
 
 
 def test_drift_executes_the_pinned_iac_artifact_without_git():
@@ -46,7 +47,7 @@ def test_drift_executes_the_pinned_iac_artifact_without_git():
 def test_pinned_iac_revision_matches_published_discovery_guard():
     root = Path(__file__).parents[2]
     flake = (root / "flake.nix").read_text()
-    revision = "7c5d785420c794769cb2c4952fb9916e99788450"
+    revision = "1682a3d62413b348ae94c4815d45ac2258a36e0c"
     pin = re.search(r"homelab-iac\s*=\s*\{([^}]+)\};", flake)
 
     assert pin is not None

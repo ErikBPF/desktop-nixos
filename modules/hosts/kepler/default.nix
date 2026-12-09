@@ -19,17 +19,26 @@ in {
       inputs.sops-nix.nixosModules.sops
       m.nixos.profile-base
       m.nixos.profile-server
+      m.nixos.erik-vault-agent
+      m.nixos.erik-secretspec
       m.nixos.systemd-boot-counting
       m.nixos.kepler-hardware
       m.nixos.kepler-networking
+      m.nixos.kepler-wazuh-manager-capture
       m.nixos.kepler-monitoring
+      m.nixos.kepler-goflow2
       m.nixos.kepler-development
+      m.nixos.kepler-tmux-persistence
+      m.nixos.kepler-devtools
       m.nixos.kepler-syncthing
       m.nixos.kepler-nas
       m.nixos.containers
       m.nixos.kepler-containers
       m.nixos.kepler-compose
+      m.nixos.kepler-parakeet
+      m.nixos.kepler-whisper
       m.nixos.kepler-recovery-tooling
+      m.nixos.kepler-pqnld
       m.nixos.kepler-k1-inventory-tooling
       m.nixos.kepler-k3s-cluster
       m.nixos.harbor-reader
@@ -82,7 +91,7 @@ in {
     # ⚠ Brings up systemd-networkd — deploy supervised (see the module header).
     kepler.k3s.enable = true;
     kepler.k3s.workerCount = 3;
-    kepler.k3s.workerVcpu = 2;
+    kepler.k3s.workerVcpu = 4;
     kepler.k3s.workerMem = 10240;
     services.harborReader = {
       enable = true;
@@ -98,6 +107,7 @@ in {
 
     home-manager.users.${flakeConfig.username}.imports = [
       m.home.kepler-ssh
+      m.home.kepler-devtools
     ];
 
     system.stateVersion = "25.11";

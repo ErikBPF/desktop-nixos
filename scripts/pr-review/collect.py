@@ -8,6 +8,7 @@ PR head under the agent data dir. The agent never sees a token.
 from __future__ import annotations
 
 import argparse
+import base64
 import fcntl
 import hashlib
 import json
@@ -16,7 +17,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +27,13 @@ import ledger
 import tokens
 
 GH = "gh"
+# Keep the wrapper ceiling, the per-run cap and the unit start bound in one
+# budget. OCR applies the effort preset as review rounds, so the value handed to
+# `--timeout` is the wrapper allowance divided by these; see `ocr_cli_minutes`.
+OCR_EFFORT_ROUNDS = {"low": 1, "medium": 2, "high": 3}
+OCR_RUN_BUDGET_SECONDS = 26 * 60
+# Fetch, worktree add and process slack a head needs outside the model call.
+OCR_HEAD_OVERHEAD_SECONDS = 8 * 60
 # The required check's name. `tests/pr-review-publish.py` asserts it matches
 # the publisher's constant.
 CHECK_NAME = "hackerman-cr/evaluation"
@@ -142,6 +152,322 @@ def fetch_docs(repo: str, base: str, dest: Path, token: str) -> int:
 
 def bundle_id(repo: str, pr: int, head: str) -> str:
     return ledger.bundle_id(repo, pr, head)
+
+
+def load_settle(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def settle_gate(
+    seen: dict, current: dict, key: str, head: str, minutes: int
+) -> bool:
+    """True when a head has been the PR's head for the whole settle window.
+
+    A branch that lands three commits in five minutes used to cost three full
+    reviews of heads nobody looks at. The collector now records the head it saw
+    last pass and bundles it only after ``minutes`` of stability, so the model
+    runs once on the head that survived.
+    """
+    previous = seen.get(key)
+    started = time.time()
+    explicit = False
+    if isinstance(previous, list) and len(previous) >= 2 and previous[0] == head:
+        try:
+            started = float(previous[1])
+        except (TypeError, ValueError):
+            pass
+        explicit = settle_explicit(previous)
+    current[key] = [head, started, "explicit"] if explicit else [head, started]
+    return minutes <= 0 or time.time() - started >= minutes * 60
+
+
+def settle_explicit(record) -> bool:
+    """True when an operator asked for this head, not the collector."""
+    return (
+        isinstance(record, list)
+        and len(record) >= 3
+        and record[2] == "explicit"
+    )
+
+
+CHECK_OK = ("success", "neutral", "skipped")
+CHECK_BAD = (
+    "failure",
+    "timed_out",
+    "cancelled",
+    "action_required",
+    "startup_failure",
+    "stale",
+)
+
+
+def checks_ready(repo: str, head: str, token: str) -> tuple[bool, str]:
+    """Whether the other check runs on this head have all passed.
+
+    Pinned to ``head``, not to the pull request: the bundle is built for the
+    ``headRefOid`` a listing captured earlier, and a push during a pass would
+    otherwise let another commit's checks release this one. A review of a head
+    whose CI is red is a paid-for opinion nobody acts on — the head cannot
+    merge anyway — and the gate check itself is excluded, since it is the
+    verdict this gate is deciding not to produce yet.
+
+    Unreadable check data is fail-open: a repository whose App token cannot read
+    checks is reviewed exactly as before, rather than never. The REST endpoint
+    is used because the GraphQL rollup behind `gh pr checks` needs a permission
+    the reviews App does not have in every repository.
+    """
+    try:
+        data = gh_json(
+            [
+                "api",
+                f"repos/{repo}/commits/{head}/check-runs?per_page=100",
+            ],
+            token,
+        )
+    except Exception as exc:
+        return True, f"unreadable ({exc})"
+    runs = [
+        run
+        for run in (data.get("check_runs") if isinstance(data, dict) else None) or []
+        if isinstance(run, dict) and str(run.get("name")) != CHECK_NAME
+    ]
+    if not runs:
+        return True, "no other checks"
+    failing = [
+        str(run.get("name"))
+        for run in runs
+        if str(run.get("conclusion") or "") in CHECK_BAD
+    ]
+    if failing:
+        return False, f"failing: {', '.join(sorted(failing)[:3])}"
+    pending = [
+        str(run.get("name"))
+        for run in runs
+        if str(run.get("status") or "") != "completed"
+        or str(run.get("conclusion") or "") not in CHECK_OK
+    ]
+    if pending:
+        return False, f"pending: {', '.join(sorted(pending)[:3])}"
+    return True, "all checks pass"
+
+
+def save_settle(path: Path, settle: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(settle, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def compare_delta(
+    repo: str, previous_head: str, head: str, token: str
+) -> tuple[str, str | None]:
+    """Compare ``previous_head...head`` and return ``(status, delta or None)``.
+
+    A PR that already has a published review of an ancestor commit only needs
+    the delta re-read. Anything ambiguous — a force-push, a truncated file
+    list, a file whose patch GitHub omitted (binary or too large) — yields no
+    delta, so the worker reviews the whole diff. The status is returned either
+    way: ``diverged`` is a rebase, which is worth telling the worker about even
+    when there is no delta to hand it.
+    """
+    try:
+        compare = gh_json(
+            ["api", f"repos/{repo}/compare/{previous_head}...{head}"], token
+        )
+    except Exception as exc:
+        print(
+            f"WARN {repo}: compare {previous_head[:7]}...{head[:7]}: {exc}",
+            file=sys.stderr,
+        )
+        return "", None
+    status = str(compare.get("status") or "")
+    if status != "ahead":
+        return status, None
+    files = compare.get("files") or []
+    # 300 is the comparison endpoint's file ceiling; anything at the cap is
+    # likely truncated, and a partial delta is worse than the full diff.
+    if not files or len(files) >= 300:
+        return status, None
+    chunks = []
+    for item in files:
+        patch = item.get("patch")
+        if patch is None or not item.get("filename"):
+            return status, None
+        chunks.append(
+            f"diff --git a/{item['filename']} b/{item['filename']}\n"
+            f"# {item.get('status', 'modified')} "
+            f"+{item.get('additions', 0)} -{item.get('deletions', 0)}\n"
+            f"{patch.rstrip()}\n\n"
+        )
+    return status, "".join(chunks)
+
+
+def base_move_files(repo: str, old_base: str, base: str, token: str) -> list[str]:
+    """Files the base moved through between the reviewed base and this one.
+
+    One comparison call, and a failure only costs the note a section: the
+    worker still has the full diff.
+    """
+    if not old_base or old_base == base:
+        return []
+    try:
+        compare = gh_json(
+            ["api", f"repos/{repo}/compare/{old_base}...{base}"], token
+        )
+    except Exception as exc:
+        print(
+            f"WARN {repo}: compare {old_base[:7]}...{base[:7]}: {exc}",
+            file=sys.stderr,
+        )
+        return []
+    return sorted(
+        str(item.get("filename"))
+        for item in compare.get("files") or []
+        if item.get("filename")
+    )
+
+
+def rebase_note_applies(previous, status: str, base: str) -> bool:
+    """True when the head is a rebase of the reviewed head onto a newer base.
+
+    ``diverged`` alone is not enough: a force-pushed amendment also diverges
+    while its base never moved, and the note would claim a rebase that did not
+    happen. Both conditions are cheap and already in hand.
+    """
+    return (
+        previous is not None
+        and status == "diverged"
+        and str(previous["base"] or "") != ""
+        and str(previous["base"]) != base
+    )
+
+
+def contributed_lines(patch: str) -> dict[str, dict[str, list[str]]]:
+    """Lines the PR contributes per file, in order, split by side.
+
+    Both sides matter: a head that only changes which lines it deletes still
+    changed the contribution, and the note must not call that unchanged. Header
+    skipping is stateful — after the first ``@@`` every line is content, so a
+    removed line that happens to render as ``---…`` is kept.
+    """
+    files: dict[str, dict[str, list[str]]] = {}
+    current = None
+    in_hunk = False
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            current = line.split(" b/", 1)[-1]
+            files[current] = {"added": [], "removed": []}
+            in_hunk = False
+            continue
+        if current is None:
+            continue
+        if line.startswith("@@"):
+            in_hunk = True
+            continue
+        if not in_hunk:
+            continue
+        if line.startswith("+"):
+            files[current]["added"].append(line[1:].rstrip())
+        elif line.startswith("-"):
+            files[current]["removed"].append(line[1:].rstrip())
+    return files
+
+
+def rebase_note(
+    previous_head: str,
+    previous_base: str,
+    base: str,
+    previous_patch: str,
+    patch: str,
+    base_files: list[str],
+    limit: int = 80,
+) -> str:
+    """What a rebase did, so the worker re-reads the change and not the base drift.
+
+    A rebase cannot be expressed as ``previous_head..head``: that diff reverts
+    the old base and reapplies it, so the worker gets the whole PR again. The
+    honest substitute is to say which contributed lines actually changed and
+    which files the base moved through underneath it. Both sides are compared:
+    a head that only changes what it deletes changed the contribution too.
+    """
+    before = contributed_lines(previous_patch)
+    after = contributed_lines(patch)
+    changed: list[str] = []
+    empty = {"added": [], "removed": []}
+    for name in sorted(set(before) | set(after)):
+        old, new = before.get(name, empty), after.get(name, empty)
+        old_add, new_add = Counter(old["added"]), Counter(new["added"])
+        old_del, new_del = Counter(old["removed"]), Counter(new["removed"])
+        pairs: list[tuple[str, str]] = []
+        # An addition that left the change is gone; one that arrived is new.
+        # Counters, so one of two identical lines still shows up as a change.
+        pairs += [("-", line) for line in (old_add - new_add).elements()]
+        pairs += [("+", line) for line in (new_add - old_add).elements()]
+        # A deletion that left the change put the line back; a new one removes it.
+        pairs += [("+", line) for line in (old_del - new_del).elements()]
+        pairs += [("-", line) for line in (new_del - old_del).elements()]
+        if pairs:
+            changed.append(f"diff --git a/{name} b/{name}")
+            changed.extend(f"{marker}{line}" for marker, line in pairs)
+    lines = [
+        "# Rebase note",
+        "",
+        f"This head rebases the reviewed head `{previous_head[:12]}` onto "
+        f"`{base[:12]}`",
+        f"(the reviewed base was `{previous_base[:12]}`), so the two commits",
+        "diverge and there is no `delta.patch`. Review `diff.patch`: the full",
+        "base-to-head diff. The earlier review's findings and their ids are in",
+        "`previous-review.json`; carry the still-open ones forward unless this",
+        "head fixes them.",
+        "",
+    ]
+    if not changed:
+        lines.extend(
+            [
+                "## Contributed lines are unchanged",
+                "",
+                "The PR adds and removes exactly the same lines as before; only the",
+                "base moved. Re-check the earlier findings against the new",
+                "surroundings and report only what this base change makes wrong.",
+                "",
+            ]
+        )
+    else:
+        shown = changed[:limit]
+        lines.extend(
+            [
+                "## Contributed lines that changed",
+                "",
+                "A patch of the change itself: `-` is a line the change no longer",
+                "contains, `+` one it now does. Everything else is byte-identical",
+                "to what was reviewed before, so read these lines first.",
+                "",
+                "~~~diff",
+                *shown,
+                "~~~",
+                "",
+            ]
+        )
+        if len(changed) > limit:
+            lines.extend(
+                [f"{len(changed) - limit} further changed line(s) not shown.", ""]
+            )
+    if base_files:
+        shown = base_files[:20]
+        lines.extend(
+            ["## Files the base moved through", ""]
+            + [f"- `{name}`" for name in shown]
+            + (
+                [f"- … {len(base_files) - len(shown)} more"]
+                if len(base_files) > len(shown)
+                else []
+            )
+            + [""]
+        )
+    return "\n".join(lines)
 
 
 def ignore_reason(entry: dict, pr: dict) -> str | None:
@@ -292,6 +618,47 @@ def prune_repo_bundles(
                 db, row["repo"], row["pr"], row["head"], "stale", "bundle pruned"
             )
         shutil.rmtree(bundle, ignore_errors=True)
+        removed += 1
+    return removed
+
+
+def prune_done_bundles(
+    done_dir: Path,
+    db,
+    repo: str,
+    retain: int,
+) -> int:
+    """Bound ``review-done``: keep ``retain`` heads plus every reusable one.
+
+    Nothing pruned this directory before: it grew by about 100 bundles a day
+    while only ``review-in`` was cleaned. Two readers depend on it —
+    ``repo_context`` (the newest reviews of a repository) and ``reuse_bundle``
+    (the newest published head of a PR) — so the newest head of every PR stays
+    whatever its age.
+    """
+    if not done_dir.is_dir():
+        return 0
+    owner, name = repo.split("/", 1)
+    prefix = f"{owner}__{name}__"
+    protected = ledger.latest_published_bundles(db, repo)
+    try:
+        bundles = [
+            path
+            for path in done_dir.iterdir()
+            if path.is_dir() and path.name.startswith(prefix)
+        ]
+    except OSError:
+        return 0
+    bundles.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    removed = 0
+    kept = 0
+    for path in bundles:
+        if path.name in protected or kept < retain:
+            if path.name not in protected:
+                kept += 1
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        (done_dir / f"{path.name}.json").unlink(missing_ok=True)
         removed += 1
     return removed
 
@@ -489,6 +856,264 @@ def harden_bundle(root: Path) -> None:
         path.chmod(0o755 if path.is_dir() else 0o644)
 
 
+def ocr_settings(settings: dict | None, repo: str) -> dict | None:
+    """Return the OCR settings for this repo, or None when not enabled."""
+    cfg = (settings or {}).get("ocr")
+    if not isinstance(cfg, dict) or not cfg.get("enable"):
+        return None
+    if repo not in (cfg.get("repos") or []):
+        return None
+    return cfg
+
+
+def ocr_invocation(
+    cfg: dict, worktree: Path, base: str, head: str, out: Path, minutes: int
+) -> list[str]:
+    return [
+        cfg.get("binary", "ocr"),
+        "review",
+        "--repo",
+        str(worktree),
+        "--from",
+        base,
+        "--to",
+        head,
+        "--model",
+        cfg.get("model", "deepseek-v4.1-flash"),
+        "--effort",
+        cfg.get("effort", "low"),
+        "--timeout",
+        str(minutes),
+        "--format",
+        "json",
+        "--audience",
+        "agent",
+        "--output",
+        str(out),
+    ]
+
+
+def ocr_budget(cfg: dict, remaining: float | None = None) -> int:
+    """Seconds this wrapper allows one head, inside the run budget.
+
+    Two minutes of slack sit above the CLI's own budget, so it can write its
+    partial or final JSON before the kill, which would otherwise lose the pass
+    entirely.
+    """
+    budget = int(cfg.get("timeout_minutes", 15)) * 60 + 120
+    budget = min(budget, OCR_RUN_BUDGET_SECONDS - OCR_HEAD_OVERHEAD_SECONDS)
+    if remaining is not None:
+        budget = min(budget, int(remaining) - OCR_HEAD_OVERHEAD_SECONDS)
+    return budget
+
+
+def ocr_cli_minutes(cfg: dict, budget: int) -> int:
+    """Minutes to pass as ``--timeout`` for a wrapper allowance of ``budget``.
+
+    OCR applies the effort preset as review rounds, and its own budget is
+    documented as ``--timeout`` times those rounds, so the value handed over is
+    the allowance divided by the rounds. Dividing also keeps the CLI inside the
+    kill if the flag turns out to be absolute, so both readings are safe. The
+    two clamped cases matter: whatever prunes ``budget`` (the run cap or the
+    remaining run time) prunes this value with it.
+    """
+    rounds = OCR_EFFORT_ROUNDS.get(str(cfg.get("effort", "low")), 1)
+    return max(1, (int(budget) - 120) // (60 * max(1, rounds)))
+
+
+def keep_partial(out: Path, reason: str, worktree: Path, started: float, timeout: int) -> bool:
+    """Keep the candidates a short pass wrote. True when there were any."""
+    if not out.exists():
+        return False
+    try:
+        partial = json.loads(out.read_text())
+    except ValueError:
+        return False
+    candidates = len((partial.get("comments") if isinstance(partial, dict) else None) or [])
+    if not candidates:
+        return False
+    partial["status"] = "partial"
+    partial["message"] = (
+        f"{reason} (kept {candidates} candidate(s) from a partial pass)"
+    )
+    out.write_text(json.dumps(partial, indent=2) + "\n")
+    print(
+        f"WARN ocr {worktree.name}: {reason} kept={candidates} "
+        f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
+        file=sys.stderr,
+    )
+    return True
+
+
+def ocr_execute(cfg: dict, worktree: Path, base: str, head: str, out: Path, timeout: int) -> None:
+    """Run the candidate pass. A broken pass must never block the review.
+
+    A non-zero exit is not the same as no output: the CLI spends its budget on
+    per-file subtasks and writes what finished, so a truncated run usually
+    carries usable candidates. Keep them and record why the pass fell short
+    instead of replacing the result with an error stub.
+    """
+    started = time.monotonic()
+    minutes = ocr_cli_minutes(cfg, timeout)
+    print(
+        f"OCR start {worktree.name} head={head[:12]} budget={timeout}s",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        proc = subprocess.run(
+            ocr_invocation(cfg, worktree, base, head, out, minutes),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        detail = [
+            line
+            for line in (proc.stderr or proc.stdout or "").strip().splitlines()
+            if line.strip()
+        ]
+        if detail:
+            # The per-subtask reasons live above the last line; keep enough of
+            # them that a failure can be diagnosed from the journal.
+            for line in detail[-20:]:
+                print(f"OCR {worktree.name}: {line}", file=sys.stderr)
+        if proc.returncode != 0:
+            reason = detail[-1][:300] if detail else "non-zero exit"
+            if keep_partial(out, reason, worktree, started, timeout):
+                return
+            raise RuntimeError(reason)
+        if not out.exists():
+            raise RuntimeError("no output written")
+        json.loads(out.read_text())
+        print(
+            f"OCR done {worktree.name} head={head[:12]} "
+            f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
+            file=sys.stderr,
+            flush=True,
+        )
+    except Exception as exc:
+        # A wrapper timeout kills the CLI, but whatever it wrote before the kill
+        # is still on disk: keep it for the same reason a non-zero exit is kept.
+        if keep_partial(out, str(exc), worktree, started, timeout):
+            return
+        out.write_text(
+            json.dumps(
+                {
+                    "status": "error",
+                    "message": f"{exc} (elapsed {int(time.monotonic() - started)}s of {timeout}s)",
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        print(
+            f"WARN ocr {worktree.name}: {exc} "
+            f"elapsed={int(time.monotonic() - started)}s/{timeout}s",
+            file=sys.stderr,
+        )
+
+
+def git_auth_env(token: str) -> dict:
+    """Private-repo fetch without putting the token in argv."""
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+    }
+
+
+def ocr_prepare(args, repo: str, base: str, head: str, token: str) -> tuple[Path, Path]:
+    """Fetch base and head into a per-repo bare cache; return a detached worktree."""
+    owner, name = repo.split("/", 1)
+    cache = Path(args.data_dir) / "repo-cache" / f"{owner}__{name}.git"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    if not (cache / "HEAD").exists():
+        subprocess.run(["git", "init", "--bare", "--quiet", str(cache)], check=True)
+        subprocess.run(
+            ["git", "-C", str(cache), "remote", "add", "origin",
+             f"https://github.com/{repo}.git"],
+            check=True,
+        )
+    env = tokens.gh_env(token)
+    env.update(git_auth_env(token))
+    subprocess.run(
+        ["git", "-C", str(cache), "fetch", "--quiet", "--no-tags", "origin", head, base],
+        check=True,
+        env=env,
+        timeout=300,
+    )
+    home = Path(args.data_dir) / "ocr-home"
+    home.mkdir(parents=True, exist_ok=True)
+    worktree = Path(tempfile.mkdtemp(prefix="ocr-", dir=str(home)))
+    subprocess.run(
+        ["git", "-C", str(cache), "worktree", "add", "--quiet", "--detach", str(worktree), head],
+        check=True,
+        env=env,
+        timeout=120,
+    )
+    return cache, worktree
+
+
+def ocr_candidates(args, repo: str, base: str, head: str, bundle: Path, token: str) -> None:
+    """Write `ocr.json` into the bundle when this repo opts in."""
+    cfg = ocr_settings({"ocr": getattr(args, "ocr", None)}, repo)
+    if cfg is None:
+        return
+    deadline = getattr(args, "ocr_deadline", None)
+    remaining = None if deadline is None else deadline - time.monotonic()
+    reserve = OCR_HEAD_OVERHEAD_SECONDS + 3 * 60
+    if remaining is not None and remaining < reserve:
+        (bundle / "ocr.json").write_text(
+            json.dumps(
+                {"status": "skipped", "message": "OCR run budget exhausted"},
+                indent=2,
+            )
+            + "\n"
+        )
+        return
+    cache = None
+    worktree = None
+    try:
+        cache, worktree = ocr_prepare(args, repo, base, head, token)
+        remaining = None if deadline is None else deadline - time.monotonic()
+        timeout = ocr_budget(cfg, remaining)
+        if timeout < 3 * 60:
+            raise TimeoutError("OCR run budget exhausted during preparation")
+        ocr_execute(cfg, worktree, base, head, bundle / "ocr.json", timeout)
+    except Exception as exc:
+        (bundle / "ocr.json").write_text(
+            json.dumps({"status": "error", "message": str(exc)[:500]}, indent=2) + "\n"
+        )
+        print(f"WARN ocr {repo}#{head[:7]}: {exc}", file=sys.stderr)
+    finally:
+        if worktree is not None:
+            subprocess.run(
+                ["git", "-C", str(cache), "worktree", "remove", "--force", str(worktree)],
+                capture_output=True,
+            )
+            shutil.rmtree(worktree, ignore_errors=True)
+
+
+def previous_review_packet(data_dir: Path, previous) -> Path | None:
+    """The published review JSON of the previously reviewed head, if it survives.
+
+    The publisher renders its JSON into a PR comment, so the finding text and
+    the stable ids only exist in that packet. A worker carrying open findings
+    forward needs them; retention keeps the newest published head of every PR
+    for exactly this reason.
+    """
+    try:
+        bundle = ledger.bundle_id(
+            str(previous["repo"]), int(previous["pr"]), str(previous["head"])
+        )
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    path = data_dir / "review-done" / f"{bundle}.json"
+    return path if path.is_file() else None
+
+
 def reuse_bundle(
     args,
     db,
@@ -648,6 +1273,12 @@ def build_bundle(
         )
         if reused is not None:
             return reused
+    delta = None
+    compare_status = ""
+    if previous is not None and previous["diff_hash"] != digest:
+        compare_status, delta = compare_delta(
+            repo, str(previous["head"]), head, token
+        )
 
     tmp = target.with_name(target.name + ".tmp")
     if tmp.exists():
@@ -669,6 +1300,36 @@ def build_bundle(
         )
         (tmp / "meta.json").write_text(json.dumps(view, indent=2) + "\n")
         (tmp / "diff.patch").write_bytes(diff)
+        packet = previous_review_packet(Path(args.data_dir), previous)
+        if delta is not None:
+            (tmp / "delta.patch").write_text(delta)
+        elif rebase_note_applies(previous, compare_status, base):
+            # A rebase: no delta exists (the two commits diverge), but the
+            # worker can still be told what actually changed. Without this it
+            # re-reads the whole PR because the base moved. Without the earlier
+            # patch there is nothing to compare against, so say nothing rather
+            # than claim everything else is unchanged.
+            previous_patch = (
+                Path(args.data_dir)
+                / "review-done"
+                / ledger.bundle_id(repo, number, str(previous["head"]))
+                / "diff.patch"
+            )
+            if previous_patch.is_file():
+                (tmp / "rebase.md").write_text(
+                    rebase_note(
+                        str(previous["head"]),
+                        str(previous["base"] or ""),
+                        base,
+                        previous_patch.read_text(errors="ignore"),
+                        diff.decode(errors="ignore"),
+                        base_move_files(
+                            repo, str(previous["base"] or ""), base, token
+                        ),
+                    )
+                )
+        if (delta is not None or (tmp / "rebase.md").exists()) and packet is not None:
+            shutil.copyfile(packet, tmp / "previous-review.json")
         for name, endpoint in (
             ("reviews.json", "reviews"),
             ("review_comments.json", "comments"),
@@ -708,27 +1369,53 @@ def build_bundle(
 
         skills = fetch_skills(repo, base, tmp / "skills", token)
         docs = fetch_docs(repo, base, tmp / "docs", token)
-        (tmp / "request.md").write_text(
-            "\n".join(
-                [
-                    "# Review request",
-                    "",
-                    f"Bundle: `{bid}`",
-                    f"Repository: `{repo}`",
-                    f"PR: `{number}`",
-                    f"Base: `{base}`",
-                    f"Head: `{head}`",
-                    f"Skills fetched: {skills}",
-                    f"Docs fetched: {docs}",
-                    "",
-                    "Use the `cr-pr` skill.",
-                    "Read `repo-context.md` for earlier reviews of this repository only.",
-                    f"Write the review JSON to `/opt/data/review-out/{bid}.json`.",
-                    "Do not post to GitHub. Do not modify the PR or the bundle.",
-                    "",
-                ]
-            )
-        )
+        request = [
+            "# Review request",
+            "",
+            f"Bundle: `{bid}`",
+            f"Repository: `{repo}`",
+            f"PR: `{number}`",
+            f"Base: `{base}`",
+            f"Head: `{head}`",
+            f"Skills fetched: {skills}",
+            f"Docs fetched: {docs}",
+            "",
+            "Use the `cr-pr` skill.",
+            "Read `repo-context.md` for earlier reviews of this repository only.",
+        ]
+        if delta is not None:
+            request += [
+                "",
+                f"This head extends `{str(previous['head'])[:12]}`, which already has "
+                "a published review.",
+                "Review `delta.patch`: the changes since that reviewed head. Open "
+                "`diff.patch` only when a delta hunk is unintelligible without "
+                "surrounding code.",
+            ]
+            if (tmp / "previous-review.json").exists():
+                request.append(
+                    "The prior review's findings with their stable ids are in "
+                    "`previous-review.json`: carry the still-open ones forward "
+                    "unless this delta fixes them."
+                )
+        if (tmp / "rebase.md").exists():
+            request += [
+                "",
+                "This head is a rebase. Read `rebase.md` first: it names the "
+                "contributed lines that changed and the files the base moved "
+                "through underneath them.",
+                "Do not re-report a finding the earlier review already made, and "
+                "do not report base drift as a defect in this change.",
+            ]
+        request += [
+            "",
+            f"Write the review JSON to `/opt/data/review-out/{bid}.json`.",
+            "Do not post to GitHub. Do not modify the PR or the bundle.",
+            "",
+        ]
+        (tmp / "request.md").write_text("\n".join(request))
+        if (tmp / "diff.patch").stat().st_size > 0:
+            ocr_candidates(args, repo, base, head, tmp, token)
         (tmp / ".ready").write_text(now() + "\n")
         harden_bundle(tmp)
         tmp.replace(target)
@@ -754,11 +1441,26 @@ def main() -> int:
     parser.add_argument("--ledger", default=None)
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--retry-after-minutes", type=int, default=45)
+    parser.add_argument(
+        "--settle-minutes",
+        type=int,
+        default=0,
+        help="Skip a new head until it has been stable this long (0 disables)",
+    )
+    parser.add_argument(
+        "--retain-bundles",
+        type=int,
+        default=0,
+        help="Heads kept per repository in review-done (0 keeps everything)",
+    )
     args = parser.parse_args()
 
     config = tokens.load_config(args.config)
     settings = tokens.load_settings(args.config)
     review_drafts = bool(settings.get("review_drafts", True))
+    args.ocr = settings.get("ocr")
+    if (args.ocr or {}).get("enable") and (args.ocr or {}).get("repos"):
+        args.ocr_deadline = time.monotonic() + OCR_RUN_BUDGET_SECONDS
     state_dir = Path(args.state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     state_path = state_dir / "state.json"
@@ -782,10 +1484,17 @@ def main() -> int:
     markers = backfill_markers(db, marker_dir, state_path)
     in_dir.mkdir(parents=True, exist_ok=True)
     (Path(args.data_dir) / "review-out").mkdir(parents=True, exist_ok=True)
+    done_dir = Path(args.data_dir) / "review-done"
+    settle_path = state_dir / "settle.json"
+    settle = load_settle(settle_path)
+    settle_active: dict = {}
 
     requested = 0
     pruned = 0
     closed = 0
+    retained = 0
+    settled = 0
+    waiting = 0
     for entry in config:
         repo = entry["repo"]
         try:
@@ -880,16 +1589,38 @@ def main() -> int:
                     if age < args.retry_after_minutes * 60:
                         continue
                     ledger.requeue(db, repo, pr["number"], head)
+            else:
+                if not settle_gate(
+                    settle, settle_active, key, head, args.settle_minutes
+                ):
+                    print(f"SETTLE {key}")
+                    settled += 1
+                    continue
+            explicit = settle_explicit(
+                settle_active.get(key) if row is None else settle.get(key)
+            )
+            ready, why = checks_ready(repo, head, token)
+            if not ready and not explicit:
+                print(f"WAIT-CHECKS {key} ({why})")
+                waiting += 1
+                continue
             try:
                 if build_bundle(args, entry, pr, db, token):
                     requested += 1
             except Exception as exc:  # keep the other PRs moving
                 print(f"ERROR {key}: {exc}", file=sys.stderr)
 
+        if args.retain_bundles > 0:
+            retained += prune_done_bundles(
+                done_dir, db, repo, args.retain_bundles
+            )
+
+    save_settle(settle_path, settle_active)
     db.close()
     lock.close()
     print(
         f"requested={requested} pruned={pruned} closed={closed} "
+        f"settled={settled} waiting={waiting} retained={retained} "
         f"markers={markers} moved={marker_moves} migrated={migrated}"
     )
     return 0

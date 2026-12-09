@@ -115,6 +115,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not errors, errors
     assert "No new P1/P2 findings" in pub.render(parsed, parsed["repo"])
 
+    # The comment is the human surface, not the audit trail: validation stays in
+    # the packet, limits are posted because they qualify the verdict.
+    parsed, errors = pub.validate(review())
+    assert not errors, errors
+    body = pub.render(parsed, parsed["repo"])
+    assert "Validation" not in body, "validation must not be posted"
+    assert "Compared the diff with the source." not in body
+    assert "**Limits:** No build." in body, "limits must still be posted"
+    approval = pub.render(dict(parsed, limits=[]), parsed["repo"])
+    assert "Limits" not in approval
+    assert len(approval) < 1200, f"an approval comment must stay terse: {len(approval)}"
+
     # Leases live in a ledger; the agent never needs write access to review-in.
     review_in = tmp / "in"
     review_out = tmp / "out"
@@ -149,6 +161,10 @@ with tempfile.TemporaryDirectory() as tmp:
     ledger.record(db, "ErikBPF/aster", 10, "b" * 40, "", newer.name)
 
     assert claim() == f"CLAIM {newer.name}", "a newer head supersedes the older one"
+    row = ledger.get(db, "ErikBPF/aster", 10, "b" * 40)
+    assert (
+        row["lease_expires"] - row["updated_at"] == 900
+    ), "default lease is 15 minutes"
     assert claim() == "NO_CLAIM", "each worker gets a distinct head"
 
     db.execute(
@@ -157,6 +173,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (
         claim("--claim-ttl", "1") == f"CLAIM {newer.name}"
     ), "expired lease is reclaimable"
+    row = ledger.get(db, "ErikBPF/aster", 10, "b" * 40)
+    assert (
+        row["lease_expires"] - row["updated_at"] == 1
+    ), "explicit TTL overrides the default"
 
     # A head is never reviewed twice after it published.
     ledger.finish(db, "ErikBPF/aster", 10, "a" * 40, "published")
@@ -835,7 +855,21 @@ assert "refusing to mutate jobs" in bootstrap, "failed cron list must not create
 module = (ROOT / "modules/hosts/discovery/hermes-pr-review.nix").read_text()
 assert "pkgs.gawk" in module, "bootstrap parses cron list with awk; it must ship"
 assert "ledgerDir" in module, "reviews are leased in the ledger"
-assert 'ExecStartPost = "${dispatch}' in module, "new bundles dispatch workers immediately"
+assert 'ExecStartPost = "${dispatch}' not in module, (
+    "dispatch collides with the ticker: the ticker claim is lost and the "
+    "execution is recorded failed"
+)
+assert "hermes-pr-review-dispatch" not in module, (
+    "the Hermes ticker owns the worker schedule"
+)
+assert 'default = "*/2 * * * *";' in module, "worker jobs fire every collect interval"
+assert "workerModel" in module and "WORKER_MODEL" in module, (
+    "hermes skips an unpinned job when the global model drifts; the worker must pin it"
+)
+assert "pin=(--model" in bootstrap, "the pin must reach cron create and cron edit"
+assert bootstrap.count('"${pin[@]}"') == 2, "create and edit must both pin the model"
+assert "--settle-minutes" in module and "--retain-bundles" in module
+assert "hermes-pr-review-metrics" in module, "queue depth must be scrapeable"
 assert "review-claims" not in module, "file claims are replaced by ledger leases"
 assert 'collectInterval = lib.mkOption {' in module and 'default = "2min";' in module
 assert 'max="$PARALLELISM"' in bootstrap
@@ -845,6 +879,9 @@ assert 'if [ -n "$old_id" ]; then' in bootstrap, "legacy job must be retired unc
 
 agents = (ROOT / "modules/hosts/discovery/hermes-agents.nix").read_text()
 assert 'agent.disabled_toolsets = ["memory" "session_search"];' in agents
+assert "docs_search = {" not in agents, "the docs-search MCP server is not deployed"
+soul = (ROOT / "modules/hosts/discovery/daedalus-SOUL.md").read_text()
+assert "docs-search" not in soul, "the SOUL must not name a tool the config drops"
 assert "memory_enabled = false;" in agents
 assert "user_profile_enabled = false;" in agents
 

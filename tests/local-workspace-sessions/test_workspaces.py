@@ -1,4 +1,4 @@
-"""Behavior bindings for independent desktop tmux sessions."""
+"""Behavior bindings for desktop windows attached to Kepler tmux sessions."""
 import importlib.util
 import fcntl
 import json
@@ -24,46 +24,18 @@ SESSION_NAMES = [f"{prefix}{i}" for prefix, _, _ in PROJECTS.values() for i in r
 class NativeCommands:
     def __init__(self):
         self.calls = []
-        self.sessions = {}
         self.workspace = 1
-        self.unready = 0
-        self.fail_create = False
         self.clients = []
         self.focus = "0xoriginal"
         self.direction = "r"
         self.hide_windows = False
-        self.run_shells = []
 
     def run(self, argv, **kwargs):
         argv = list(argv)
         self.calls.append(argv)
         assert not kwargs.get("shell"), "Commands require argv"
         status, output = 0, ""
-        if argv[0] == "tmux":
-            assert argv[1:4] == ["-N", "-L", "workspace-desktop"], "Never autostart or use the user's tmux server"
-            args = argv[4:]
-            if args == ["show-options", "-s", "exit-empty"]:
-                if self.unready:
-                    self.unready -= 1
-                    status = 1
-                output = "exit-empty off"
-            elif args[0] == "has-session":
-                assert args[1] == "-t" and args[2].startswith("="), "Session target must be exact"
-                status = int(args[2][1:] not in self.sessions)
-            elif args[0] == "new-session":
-                if self.fail_create:
-                    status = 1
-                else:
-                    name = args[args.index("-s") + 1]
-                    assert name not in self.sessions, "Existing sessions must not be changed"
-                    self.sessions[name] = {"panes": 1, "argv": args}
-            elif args[0] == "run-shell":
-                self.run_shells.append(args[1])
-            else:
-                raise AssertionError(f"Unexpected tmux mutation: {args}")
-        elif argv[0] == "herdr":
-            raise AssertionError("Desktop sessions now belong to tmux")
-        elif argv[0] == "hyprctl":
+        if argv[0] == "hyprctl":
             if argv[-1] == "clients":
                 output = json.dumps(self.clients)
             elif argv[-1] == "activewindow":
@@ -79,7 +51,11 @@ class NativeCommands:
                         self.direction = message.split()[1]
             else:
                 output = json.dumps({"id": self.workspace})
-        elif argv[:3] == ["systemctl", "--user", "start"] and not self.hide_windows:
+        elif argv[:3] == ["systemctl", "--user", "import-environment"]:
+            pass
+        elif argv[:3] == ["systemctl", "--user", "start"] and self.hide_windows:
+            pass
+        elif argv[:3] == ["systemctl", "--user", "start"]:
             for unit in argv[3:]:
                 name = unit.removeprefix("desktop-window-").removesuffix(".service")
                 cls = "com.pastelariadev." + name
@@ -94,6 +70,8 @@ class NativeCommands:
                 client = {"class": cls, "address": f"0x{len(self.clients)+1}", "workspace": {"id": workspace}, "size": size, "floating": False}
                 self.clients.append(client)
                 self.focus = client["address"]
+        else:
+            pass
         if status and kwargs.get("check"):
             raise subprocess.CalledProcessError(status, argv, stderr="native command failed")
         return subprocess.CompletedProcess(argv, status, output, "native command failed" if status else "")
@@ -103,77 +81,34 @@ class WorkspaceBehavior(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.config = {"shell": "/bin/sh", "resurrect": "/nix/store/resurrect",
-                       "resurrectDir": str(Path(self.temp.name) / "resurrect"), "projects": []}
+        self.config = {"remoteHome": "/home/erik", "projects": []}
         for name, (prefix, workspace, workspaces) in PROJECTS.items():
             directory = Path(self.temp.name) / (name + " project")
             directory.mkdir()
             self.config["projects"].append(dict(
-                name=name, directory=str(directory), workspaces=workspaces,
-                workspace=workspace, prefix=prefix, count=8))
+                name=name, directory=str(directory), remoteDirectory="/compute/" + name + " project",
+                workspaces=workspaces, workspace=workspace, prefix=prefix, count=8))
         self.native = NativeCommands()
         self.addCleanup(patch.stopall)
         patch("subprocess.run", side_effect=lambda *a, **kw: self.native.run(*a, **kw)).start()
         patch("time.sleep").start()
 
-    def commands(self, name):
-        return [call[4:] for call in self.native.calls if call[0] == "tmux" and call[4] == name]
+    def test_each_window_session_attaches_the_matching_kepler_session(self):
+        for project, name in APP.sessions(self.config):
+            with self.subTest(session=name), patch.object(APP.os, "execvp") as execute:
+                APP.attach(self.config, name)
+            command = execute.call_args.args[1]
+            self.assertEqual(command[:3], ["ssh", "-t", "kepler"])
+            self.assertIn(f"directory={shlex.quote(project['remoteDirectory'])}", command[3])
+            self.assertIn(f"tmux -N new-session -A -s {shlex.quote(name)}", command[3])
+            self.assertIn("kepler-tmux-defaults", command[3])
+            self.assertIn('-c "$directory"', command[3])
 
-    def test_sixteen_independent_sessions_with_one_pane_each(self):
-        for name in SESSION_NAMES:
-            APP.bootstrap(self.config, name)
-        self.assertEqual(set(self.native.sessions), set(SESSION_NAMES))
-        self.assertTrue(all(session["panes"] == 1 for session in self.native.sessions.values()))
-        creates = self.commands("new-session")
-        self.assertEqual(len(creates), 16)
-        for argv in creates:
-            self.assertIn("-d", argv)
-            name = argv[argv.index("-s") + 1]
-            directory = next(p["directory"] for p in self.config["projects"] if name.startswith(p["prefix"]))
-            self.assertEqual(argv[argv.index("-c") + 1], directory)
-            self.assertEqual(argv[argv.index("-c") + 2:], [])
-
-    def test_existing_customized_session_is_preserved(self):
-        self.native.sessions["l1"] = {"panes": 7, "cwd": "/changed"}
-        APP.bootstrap(self.config, "l1")
-        self.assertEqual(self.commands("new-session"), [])
-        self.assertEqual(self.native.sessions["l1"], {"panes": 7, "cwd": "/changed"})
-        self.assertEqual(self.commands("has-session"), [["has-session", "-t", "=l1"]])
-
-    def test_creation_failure_preserves_other_sessions(self):
-        self.native.sessions["l2"] = {"panes": 1}
-        self.native.fail_create = True
-        with self.assertRaises(subprocess.CalledProcessError):
-            APP.bootstrap(self.config, "l1")
-        self.assertEqual(self.native.sessions, {"l2": {"panes": 1}})
-
-    def test_foreign_session_environment_does_not_select_other_server(self):
-        with patch.dict(os.environ, {"TMUX": "/tmp/foreign,123,0", "HERDR_SESSION": "foreign"}):
-            APP.bootstrap(self.config, "l1")
-            self.assertTrue(self.native.calls)
-            for call in self.native.calls:
-                self.assertEqual(call[:4], ["tmux", "-N", "-L", "workspace-desktop"])
-            self.assertEqual(os.environ["TMUX"], "/tmp/foreign,123,0")
-
-    def test_missing_directory_fails_before_rpc(self):
-        Path(self.config["projects"][0]["directory"]).rmdir()
-        with self.assertRaises(FileNotFoundError):
-            APP.bootstrap(self.config, "w1")
-        self.assertEqual(self.native.calls, [])
-
-    def test_readiness_precedes_creation(self):
-        self.native.unready = 2
-        APP.bootstrap(self.config, "l1")
-        self.assertEqual(len(self.commands("show-options")), 3)
-        self.assertEqual(len(self.native.sessions), 1)
-
-    def test_readiness_failure_is_bounded(self):
-        self.native.unready = 1000
-        with self.assertRaises(subprocess.CalledProcessError):
-            APP.bootstrap(self.config, "l1")
-        self.assertGreater(len(self.native.calls), 1)
-        self.assertLess(len(self.native.calls), 1000)
-        self.assertEqual(self.native.sessions, {})
+    def test_unknown_session_never_starts_ssh(self):
+        with patch.object(APP.os, "execvp") as execute:
+            with self.assertRaises(StopIteration):
+                APP.attach(self.config, "x1")
+        execute.assert_not_called()
 
     def test_route_terminal_applications_at_workspace_boundaries(self):
         """Route new desktop terminal applications, including Yazi's explicit root."""
@@ -202,9 +137,6 @@ class WorkspaceBehavior(unittest.TestCase):
 
     def test_remote_picker_follows_same_workspace_boundaries(self):
         self.assertTrue(hasattr(APP, "remote"), "workspace-aware remote route is missing")
-        self.config["remoteHome"] = "/home/erik"
-        for project in self.config["projects"]:
-            project["remoteDirectory"] = "/compute/" + project["name"] + " project"
         for workspace in [-99, -1, 0, *range(1, 14)]:
             self.native.workspace = workspace
             with self.subTest(workspace=workspace), patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "test"}), patch.object(APP.os, "execvp") as execute:
@@ -216,7 +148,6 @@ class WorkspaceBehavior(unittest.TestCase):
 
     def test_remote_without_hyprland_uses_home_and_does_not_probe_desktop(self):
         self.assertTrue(hasattr(APP, "remote"), "workspace-aware remote route is missing")
-        self.config["remoteHome"] = "/home/erik"
         with patch.dict(os.environ, {}, clear=True), patch.object(APP.os, "execvp") as execute:
             APP.remote(self.config)
         self.assertEqual(self.native.calls, [])
@@ -283,25 +214,93 @@ class WorkspaceBehavior(unittest.TestCase):
         self.assertFalse(any("dispatch" in call for call in self.native.calls))
         self.assertTrue(all(client["workspace"]["id"] == 9 for client in self.native.clients))
 
-    def test_save_runs_resurrect_inside_the_desktop_server(self):
-        APP.save(self.config)
-        self.assertEqual(self.native.run_shells, ["/nix/store/resurrect/scripts/save.sh"])
-        self.assertEqual(self.native.calls[0][:4], ["tmux", "-N", "-L", "workspace-desktop"])
 
-    def test_save_without_server_does_not_autostart(self):
-        self.native.unready = 1
-        APP.save(self.config)
-        self.assertEqual(self.native.run_shells, [])
+class RemoteCommand(unittest.TestCase):
+    def run_remote(self, states, server_ready=False, create_directory=True, start_status=0):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        binaries = root / "bin"
+        binaries.mkdir()
+        state_file = root / "states"
+        state_file.write_text("\n".join(states) + "\n")
+        server_ready_file = root / "server-ready"
+        if server_ready:
+            server_ready_file.touch()
+        calls = root / "calls"
+        calls.touch()
+        stubs = {
+            "systemctl": f'''#!/bin/sh
+echo "systemctl $*" >> {calls}
+if [ "$1" = "--user" ]; then
+  if [ {start_status} -eq 0 ]; then touch {server_ready_file}; fi
+  exit {start_status}
+fi
+if [ "$1" = "is-active" ]; then
+  state=$(head -n1 {state_file})
+  tail -n +2 {state_file} > {state_file}.next && mv {state_file}.next {state_file}
+  printf '%s\\n' "$state"
+  [ "$state" = active ] && exit 0
+  exit 3
+fi
+exit 0
+''',
+            "tmux": f'''#!/bin/sh
+echo "tmux $*" >> {calls}
+if [ "$1" = "-N" ] && [ "$2" = "list-sessions" ]; then
+  [ -f {server_ready_file} ] && exit 0
+  exit 1
+fi
+exit 0
+''',
+            "sleep": "#!/bin/sh\nexit 0\n",
+        }
+        for name, text in stubs.items():
+            path = binaries / name
+            path.write_text(text)
+            path.chmod(0o700)
+        project = dict(name="work", remoteDirectory=str(root / "project"))
+        if create_directory:
+            (root / "project").mkdir()
+        environment = {**os.environ, "PATH": str(binaries) + os.pathsep + os.environ["PATH"]}
+        result = subprocess.run(["sh", "-c", APP.remote_command(project, "w1")],
+                                env=environment, capture_output=True, text=True)
+        return result, calls.read_text().splitlines()
 
-    def test_restore_without_snapshot_does_nothing(self):
-        APP.restore(self.config)
-        self.assertEqual(self.native.calls, [])
+    def test_waits_through_queued_and_activating_defaults(self):
+        result, calls = self.run_remote(["inactive", "activating", "active"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[0], "systemctl is-active kepler-tmux-defaults")
+        self.assertEqual(calls.count("systemctl is-active kepler-tmux-defaults"), 3)
+        self.assertIn("systemctl --user start kepler-tmux.service", calls)
+        self.assertTrue(calls[-1].startswith("tmux -N new-session -A -s w1 -c "), calls[-1])
 
-    def test_restore_replays_snapshot_before_windows(self):
-        Path(self.config["resurrectDir"]).mkdir()
-        (Path(self.config["resurrectDir"]) / "last").write_text("snapshot")
-        APP.restore(self.config)
-        self.assertEqual(self.native.run_shells, ["/nix/store/resurrect/scripts/restore.sh"])
+    def test_failed_defaults_fail_promptly_without_starting_a_server(self):
+        result, calls = self.run_remote(["failed"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Kepler tmux defaults are not ready: failed", result.stderr)
+        self.assertNotIn("systemctl --user start kepler-tmux.service", calls)
+        self.assertFalse(any(call.startswith("tmux") for call in calls))
+
+    def test_refuses_a_missing_project_directory_after_defaults_are_active(self):
+        result, calls = self.run_remote(["active"], create_directory=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Kepler project directory is unavailable", result.stderr)
+        self.assertEqual([call for call in calls if call.startswith("tmux")], [])
+
+    def test_ready_server_still_starts_managed_service_before_attach(self):
+        result, calls = self.run_remote(["active"], server_ready=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("systemctl --user start kepler-tmux.service", calls)
+        start = calls.index("systemctl --user start kepler-tmux.service")
+        attach = next(i for i, call in enumerate(calls) if call.startswith("tmux -N new-session -A -s w1"))
+        self.assertLess(start, attach)
+
+    def test_failed_managed_start_exits_before_attach(self):
+        result, calls = self.run_remote(["active"], start_status=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Kepler tmux server did not start", result.stderr)
+        self.assertFalse(any(call.startswith("tmux -N new-session") for call in calls))
 
 
 if __name__ == "__main__":

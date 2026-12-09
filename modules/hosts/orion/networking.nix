@@ -11,7 +11,9 @@ _: {
       firewall = {
         enable = true;
         checkReversePath = "loose";
-        interfaces.tailscale0.allowedTCPPorts = [8085 8087];
+        # 8085/8087 closed 2026-11-25 — retrieval stack retired, no consumer.
+        interfaces.tailscale0.allowedTCPPorts = [];
+        # 9000 was Orion's ASR service; ASR stays on Kepler (2026-11-28).
         allowedTCPPorts = [
           8080 # llama.cpp (LiteLLM routes here)
           8081

@@ -1,6 +1,12 @@
 # Kepler session picker
 
-**Status:** PR #512 merged and activated; live listing regression found and fixed, follow-up rollout pending.
+**Status:** Picker and reboot-persistence history is recorded below. Boot defaults have a separate [current RV report](boot-defaults-rv.md); deployment remains pending.
+
+The current boot-default change provides `l1`–`l10` for homelab and `w1`–`w10`
+for dataplatform through the existing managed tmux server. The RV report records
+review findings, final validation and the distinction between new plain shells
+and existing snapshot restoration. Dated sections below retain their original
+evidence and rollout status.
 
 ## Outcome and decisions
 
@@ -28,7 +34,8 @@ Identify sessions by tmux IDs, not names or folder basenames; optional folder
 filtering uses canonical full paths. No session registry, filesystem crawling,
 automatic agent launch or forwarding-policy change is needed. Kepler enables
 tmux and Ghostty terminfo. Existing lingering and `KillUserProcesses=false`
-support disconnect persistence; host reboot persistence remains out of scope.
+support disconnect persistence. Host reboot persistence is added separately by
+`kepler-tmux-persistence`; activation is tracked in the 2026-11-23 section.
 
 ## Evidence and revision
 
@@ -157,3 +164,68 @@ tests to skip on runners without it. The workflow now builds the same tmux
 package as the adjacent workspace smoke step and adds it to PATH for the picker
 suite. This verified finding is fixed rather than waived; CI must execute all
 13 picker tests. The production closure is unchanged by this workflow repair.
+
+
+## TTY passthrough and dev tool set — 2026-11-22
+
+`sk <arguments>` now passes `-o RequestTTY=yes` to SSH only when both standard
+input and standard output are terminals, so full-screen commands receive a TTY
+without changing redirected output. Before this, `sk btop` failed with
+`ERROR: Failed to get size of terminal!`. The 7 focused launcher tests and the
+full 39-test workspace suite pass, and a live local PTY rendered `btop` through
+`sk`. Endeavour's Home Manager activation is active.
+
+Ordinary Kepler imports the new `kepler-devtools` module: the existing
+`dev-python`, `dev-javascript`, `dev-go`, `dev-java`, `dev-dotnet`, `dev-paths`
+and `dev-nix-ld` modules, plus nvim, codex, opencode, claude-code, goose, herdr,
+tuicr, hermes-agent, pi and deepseek-harness in Home Manager. It imports
+`opencode-client` and `hermes-client`, so the agent CLIs receive the same
+`/run/secrets/opencode/*` and Hermes client keys as Endeavour. The three added
+harnesses were activated on Kepler generation 150 after the 2026-11-22 switch;
+`hermes`, `pi`, `pi-harness`, `dsh` and `dsh-tui` resolve, and the Hermes client
+key is readable. `dsh-tui` still requires the user's secretspec keyring setup.
+The recovery host keeps the smaller shared `kepler-development` module.
+Activation returned with no failed units, both ZFS pools online, all six
+MicroVMs running, and the new toolchain on PATH.
+
+The unreachable interval during rollout was not caused by this switch.
+`journalctl -b -1` records `sudo ... systemctl reboot` at 17:16:56, shutdown
+completion at 17:21:27, and the next boot at 17:29. The host returned on the
+same new generation with Home Manager active; no separate tracking issue is
+needed for the switch itself.
+
+## Kepler ol/ow backends — 2026-11-23
+
+Kepler imports the shared `desktop-workspaces` backend with its graphical
+windows disabled. `ol` and `ow` point at the two local three-level OpenCode
+servers, rooted at `/fast/compute/erik/Documents/erik/homelab` and
+`/fast/compute/erik/Documents/nstech/dataplatform`. Only the two backend
+services are enabled; desktop tmux and window units are not started. On
+generation 150 both backends are active on `127.0.0.1:4096` and `:4097`, return
+HTTP 200, and `sk ol --help` / `sk ow --help` work from Endeavour. Kepler's
+compose profile sets `systemd.user.startServices = false` in
+`modules/server/orchestration.nix` so compose stacks do not start inside a
+switch, so the two units were started explicitly; they are enabled for the next
+boot. A live provider request is still not asserted.
+
+## Kepler tmux reboot persistence — 2026-11-23
+
+The `kepler-tmux-persistence` module adds a default-socket tmux server under
+the lingering user manager, restores the last resurrect snapshot before
+`sk`/`tmux-resume` lists sessions, and saves every five minutes and when the
+server stops. It uses the default socket, so `sk` behavior is unchanged. On
+generation 150 the existing `ol1` server caused the unit to skip without
+failure, the save service wrote a snapshot under
+`~/.local/share/tmux/resurrect-kepler`, and `sk` still lists `ol1`. A live
+reboot restore remains to be exercised.
+
+## Shared Erik profile and offline identity — 2026-11-23
+
+`profile-erik` now owns the shared non-GUI agent/editor toolchain on Endeavour
+and Kepler; `profile-desktop` adds GUI modules and `kepler-devtools` adds the
+compute paths and OpenCode backends. SSH private keys and the sops age key stay
+in `profile-base`: `~/.ssh/id_ed25519` and `id_rsa` remain sops-rendered mode
+0400 and are not Vault templates. SecretSpec remains the env path and the vault
+agent remains available for future file rendering, with Vault absent from the
+SSH key path. The `erik-profile` regression test asserts sops ownership and
+shared package coverage on both hosts.
