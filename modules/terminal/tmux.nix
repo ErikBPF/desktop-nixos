@@ -109,13 +109,15 @@ _: {
       historyLimit = 50000;
       terminal = "tmux-256color";
       extraConfig = ''
-        # Pass 24-bit truecolor through from the outer terminal so
-        # zsh-syntax-highlighting's fg=#hex styles render inside tmux.
-        set -ga terminal-features "*:RGB"
-        # ghostty is not in tmux's built-in tty_default_features table, so
         # OSC 8 hyperlinks (e.g. opencode links) are stripped at the tmux
-        # layer unless the feature is declared for its term name.
+        # layer unless the feature is declared for the client's term name.
+        # Ghostty usually connects as xterm-256color over SSH, not
+        # xterm-ghostty, so declare both.
         set -ga terminal-features "xterm-ghostty:hyperlinks"
+        set -ga terminal-features "xterm*:hyperlinks"
+        # Temporarily yield the mouse to the outer terminal: native drag
+        # selection and Ctrl+click links work while this is off.
+        bind F12 if-shell -F '#{?mouse,1,0}' 'set -g mouse off; display-message "tmux mouse off: native selection/links"' 'set -g mouse on; display-message "tmux mouse on"'
         set -g status-left-length 32
       '';
       plugins = with pkgs.tmuxPlugins; [

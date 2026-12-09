@@ -20,8 +20,9 @@ _: {
         # OpenGL + Nerd-Font cold start (~1.8s). With `true` only the first
         # terminal is cold; later windows share the instance (~0.5s).
         gtk-single-instance = true;
-        # Keep Shift+mouse in the terminal so Ctrl+Shift+click opens links
-        # even when a TUI captures mouse input; ordinary wheel scrolling stays in the app.
+        # Shift+drag always selects terminal text, even when a TUI captures
+        # the mouse. Ctrl+click opens a detected URL (Linux); Ctrl+Shift is
+        # the copy shortcut, not a selection modifier.
         mouse-shift-capture = "never";
         # Default (true) copies selections to the SELECTION (primary) clipboard
         # only, so Ctrl+V paste finds nothing; copy to both clipboards instead.

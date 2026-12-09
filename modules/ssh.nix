@@ -2,6 +2,7 @@ _: {
   flake.modules.home.ssh = _: {
     home.file.".ssh/ro_config" = {
       text = ''
+        # Fleet aliases resolve through tailnet MagicDNS; sshd listens on 2222.
         Host *
           ForwardAgent no
           AddKeysToAgent no
@@ -33,6 +34,7 @@ _: {
 
       '';
       onChange = ''
+        install -d -m 0700 "$HOME/.ssh"
         config_tmp="$(mktemp ~/.ssh/config.XXXXXX)"
         trap 'rm -f "$config_tmp"' EXIT
         install -m 0400 ~/.ssh/ro_config "$config_tmp"

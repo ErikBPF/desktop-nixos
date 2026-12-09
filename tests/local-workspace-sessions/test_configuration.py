@@ -35,6 +35,7 @@ class Configuration(unittest.TestCase):
           editor = h.wayland.windowManager.hyprland.settings.terminalEditor or {};
           yazi = h.wayland.windowManager.hyprland.settings.fileManagerTui;
           opencode = toString h.programs.opencode.package;
+          opencodeWrapper = toString (builtins.head (builtins.filter (p: p.name == "opencode") h.home.packages));
           opencodeConfig = toString h.xdg.configFile."opencode/opencode.json".source;
           home = h.home.homeDirectory;
           configHome = h.xdg.configHome;
@@ -232,9 +233,20 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
             def run(name, args=(), service_environment=(), cwd=None):
                 script = Path(wrappers[name]["path"]) / "bin" / name
                 text = script.read_text()
-                self.assertIn(self.config["opencode"] + "/bin/opencode", text)
+                wrapper = self.config["opencodeWrapper"] + "/bin/opencode"
+                package = self.config["opencode"] + "/bin/opencode"
+                if name in ("ol", "ow"):
+                    self.assertIn(wrapper, text)
+                    self.assertNotIn(package, text)
+                    wrapper_text = (Path(self.config["opencodeWrapper"]) / "bin/opencode").read_text()
+                    self.assertIn("FORCE_HYPERLINK=1", wrapper_text)
+                    self.assertIn("[ -t 1 ]", wrapper_text)
+                else:
+                    self.assertIn(package, text)
+                    self.assertNotIn(wrapper, text)
                 text = text.replace(self.config["home"], environment["HOME"])
-                text = text.replace(self.config["opencode"] + "/bin/opencode", str(stub))
+                text = text.replace(wrapper, str(stub))
+                text = text.replace(package, str(stub))
                 text = text.replace("/run/secrets/opencode", str(secrets))
                 candidate = root / name
                 candidate.write_text(text)
