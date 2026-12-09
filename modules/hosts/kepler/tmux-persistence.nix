@@ -30,11 +30,27 @@ in {
     # restore the last snapshot before a client lists sessions.
     programs.tmux = {
       plugins = [pkgs.tmuxPlugins.resurrect];
+
+      # Kepler does not import m.home.tmux, so these NixOS defaults otherwise
+      # stay at tmux's 500 ms escape delay and 2k-line scrollback.
+      escapeTime = 10;
+      historyLimit = 50000;
+
+      # Only resize the active window when clients of different sizes share a
+      # session; background windows keep their layout.
+      aggressiveResize = true;
+
       extraConfig = ''
         set -g exit-empty off
         set -g destroy-unattached off
         set -g @resurrect-dir "${resurrectDir}"
         set -g @resurrect-processes '"nvim->nvim" ssh'
+        # OSC 8 hyperlinks survive for the xterm-256color clients Ghostty
+        # presents over SSH. Truecolor is left to tmux detection.
+        set -ga terminal-features "xterm*:hyperlinks"
+        # Temporarily yield the mouse to the outer terminal: native drag
+        # selection and Ctrl+click links work while this is off.
+        bind F12 if-shell -F '#{?mouse,1,0}' 'set -g mouse off; display-message "tmux mouse off: native selection/links"' 'set -g mouse on; display-message "tmux mouse on"'
       '';
     };
 
@@ -47,7 +63,7 @@ in {
         ExecCondition = "${pkgs.bash}/bin/bash -c '! ${pkgs.tmux}/bin/tmux -N list-sessions >/dev/null 2>&1'";
         ExecStart = "${pkgs.tmux}/bin/tmux -D";
         ExecStartPost = "-${restore}";
-        ExecStop = "-${pkgs.tmux}/bin/tmux -N run-shell ${resurrect}/scripts/save.sh";
+        ExecStop = "-${pkgs.tmux}/bin/tmux -N run-shell '${resurrect}/scripts/save.sh quiet'";
         Environment = [
           "TMUX_TMPDIR=%t"
           "PATH=${servicePath}"
@@ -109,7 +125,7 @@ in {
       serviceConfig = {
         Type = "oneshot";
         ExecCondition = "${pkgs.tmux}/bin/tmux -N has-session";
-        ExecStart = "${pkgs.tmux}/bin/tmux -N run-shell ${resurrect}/scripts/save.sh";
+        ExecStart = "${pkgs.tmux}/bin/tmux -N run-shell '${resurrect}/scripts/save.sh quiet'";
         Environment = [
           "TMUX_TMPDIR=%t"
           "PATH=${servicePath}"
@@ -122,7 +138,7 @@ in {
       wantedBy = ["timers.target"];
       timerConfig = {
         OnStartupSec = "5min";
-        OnUnitActiveSec = "5min";
+        OnUnitActiveSec = "15min";
         Unit = "kepler-tmux-save.service";
       };
     };

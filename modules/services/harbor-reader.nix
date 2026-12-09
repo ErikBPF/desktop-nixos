@@ -7,7 +7,7 @@
   }: let
     cfg = config.services.harborReader;
     registry = "harbor.homelab.pastelariadev.com";
-    secretPath = "secret/data/fleet/harbor/readers/${config.networking.hostName}";
+    secretPath = "secret/data/fleet/harbor/readers/${cfg.secretName}";
     userGroup =
       if cfg.user == null
       then null
@@ -48,6 +48,11 @@
   in {
     options.services.harborReader = {
       enable = lib.mkEnableOption "a host-scoped pull-only Harbor credential";
+      secretName = lib.mkOption {
+        type = lib.types.str;
+        default = config.networking.hostName;
+        description = "Reader key under OpenBao fleet/harbor/readers/; defaults to the host name.";
+      };
       address = lib.mkOption {
         type = lib.types.str;
         description = "OpenBao address reachable by this host.";
