@@ -33,6 +33,10 @@
     hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 
     # --- ZFS kernel support ---
+    # Keep the ZFS userland on the pinned 7.2 nixpkgs. Main nixpkgs moves ahead
+    # of nixpkgs-gpu-kernel, and the zfs module asserts that the userland
+    # version matches the kernel module built by boot.kernelPackages.
+    boot.zfs.package = kernelPkgs.zfs;
     boot.supportedFilesystems = ["zfs"];
     boot.zfs.forceImportRoot = false;
     # fast-pool: 4x Kingston 480GB SATA SSDs (sda/sdb/sdd/sde) via RAIDZ1 (~1.4TB usable)
@@ -119,7 +123,7 @@
 
     environment.systemPackages = with pkgs; [
       e2fsprogs
-      zfs
+      kernelPkgs.zfs
     ];
 
     # Monthly scrub for all imported ZFS pools
