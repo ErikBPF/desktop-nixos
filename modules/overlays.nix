@@ -4,7 +4,16 @@
       # Exposes pkgs.vscode-marketplace.<publisher>.<name> for declarative
       # VS Code extensions (see modules/dev/vscode.nix).
       inputs.nix-vscode-extensions.overlays.default
-      (final: _: {
+      (final: prev: {
+        # btop 1.4.8 crashes when an amdgpu hwmon power or VRAM read returns 0
+        # (runtime-suspended card, or a node that answers EOPNOTSUPP/EBUSY):
+        # the gpu-pwr-totals/gpu-vram-totals deques stay empty and the draw
+        # code calls back() on them. Backport the collector guard from
+        # https://github.com/aristocratos/btop/issues/1973.
+        btop = prev.btop.overrideAttrs (old: {
+          patches = (old.patches or []) ++ [./packages/patches/btop-gpu-empty-deque.patch];
+        });
+
         quickshell = inputs.quickshell.packages.${final.stdenv.hostPlatform.system}.default;
         claude-code = inputs.claude-code-nix.packages.${final.stdenv.hostPlatform.system}.default;
 
