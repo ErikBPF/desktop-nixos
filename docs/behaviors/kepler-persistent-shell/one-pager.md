@@ -248,12 +248,25 @@ pool. A `kepler-agent-store-dirs` oneshot with `DefaultDependencies = false`
 runs after `fast.mount` and creates the directories; the mount requires that
 unit through `x-systemd.requires`.
 
-The unit keeps `/fast/agent` and `/fast/agent/erik` root-owned, so a
-user-owned path cannot redirect a privileged install. Erik owns the store
-directory and its leaf, and the leaf is created once instead of being
-re-chowned on every boot. The bind carries `nofail`, so a missing fast pool
-does not block host boot. Both backend units run `mountpoint -q` before their
-start command and fail instead of opening the root-pool databases.
+The unit keeps every parent root-owned, including
+`/fast/agent/erik/opencode`, so Erik cannot replace the store entry or redirect
+a privileged install. Only the leaf belongs to Erik, and the unit fails if the
+leaf is a symlink or not a directory. The bind carries `nofail`, so a missing
+fast pool does not block host boot. Both backend units run `mountpoint -q`
+before their start command and fail instead of opening the root-pool databases.
+
+A pool that recovers after boot leaves the bind unmounted, because the failed
+job is not retried. Recover in this order:
+
+```sh
+sudo systemctl start fast.mount
+sudo systemctl start 'home-erik-.local-share-opencode\x2dv2\x2dbackends.mount'
+systemctl --user restart opencode-homelab opencode-dataplatform
+```
+
+The bind requires `fast.mount`, so the first command is only needed when the
+admin stopped the pool. The unit name comes from
+`systemd-escape -p --suffix=mount /home/erik/.local/share/opencode-v2-backends`.
 
 `tests/erik-profile` asserts the mount target, device, bind, `nofail` and
 ordering options, the directory unit's ownership split and one-time leaf, and

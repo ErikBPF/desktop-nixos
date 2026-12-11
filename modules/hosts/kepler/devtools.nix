@@ -18,9 +18,9 @@ in {
     #
     # The source must exist before local-fs.target, and tmpfiles runs after it.
     # A oneshot ordered after /fast creates the directories, and the bind mount
-    # requires that unit. The parents stay root-owned so a user-owned directory
-    # cannot redirect a privileged install; only the store itself is Erik's,
-    # and the leaf is created once instead of being re-chowned every boot.
+    # requires that unit. Every parent stays root-owned, so Erik cannot replace
+    # the store entry or redirect a privileged install. The leaf must be a real
+    # directory; a symlink fails the unit instead of feeding the bind mount.
     systemd.services.kepler-agent-store-dirs = {
       description = "Create the Kepler agent session stores on the fast pool";
       unitConfig.DefaultDependencies = false;
@@ -32,14 +32,17 @@ in {
       };
       script = let
         erik = config.users.users.erik;
+        store = "/fast/agent/erik/opencode/v2";
       in ''
         install=${pkgs.coreutils}/bin/install
         "$install" -d -m 0755 -o root -g root /fast/agent
         "$install" -d -m 0755 -o root -g root /fast/agent/erik
-        "$install" -d -m 0700 -o ${erik.name} -g ${erik.group} /fast/agent/erik/opencode
-        if [ ! -e /fast/agent/erik/opencode/v2 ] && [ ! -L /fast/agent/erik/opencode/v2 ]; then
-          "$install" -d -m 0700 -o ${erik.name} -g ${erik.group} /fast/agent/erik/opencode/v2
+        "$install" -d -m 0755 -o root -g root /fast/agent/erik/opencode
+        if [ -L ${store} ] || { [ -e ${store} ] && [ ! -d ${store} ]; }; then
+          echo "kepler-agent-store-dirs: unexpected ${store}" >&2
+          exit 1
         fi
+        "$install" -d -m 0700 -o ${erik.name} -g ${erik.group} ${store}
       '';
     };
 

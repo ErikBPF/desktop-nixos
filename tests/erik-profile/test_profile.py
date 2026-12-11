@@ -110,8 +110,17 @@ class ErikProfile(unittest.TestCase):
         script = dirs["script"]
         self.assertIn("-m 0755 -o root -g root /fast/agent", script)
         self.assertIn("-m 0755 -o root -g root /fast/agent/erik", script)
-        self.assertIn("-m 0700 -o erik -g users /fast/agent/erik/opencode", script)
-        self.assertIn("! -e /fast/agent/erik/opencode/v2", script)
+        self.assertIn("-m 0755 -o root -g root /fast/agent/erik/opencode", script)
+        self.assertIn("-L /fast/agent/erik/opencode/v2", script)
+        self.assertIn("[ ! -d /fast/agent/erik/opencode/v2 ]", script)
+        self.assertIn("-m 0700 -o erik -g users /fast/agent/erik/opencode/v2", script)
+        doc = (ROOT / "docs/behaviors/kepler-persistent-shell/one-pager.md").read_text()
+        self.assertIn(
+            "home-erik-.local-share-opencode\\x2dv2\\x2dbackends.mount",
+            doc,
+            "document the recovery step for a pool that recovers after boot",
+        )
+        self.assertIn("systemctl --user restart opencode-homelab opencode-dataplatform", doc)
         for entries in self.config["kepler"]["backends"]:
             entries = entries if isinstance(entries, list) else [entries]
             self.assertTrue(
