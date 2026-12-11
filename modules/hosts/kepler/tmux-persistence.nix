@@ -59,6 +59,9 @@ in {
 
     systemd.user.services.kepler-tmux = {
       description = "Persistent Kepler tmux server";
+      # A switch must not restart the server: it would kill live panes. The
+      # restore hook activates on the next explicit restart or reboot.
+      unitConfig.X-RestartIfChanged = false;
       serviceConfig = {
         # A live tmux server means a client or an earlier boot already owns
         # the socket; skip the unit instead of fighting it. Probe the server,
