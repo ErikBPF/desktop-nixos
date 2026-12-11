@@ -1,0 +1,275 @@
+"""Resume OpenCode sessions in restored Kepler tmux panes by pane title.
+
+tmux-resurrect restores pane titles but not the OpenCode process. This helper
+runs after the resurrect restore and maps an "OC | <title>" pane title back to
+exactly one backend session. The pane is respawned through the workspace
+launcher (ol for homelab, ow for dataplatform) with --session <id>.
+"""
+
+import argparse
+from dataclasses import dataclass
+import getpass
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+SHELL_COMMANDS = frozenset({"zsh", "bash", "sh"})
+TITLE_PREFIX = "OC | "
+ELLIPSES = ("\u2026", "...")
+MIN_PREFIX = 12
+GENERIC_TITLES = frozenset({"OpenCode"})
+PANE_FORMAT = "#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_command}\t#{pane_title}"
+SESSION_LIMIT = "200"
+TMUX_BIN = os.environ.get("KEPLER_TMUX", "tmux")
+QUERY_TIMEOUT = 10
+WAIT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class Backend:
+    key: str
+    launcher: str
+    port: int
+    directory: str
+    session_prefix: str
+
+
+def default_backends():
+    user = getpass.getuser()
+    root = f"/fast/compute/{user}/Documents"
+    return (
+        Backend("homelab", "ol", 4096, f"{root}/erik/homelab", "l"),
+        Backend("dataplatform", "ow", 4097, f"{root}/nstech/dataplatform", "w"),
+    )
+
+
+def tmux(*arguments):
+    return subprocess.run([TMUX_BIN, *arguments], capture_output=True, text=True)
+
+
+def parse_panes(listing):
+    """Split `tmux list-panes` output into target, command and title."""
+    panes = []
+    for line in listing.splitlines():
+        fields = line.split("\t", 2)
+        if len(fields) != 3:
+            continue
+        target, command, title = fields
+        panes.append(
+            {
+                "target": target,
+                "command": command.strip(),
+                "session": target.split(":", 1)[0],
+                "title": title,
+            }
+        )
+    return panes
+
+
+def pane_session_title(pane_title):
+    """Return the OpenCode session title embedded in a pane title, if any."""
+    if not pane_title.startswith(TITLE_PREFIX):
+        return None
+    title = pane_title[len(TITLE_PREFIX) :].strip()
+    if not title or title in GENERIC_TITLES:
+        return None
+    return title
+
+
+def strip_ellipsis(title):
+    for marker in ELLIPSES:
+        if title.endswith(marker):
+            return title[: -len(marker)].rstrip()
+    return None
+
+
+def match_session(title, sessions):
+    """Return the single session whose title matches, or None when ambiguous."""
+    exact = [session for session in sessions if session.get("title") == title]
+    if len(exact) == 1:
+        return exact[0]
+    if exact:
+        return None
+    stem = strip_ellipsis(title)
+    if stem is None or len(stem) < MIN_PREFIX:
+        return None
+    candidates = [
+        session
+        for session in sessions
+        if str(session.get("title", "")).startswith(stem)
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def backend_sessions(backend, run=subprocess.run):
+    """Query one backend for its sessions. Returns (sessions, error message)."""
+    password_file = (
+        Path.home()
+        / ".local/state/opencode-v2-backends"
+        / backend.key
+        / "server-password"
+    )
+    try:
+        password = password_file.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        return None, f"{backend.key}: cannot read password file: {error.strerror}"
+
+    opencode = shutil.which("opencode")
+    if opencode is None:
+        return None, f"{backend.key}: opencode is not on PATH"
+
+    command = [
+        opencode,
+        "--server",
+        f"http://127.0.0.1:{backend.port}",
+        "session",
+        "list",
+        "--format",
+        "json",
+        "-n",
+        SESSION_LIMIT,
+    ]
+    environment = os.environ.copy()
+    environment["OPENCODE_PASSWORD"] = password
+    try:
+        result = run(
+            command,
+            cwd=backend.directory,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=QUERY_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f"{backend.key}: session list failed: {error}"
+
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip().splitlines()
+        reason = detail[0] if detail else f"exit {result.returncode}"
+        return None, f"{backend.key}: session list failed: {reason}"
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None, f"{backend.key}: session list is not JSON"
+
+    sessions = []
+    for session in data:
+        if not isinstance(session, dict) or not session.get("id"):
+            continue
+        title = session.get("title")
+        sessions.append(
+            {
+                "id": session["id"],
+                "title": title if isinstance(title, str) else "",
+            }
+        )
+    return sessions, None
+
+
+def load_sessions(backend, loader, deadline, sleep, monotonic, stream):
+    """Query a backend, retrying while it is still starting at boot."""
+    while True:
+        sessions, error = loader(backend)
+        if error is None:
+            return sessions or []
+        if monotonic() >= deadline:
+            print(f"opencode-resume: {error}", file=stream)
+            return []
+        sleep(1)
+
+
+def resume(
+    backends=None,
+    tmux_run=tmux,
+    session_loader=backend_sessions,
+    dry_run=False,
+    stream=sys.stderr,
+    wait_seconds=WAIT_SECONDS,
+    sleep=time.sleep,
+    monotonic=time.monotonic,
+):
+    """Respawn matching shell panes. Returns the number of panes respawned."""
+    backends = default_backends() if backends is None else backends
+    listing = tmux_run("list-panes", "-a", "-F", PANE_FORMAT)
+    if listing.returncode != 0:
+        return 0
+
+    candidates = []
+    for pane in parse_panes(listing.stdout):
+        backend = next(
+            (
+                candidate
+                for candidate in backends
+                if pane["session"].startswith(candidate.session_prefix)
+            ),
+            None,
+        )
+        if backend is None or pane["command"] not in SHELL_COMMANDS:
+            continue
+        title = pane_session_title(pane["title"])
+        if title is None:
+            continue
+        candidates.append((pane, backend, title))
+
+    needed = {backend.key for _, backend, _ in candidates}
+    sessions_by_backend = {}
+    deadline = monotonic() + wait_seconds
+    for backend in backends:
+        if backend.key in needed:
+            sessions_by_backend[backend.key] = load_sessions(
+                backend, session_loader, deadline, sleep, monotonic, stream
+            )
+
+    resumed = 0
+    for pane, backend, title in candidates:
+        session = match_session(title, sessions_by_backend[backend.key])
+        if session is None:
+            print(
+                f"opencode-resume: skipped {pane['target']}: no unique session for title {title!r}",
+                file=stream,
+            )
+            continue
+
+        command = f"{backend.launcher} --session {shlex.quote(session['id'])}"
+        if dry_run:
+            print(f"opencode-resume: would respawn {pane['target']}: {command}", file=stream)
+            continue
+        result = tmux_run(
+            "respawn-pane",
+            "-k",
+            "-t",
+            pane["target"],
+            "-c",
+            backend.directory,
+            command,
+        )
+        if result.returncode != 0:
+            print(
+                f"opencode-resume: respawn failed {pane['target']}: {result.stderr.strip()}",
+                file=stream,
+            )
+            continue
+        resumed += 1
+
+    if resumed:
+        print(f"opencode-resume: resumed {resumed} pane(s)", file=stream)
+    return resumed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    arguments = parser.parse_args(argv)
+    resume(dry_run=arguments.dry_run)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

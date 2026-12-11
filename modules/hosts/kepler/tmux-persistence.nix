@@ -21,6 +21,9 @@ in {
         ${pkgs.coreutils}/bin/sleep 0.1
       done
       ${pkgs.tmux}/bin/tmux -N run-shell ${resurrect}/scripts/restore.sh
+      # Resurrect restores pane titles, not the OpenCode process. Rewrap the
+      # surviving shells around their backend session; best effort by design.
+      KEPLER_TMUX=${pkgs.tmux}/bin/tmux ${pkgs.python3}/bin/python3 ${./_kepler-opencode-resume.py} || true
     '';
   in {
     # Kepler's default tmux server is the one sk/tmux-resume uses. The NixOS
