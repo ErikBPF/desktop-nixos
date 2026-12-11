@@ -100,6 +100,16 @@
     # Force OSC 8 only for OpenCode, not every command in the login shell or
     # every pane in tmux. Shared with the ol/ow interactive launchers.
     opencodeHyperlink = import ./_opencode-hyperlink.nix {inherit config pkgs;};
+    # OpenCode terminal and shell tools run in the session working directory.
+    # direnv exec makes that directory's .envrc (devenv) visible to every
+    # command; repositories without one pass through unchanged.
+    opencodeShell = pkgs.writeShellApplication {
+      name = "opencode-shell";
+      runtimeInputs = [pkgs.direnv pkgs.zsh];
+      text = ''
+        exec direnv exec . zsh "$@"
+      '';
+    };
     codexModel = name: reasoningEffort: {
       name = "${name} (Codex subscription)";
       cost = {
@@ -168,6 +178,7 @@
     # /run/secrets/opencode/*).
     programs.opencode.settings = {
       update = "disable";
+      shell = "${opencodeShell}/bin/opencode-shell";
       instructions = ["AGENTS.md"];
       plugins = [
         # v2 plugin API. RTK rewrites through a shell shim so OpenCode still
