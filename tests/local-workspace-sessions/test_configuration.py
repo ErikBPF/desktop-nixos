@@ -276,8 +276,13 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
                 self.assertEqual(len(service["ExecStart"]), 1)
                 command = shlex.split(service["ExecStart"][0])
                 backend = f"opencode-backend-{project}"
-                self.assertEqual(command[0], wrappers[backend]["path"] + "/bin/" + backend)
-                absent = run(backend, command[1:], service["Environment"])
+                # The backend starts through direnv so the project devenv
+                # reaches shell tools, LSP and formatters.
+                self.assertTrue(command[0].endswith("/bin/direnv"), command)
+                self.assertEqual(command[1], "exec")
+                self.assertEqual(command[2], str(Path(self.config["home"]) / directory))
+                self.assertEqual(command[3], wrappers[backend]["path"] + "/bin/" + backend)
+                absent = run(backend, command[4:], service["Environment"])
                 self.assertEqual(absent["keys"], {}, "missing sops files must omit keys, not inherit fallback")
                 self.assertEqual(absent["db"], native_env["OPENCODE_DB"])
                 self.assertEqual(absent["args"], ["serve", "--hostname", "127.0.0.1", "--port", str(port)])
