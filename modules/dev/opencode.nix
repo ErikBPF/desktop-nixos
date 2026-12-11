@@ -504,6 +504,16 @@
               speed = 3;
               acceleration = false;
             };
+            # Vim-style half-page scrolling on Ctrl+J/K. Ctrl+J reaches the TUI
+            # as the `linefeed` key on legacy terminals and through tmux, so
+            # bind both names. Ctrl+K is a composer binding by default; free it
+            # first, along with Ctrl+J's newline alias.
+            keybinds = {
+              "input.newline" = "shift+return,ctrl+return,alt+return";
+              "input.delete.to.line.end" = "none";
+              "session.half.page.down" = "linefeed,ctrl+j";
+              "session.half.page.up" = "ctrl+k";
+            };
             leader.timeout = 2000;
             diffs.view = "auto";
             attention = {
