@@ -229,3 +229,21 @@ in `profile-base`: `~/.ssh/id_ed25519` and `id_rsa` remain sops-rendered mode
 agent remains available for future file rendering, with Vault absent from the
 SSH key path. The `erik-profile` regression test asserts sops ownership and
 shared package coverage on both hosts.
+
+## Kepler OpenCode store bind — 2026-12-11
+
+Kepler's `ol` and `ow` backends lost every visible session after the
+2026-12-11 01:07 reboot. The sessions were not deleted: they live under
+`/fast/agent/erik/opencode/v2/{homelab,dataplatform}` (1866 and 1180 sessions,
+last write 01:01). Both backend units set `XDG_DATA_HOME` to
+`~/.local/share/opencode-v2-backends`. Since the 2026-11-30 migration that path
+was a hand-made bind mount to the fast-pool directory. The mount was never in
+`/etc/fstab`, so the reboot cleared it. Both backends then opened the root-pool
+directories, which held only two sessions from 2026-12-02.
+
+`kepler-devtools` now declares the mount in `fileSystems`, orders it after
+`/fast` with `x-systemd.requires-mounts-for=/fast`, and creates the source
+directories with `systemd.tmpfiles.rules`. `tests/erik-profile` asserts the
+mount target, device, bind option, ordering option and the v2 tmpfiles rule.
+The suite passes against `nixosConfigurations.kepler`. Reconnecting the live
+store and exercising the next reboot remain to be done.

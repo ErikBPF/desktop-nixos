@@ -31,6 +31,9 @@ class ErikProfile(unittest.TestCase):
               kepler.sops = hosts.kepler.config.home-manager.users.erik.sops;
               kepler.files = builtins.attrNames hosts.kepler.config.home-manager.users.erik.home.file;
               kepler.packages = map (p: p.name or "") hosts.kepler.config.home-manager.users.erik.home.packages;
+              kepler.home = hosts.kepler.config.users.users.erik.home;
+              kepler.fileSystems = hosts.kepler.config.fileSystems;
+              kepler.tmpfiles = hosts.kepler.config.systemd.tmpfiles.rules;
             }'''], cwd=ROOT, text=True))
 
     def test_ssh_private_keys_are_sops_owned_on_both_hosts(self):
@@ -62,6 +65,24 @@ class ErikProfile(unittest.TestCase):
                 if not any(name == expected or name.startswith(expected + "-") for name in names)
             }
             self.assertFalse(missing, f"{host} missing {sorted(missing)}")
+
+
+    def test_kepler_opencode_store_is_bound_to_fast_pool(self):
+        target = self.config["kepler"]["home"] + "/.local/share/opencode-v2-backends"
+        entry = self.config["kepler"]["fileSystems"].get(target)
+        self.assertIsNotNone(entry, f"kepler does not mount {target}")
+        self.assertEqual(entry["device"], "/fast/agent/erik/opencode/v2")
+        self.assertEqual(entry["fsType"], "none")
+        self.assertIn("bind", entry["options"])
+        self.assertIn(
+            "x-systemd.requires-mounts-for=/fast",
+            entry["options"],
+            "the bind must order after the fast pool mount",
+        )
+        self.assertIn(
+            "d /fast/agent/erik/opencode/v2 0700 erik users -",
+            self.config["kepler"]["tmpfiles"],
+        )
 
 
 if __name__ == "__main__":
