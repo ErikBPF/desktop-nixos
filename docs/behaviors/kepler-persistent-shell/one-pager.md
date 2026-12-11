@@ -250,10 +250,13 @@ unit through `x-systemd.requires`.
 
 The unit keeps every parent root-owned, including
 `/fast/agent/erik/opencode`, so Erik cannot replace the store entry or redirect
-a privileged install. Only the leaf belongs to Erik, and the unit fails if the
-leaf is a symlink or not a directory. The bind carries `nofail`, so a missing
-fast pool does not block host boot. Both backend units run `mountpoint -q`
-before their start command and fail instead of opening the root-pool databases.
+a privileged install. Before each privileged install it rejects a symlink or
+non-directory at that component. Only the leaf belongs to Erik. The unit also
+creates `~/.local` and `~/.local/share` as Erik, because systemd would otherwise
+create a missing mount-point parent as root on a fresh home. The bind carries
+`nofail`, so a missing fast pool does not block host boot. Both backend units
+run `mountpoint -q` before their start command and fail instead of opening the
+root-pool databases.
 
 A pool that recovers after boot leaves the bind unmounted, because the failed
 job is not retried. Recover in this order:

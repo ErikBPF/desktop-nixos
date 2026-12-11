@@ -108,12 +108,18 @@ class ErikProfile(unittest.TestCase):
         self.assertEqual(dirs["type"], "oneshot")
         self.assertTrue(dirs["remainAfterExit"])
         script = dirs["script"]
-        self.assertIn("-m 0755 -o root -g root /fast/agent", script)
-        self.assertIn("-m 0755 -o root -g root /fast/agent/erik", script)
-        self.assertIn("-m 0755 -o root -g root /fast/agent/erik/opencode", script)
-        self.assertIn("-L /fast/agent/erik/opencode/v2", script)
-        self.assertIn("[ ! -d /fast/agent/erik/opencode/v2 ]", script)
-        self.assertIn("-m 0700 -o erik -g users /fast/agent/erik/opencode/v2", script)
+        self.assertIn("ensure /fast/agent 0755 root root", script)
+        self.assertIn("ensure /fast/agent/erik 0755 root root", script)
+        self.assertIn("ensure /fast/agent/erik/opencode 0755 root root", script)
+        self.assertIn("ensure /fast/agent/erik/opencode/v2 0700 erik users", script)
+        self.assertIn("[ -L \"$path\" ]", script)
+        self.assertIn("[ ! -d \"$path\" ]", script)
+        self.assertIn("ensure /home/erik/.local 0755 erik users", script)
+        self.assertIn("ensure /home/erik/.local/share 0755 erik users", script)
+        self.assertIn(
+            "ensure /home/erik/.local/share/opencode-v2-backends 0700 erik users",
+            script,
+        )
         doc = (ROOT / "docs/behaviors/kepler-persistent-shell/one-pager.md").read_text()
         self.assertIn(
             "home-erik-.local-share-opencode\\x2dv2\\x2dbackends.mount",

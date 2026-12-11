@@ -32,17 +32,29 @@ in {
       };
       script = let
         erik = config.users.users.erik;
+        home = config.users.users.erik.home;
         store = "/fast/agent/erik/opencode/v2";
       in ''
         install=${pkgs.coreutils}/bin/install
-        "$install" -d -m 0755 -o root -g root /fast/agent
-        "$install" -d -m 0755 -o root -g root /fast/agent/erik
-        "$install" -d -m 0755 -o root -g root /fast/agent/erik/opencode
-        if [ -L ${store} ] || { [ -e ${store} ] && [ ! -d ${store} ]; }; then
-          echo "kepler-agent-store-dirs: unexpected ${store}" >&2
-          exit 1
-        fi
-        "$install" -d -m 0700 -o ${erik.name} -g ${erik.group} ${store}
+        # Reject a symlink or non-directory at every component before a
+        # privileged install follows it out of the intended tree.
+        ensure() {
+          path=$1 mode=$2 owner=$3 group=$4
+          if [ -L "$path" ] || { [ -e "$path" ] && [ ! -d "$path" ]; }; then
+            echo "kepler-agent-store-dirs: unexpected $path" >&2
+            exit 1
+          fi
+          "$install" -d -m "$mode" -o "$owner" -g "$group" "$path"
+        }
+        ensure /fast/agent 0755 root root
+        ensure /fast/agent/erik 0755 root root
+        ensure /fast/agent/erik/opencode 0755 root root
+        ensure ${store} 0700 ${erik.name} ${erik.group}
+        # systemd creates a missing mount-point parent as root. Create the XDG
+        # parents as Erik so a fresh home keeps user-owned sibling directories.
+        ensure ${home}/.local 0755 ${erik.name} ${erik.group}
+        ensure ${home}/.local/share 0755 ${erik.name} ${erik.group}
+        ensure ${home}/.local/share/opencode-v2-backends 0700 ${erik.name} ${erik.group}
       '';
     };
 
