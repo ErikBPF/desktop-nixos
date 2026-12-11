@@ -41,8 +41,11 @@ class ErikProfile(unittest.TestCase):
                 after = service.after;
                 type = service.serviceConfig.Type;
                 remainAfterExit = service.serviceConfig.RemainAfterExit;
-                execStart = service.serviceConfig.ExecStart;
+                script = service.script;
               };
+              kepler.backends = map (name:
+                hosts.kepler.config.home-manager.users.erik.systemd.user.services.${name}.Service.ExecStartPre
+              ) ["opencode-homelab" "opencode-dataplatform"];
             }'''], cwd=ROOT, text=True))
 
     def test_ssh_private_keys_are_sops_owned_on_both_hosts(self):
@@ -84,6 +87,11 @@ class ErikProfile(unittest.TestCase):
         self.assertEqual(entry["fsType"], "none")
         self.assertIn("bind", entry["options"])
         self.assertIn(
+            "nofail",
+            entry["options"],
+            "a missing fast pool must not block boot",
+        )
+        self.assertIn(
             "x-systemd.requires-mounts-for=/fast",
             entry["options"],
             "the bind must order after the fast pool mount",
@@ -99,8 +107,17 @@ class ErikProfile(unittest.TestCase):
         self.assertEqual(dirs["after"], ["fast.mount"])
         self.assertEqual(dirs["type"], "oneshot")
         self.assertTrue(dirs["remainAfterExit"])
-        self.assertIn("/bin/install -d -m 0700", dirs["execStart"])
-        self.assertIn("/fast/agent/erik/opencode/v2", dirs["execStart"])
+        script = dirs["script"]
+        self.assertIn("-m 0755 -o root -g root /fast/agent", script)
+        self.assertIn("-m 0755 -o root -g root /fast/agent/erik", script)
+        self.assertIn("-m 0700 -o erik -g users /fast/agent/erik/opencode", script)
+        self.assertIn("! -e /fast/agent/erik/opencode/v2", script)
+        for entries in self.config["kepler"]["backends"]:
+            entries = entries if isinstance(entries, list) else [entries]
+            self.assertTrue(
+                any("mountpoint -q" in str(entry) and "opencode-v2-backends" in str(entry) for entry in entries),
+                "each backend must refuse to start without the bind mount",
+            )
 
 
 if __name__ == "__main__":

@@ -246,7 +246,17 @@ directories, which held only two sessions from 2026-12-02.
 `local-fs.target`, so it cannot create the bind source in time on an empty fast
 pool. A `kepler-agent-store-dirs` oneshot with `DefaultDependencies = false`
 runs after `fast.mount` and creates the directories; the mount requires that
-unit through `x-systemd.requires`. `tests/erik-profile` asserts the mount
-target, device, bind and ordering options, and the unit's ordering and install
-command. The suite passes against `nixosConfigurations.kepler`. Reconnecting the
-live store and exercising a boot with the source absent remain to be done.
+unit through `x-systemd.requires`.
+
+The unit keeps `/fast/agent` and `/fast/agent/erik` root-owned, so a
+user-owned path cannot redirect a privileged install. Erik owns the store
+directory and its leaf, and the leaf is created once instead of being
+re-chowned on every boot. The bind carries `nofail`, so a missing fast pool
+does not block host boot. Both backend units run `mountpoint -q` before their
+start command and fail instead of opening the root-pool databases.
+
+`tests/erik-profile` asserts the mount target, device, bind, `nofail` and
+ordering options, the directory unit's ownership split and one-time leaf, and
+the backend gate. The suite passes against `nixosConfigurations.kepler`.
+Reconnecting the live store and exercising a boot with the source absent remain
+to be done.
