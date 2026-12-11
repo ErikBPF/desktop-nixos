@@ -33,7 +33,16 @@ class ErikProfile(unittest.TestCase):
               kepler.packages = map (p: p.name or "") hosts.kepler.config.home-manager.users.erik.home.packages;
               kepler.home = hosts.kepler.config.users.users.erik.home;
               kepler.fileSystems = hosts.kepler.config.fileSystems;
-              kepler.tmpfiles = hosts.kepler.config.systemd.tmpfiles.rules;
+              kepler.storeDirs = let
+                service = hosts.kepler.config.systemd.services.kepler-agent-store-dirs;
+              in {
+                unitConfig = service.unitConfig;
+                requires = service.requires;
+                after = service.after;
+                type = service.serviceConfig.Type;
+                remainAfterExit = service.serviceConfig.RemainAfterExit;
+                execStart = service.serviceConfig.ExecStart;
+              };
             }'''], cwd=ROOT, text=True))
 
     def test_ssh_private_keys_are_sops_owned_on_both_hosts(self):
@@ -80,9 +89,18 @@ class ErikProfile(unittest.TestCase):
             "the bind must order after the fast pool mount",
         )
         self.assertIn(
-            "d /fast/agent/erik/opencode/v2 0700 erik users -",
-            self.config["kepler"]["tmpfiles"],
+            "x-systemd.requires=kepler-agent-store-dirs.service",
+            entry["options"],
+            "the bind must wait for the source directory unit",
         )
+        dirs = self.config["kepler"]["storeDirs"]
+        self.assertFalse(dirs["unitConfig"]["DefaultDependencies"])
+        self.assertEqual(dirs["requires"], ["fast.mount"])
+        self.assertEqual(dirs["after"], ["fast.mount"])
+        self.assertEqual(dirs["type"], "oneshot")
+        self.assertTrue(dirs["remainAfterExit"])
+        self.assertIn("/bin/install -d -m 0700", dirs["execStart"])
+        self.assertIn("/fast/agent/erik/opencode/v2", dirs["execStart"])
 
 
 if __name__ == "__main__":

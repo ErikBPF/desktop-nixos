@@ -241,9 +241,12 @@ was a hand-made bind mount to the fast-pool directory. The mount was never in
 `/etc/fstab`, so the reboot cleared it. Both backends then opened the root-pool
 directories, which held only two sessions from 2026-12-02.
 
-`kepler-devtools` now declares the mount in `fileSystems`, orders it after
-`/fast` with `x-systemd.requires-mounts-for=/fast`, and creates the source
-directories with `systemd.tmpfiles.rules`. `tests/erik-profile` asserts the
-mount target, device, bind option, ordering option and the v2 tmpfiles rule.
-The suite passes against `nixosConfigurations.kepler`. Reconnecting the live
-store and exercising the next reboot remain to be done.
+`kepler-devtools` now declares the mount in `fileSystems` and orders it after
+`/fast` with `x-systemd.requires-mounts-for=/fast`. tmpfiles runs after
+`local-fs.target`, so it cannot create the bind source in time on an empty fast
+pool. A `kepler-agent-store-dirs` oneshot with `DefaultDependencies = false`
+runs after `fast.mount` and creates the directories; the mount requires that
+unit through `x-systemd.requires`. `tests/erik-profile` asserts the mount
+target, device, bind and ordering options, and the unit's ordering and install
+command. The suite passes against `nixosConfigurations.kepler`. Reconnecting the
+live store and exercising a boot with the source absent remain to be done.
