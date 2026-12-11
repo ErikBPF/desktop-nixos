@@ -55,7 +55,9 @@ class ManagedSettings(unittest.TestCase):
         self.assertEqual(cli.get("session", {}).get("permissions"), "autoaccept")
         self.assertEqual(cli.get("session", {}).get("sidebar"), "auto")
         self.assertEqual(cli.get("tabs", {}).get("mode"), "off")
-        self.assertNotIn("keybinds", cli)
+        self.assertEqual(cli["keybinds"]["session.half.page.down"], "linefeed,ctrl+j")
+        self.assertEqual(cli["keybinds"]["session.half.page.up"], "ctrl+k")
+        self.assertEqual(cli["keybinds"]["input.newline"], "shift+return,ctrl+return,alt+return")
         self.assertFalse(self.home["legacyTui"])
         self.assertFalse(self.home["rustClient"])
 
