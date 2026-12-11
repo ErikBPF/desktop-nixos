@@ -229,3 +229,50 @@ in `profile-base`: `~/.ssh/id_ed25519` and `id_rsa` remain sops-rendered mode
 agent remains available for future file rendering, with Vault absent from the
 SSH key path. The `erik-profile` regression test asserts sops ownership and
 shared package coverage on both hosts.
+
+## Kepler OpenCode store bind — 2026-12-11
+
+Kepler's `ol` and `ow` backends lost every visible session after the
+2026-12-11 01:07 reboot. The sessions were not deleted: they live under
+`/fast/agent/erik/opencode/v2/{homelab,dataplatform}` (1866 and 1180 sessions,
+last write 01:01). Both backend units set `XDG_DATA_HOME` to
+`~/.local/share/opencode-v2-backends`. Since the 2026-11-30 migration that path
+was a hand-made bind mount to the fast-pool directory. The mount was never in
+`/etc/fstab`, so the reboot cleared it. Both backends then opened the root-pool
+directories, which held only two sessions from 2026-12-02.
+
+`kepler-devtools` now declares the mount in `fileSystems` and orders it after
+`/fast` with `x-systemd.requires-mounts-for=/fast`. tmpfiles runs after
+`local-fs.target`, so it cannot create the bind source in time on an empty fast
+pool. A `kepler-agent-store-dirs` oneshot with `DefaultDependencies = false`
+runs after `fast.mount` and creates the directories; the mount requires that
+unit through `x-systemd.requires`.
+
+The unit keeps every parent root-owned, including
+`/fast/agent/erik/opencode`, so Erik cannot replace the store entry or redirect
+a privileged install. Before each privileged install it rejects a symlink or
+non-directory at that component. Only the leaf belongs to Erik. The unit also
+creates `~/.local` and `~/.local/share` as Erik, because systemd would otherwise
+create a missing mount-point parent as root on a fresh home. The bind carries
+`nofail`, so a missing fast pool does not block host boot. Both backend units
+run `mountpoint -q` before their start command and fail instead of opening the
+root-pool databases.
+
+A pool that recovers after boot leaves the bind unmounted, because the failed
+job is not retried. Recover in this order:
+
+```sh
+sudo systemctl start fast.mount
+sudo systemctl start 'home-erik-.local-share-opencode\x2dv2\x2dbackends.mount'
+systemctl --user restart opencode-homelab opencode-dataplatform
+```
+
+The bind requires `fast.mount`, so the first command is only needed when the
+admin stopped the pool. The unit name comes from
+`systemd-escape -p --suffix=mount /home/erik/.local/share/opencode-v2-backends`.
+
+`tests/erik-profile` asserts the mount target, device, bind, `nofail` and
+ordering options, the directory unit's ownership split and one-time leaf, and
+the backend gate. The suite passes against `nixosConfigurations.kepler`.
+Reconnecting the live store and exercising a boot with the source absent remain
+to be done.

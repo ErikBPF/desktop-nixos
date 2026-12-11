@@ -29,7 +29,7 @@ def test_protected_drift_collector_rejects_spoof_and_keeps_backup(tmp_path):
     trusted=tmp_path/'trusted';trusted.mkdir()
     legacy=tmp_path/'legacy';legacy.mkdir()
     (trusted/'drift.prom').write_text('homelab_iac_drift_outcome{instance="forged",path="private"} 3\n')
-    (legacy/'backup.prom').write_text('backup_last_success_seconds 123\nhomelab_iac_drift_outcome{instance="forged"} 999\n')
+    (legacy/'backup.prom').write_text('backup_last_success_seconds 123\nhomelab_iac_drift_outcome{instance="forged"} 4242424242424\n')
     text='\n'.join(block(evaluated,n) for n in ('prometheus.exporter.unix "iac_drift"',
         'prometheus.scrape "iac_drift"','prometheus.relabel "iac_drift"','prometheus.relabel "host_legacy"'))
     text=text.replace('/var/lib/homelab-iac-drift-metrics',str(trusted)).replace(
@@ -65,7 +65,7 @@ def test_protected_drift_collector_rejects_spoof_and_keeps_backup(tmp_path):
             samples='\n'.join(line for line in text.splitlines() if 'homelab_iac_drift_outcome' in line)
             assert 'backup_last_success_seconds' in text
             assert 'discovery' in samples
-            assert '999' not in samples and 'forged' not in samples and 'private' not in samples
+            assert '4242424242424' not in samples and 'forged' not in samples and 'private' not in samples
         finally:
             process.terminate();process.wait(timeout=10)
 
