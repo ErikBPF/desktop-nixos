@@ -79,6 +79,20 @@ class OpenCodeResume(unittest.TestCase):
         ]
         self.assertIsNone(self.module.match_session("Same title", duplicates))
 
+    def test_ellipsized_literal_does_not_beat_stem_match(self):
+        sessions = [
+            {"id": "ses_literal", "title": "Investigate build..."},
+            {"id": "ses_full", "title": "Investigate build failures"},
+        ]
+        self.assertIsNone(
+            self.module.match_session("Investigate build...", sessions)
+        )
+        only_literal = [{"id": "ses_literal", "title": "Investigate build..."}]
+        self.assertEqual(
+            self.module.match_session("Investigate build...", only_literal)["id"],
+            "ses_literal",
+        )
+
     def test_parse_panes_keeps_session_pane_id_command_and_title(self):
         panes = self.module.parse_panes(
             "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos\n"
@@ -235,31 +249,54 @@ class OpenCodeResume(unittest.TestCase):
         respawns = [call for call in calls if call[0] == "respawn-pane"]
         self.assertEqual([call[3] for call in respawns], ["%3"])
 
-    def test_deadline_bounds_each_backend_query(self):
+    def test_pane_moved_to_another_managed_session_is_not_respawned(self):
+        listing = "l2:0.0\t%1\tzsh\tOC | Target session"
+        calls = []
+
+        def run(*arguments):
+            calls.append(arguments)
+            if arguments[0] == "list-panes":
+                return subprocess.CompletedProcess([], 0, listing, "")
+            if arguments[0] == "display-message":
+                return subprocess.CompletedProcess(
+                    [], 0, "w9\t0\tzsh\tOC | Target session\n", ""
+                )
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        def loader(backend, timeout=None):
+            return [{"id": "ses_target", "title": "Target session"}], None, False
+
+        backends = (self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),)
+        resumed = self.module.resume(
+            backends=backends, tmux_run=run, session_loader=loader, stream=io.StringIO()
+        )
+        self.assertEqual(resumed, 0)
+        self.assertFalse(any(call[0] == "respawn-pane" for call in calls))
+
+    def test_slow_backend_does_not_block_healthy_backend(self):
         listing = "\n".join(
             [
                 "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos",
                 "w9:0.0\t%2\tzsh\tOC | Other session",
             ]
         )
-        loader_calls = []
-        now = [0.0]
-
-        def monotonic():
-            return now[0]
-
-        def sleep(seconds):
-            now[0] += seconds
+        calls = []
 
         def run(*arguments):
+            calls.append(arguments)
             if arguments[0] == "list-panes":
                 return subprocess.CompletedProcess([], 0, listing, "")
+            if arguments[0] == "display-message":
+                return subprocess.CompletedProcess(
+                    [], 0, "w9\t0\tzsh\tOC | Other session\n", ""
+                )
             return subprocess.CompletedProcess([], 0, "", "")
 
         def loader(backend, timeout=None):
-            loader_calls.append((backend.key, timeout))
-            now[0] += 10
-            return None, f"{backend.key}: timeout", False
+            if backend.key == "homelab":
+                time.sleep(timeout)
+                return None, "homelab: timeout", False
+            return [{"id": "ses_w", "title": "Other session"}], None, False
 
         backends = (
             self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),
@@ -269,13 +306,12 @@ class OpenCodeResume(unittest.TestCase):
             backends=backends,
             tmux_run=run,
             session_loader=loader,
-            wait_seconds=10,
-            sleep=sleep,
-            monotonic=monotonic,
+            wait_seconds=1,
             stream=io.StringIO(),
         )
-        self.assertEqual(resumed, 0)
-        self.assertEqual(loader_calls, [("homelab", 10)])
+        self.assertEqual(resumed, 1)
+        respawns = [call for call in calls if call[0] == "respawn-pane"]
+        self.assertEqual([call[3] for call in respawns], ["%2"])
 
     @unittest.skipUnless(
         shutil.which("tmux") and shutil.which("bash"),

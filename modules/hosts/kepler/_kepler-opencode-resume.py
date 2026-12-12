@@ -7,6 +7,7 @@ launcher (ol for homelab, ow for dataplatform) with --session <id>.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import getpass
 import json
@@ -100,21 +101,21 @@ def match_session(title, sessions, saturated=False):
     """
     if saturated:
         return None
+    stem = strip_ellipsis(title)
+    if stem is not None:
+        if len(stem) < MIN_PREFIX:
+            return None
+        candidates = [
+            session
+            for session in sessions
+            if str(session.get("title", "")).startswith(stem)
+        ]
+        if len(candidates) == 1:
+            return candidates[0]
+        return None
     exact = [session for session in sessions if session.get("title") == title]
     if len(exact) == 1:
         return exact[0]
-    if exact:
-        return None
-    stem = strip_ellipsis(title)
-    if stem is None or len(stem) < MIN_PREFIX:
-        return None
-    candidates = [
-        session
-        for session in sessions
-        if str(session.get("title", "")).startswith(stem)
-    ]
-    if len(candidates) == 1:
-        return candidates[0]
     return None
 
 
@@ -245,19 +246,38 @@ def resume(
         candidates.append((pane, backend, title))
 
     needed = {backend.key for _, backend, _ in candidates}
+    needed_backends = [backend for backend in backends if backend.key in needed]
     sessions_by_backend = {}
     deadline = monotonic() + wait_seconds
-    for backend in backends:
-        if backend.key in needed:
-            sessions, saturated = load_sessions(
-                backend, session_loader, deadline, sleep, monotonic, stream
-            )
-            sessions_by_backend[backend.key] = (sessions, saturated)
-            if saturated:
-                print(
-                    f"opencode-resume: {backend.key}: session list saturated at {SESSION_LIMIT}; not resuming",
-                    file=stream,
-                )
+    if needed_backends:
+        with ThreadPoolExecutor(max_workers=len(needed_backends)) as executor:
+            futures = {
+                executor.submit(
+                    load_sessions,
+                    backend,
+                    session_loader,
+                    deadline,
+                    sleep,
+                    monotonic,
+                    stream,
+                ): backend
+                for backend in needed_backends
+            }
+            for future, backend in futures.items():
+                try:
+                    sessions, saturated = future.result()
+                except Exception as error:
+                    print(
+                        f"opencode-resume: {backend.key}: session query failed: {error}",
+                        file=stream,
+                    )
+                    sessions, saturated = [], False
+                sessions_by_backend[backend.key] = (sessions, saturated)
+                if saturated:
+                    print(
+                        f"opencode-resume: {backend.key}: session list saturated at {SESSION_LIMIT}; not resuming",
+                        file=stream,
+                    )
 
     resumed = 0
     for pane, backend, title in candidates:
@@ -300,6 +320,7 @@ def resume(
         session_now, attached, command_now, title_now = fields
         if (
             not MANAGED_SESSION.fullmatch(session_now)
+            or session_now != pane["session"]
             or attached != "0"
             or command_now not in SHELL_COMMANDS
             or title_now != pane["title"]
