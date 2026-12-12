@@ -372,11 +372,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796063786,
-        "narHash": "sha256-hTAF6VrYY5agbRB+KXRyeKyEX8d1BgRtnPOtXUtoHtU=",
+        "lastModified": 1797109496,
+        "narHash": "sha256-xrDSDZokId03WnmC40biwhLu9n9aeXBUA1M+/QnMaV4=",
         "owner": "ErikBPF",
         "repo": "buzz-flake",
-        "rev": "fe5f311a186b82c2e82bccac84b290cf2983c177",
+        "rev": "d7c086478bee6fbc5b0eef24f4e426228fbde375",
         "type": "github"
       },
       "original": {
@@ -513,12 +513,12 @@
         ]
       },
       "locked": {
-        "lastModified": 1797043251,
-        "narHash": "sha256-a8mYLXSXVXQbBLHXVV1QsTRAvLHsWksERiBg3rBpCM8=",
-        "rev": "9d2dc910be746f9d6bcf710ee307de45066fe9e8",
-        "revCount": 79,
+        "lastModified": 1797109492,
+        "narHash": "sha256-PROfW+M+TixD0554sQ+U2RuM4i/avgVcOjmqIoxA+7w=",
+        "rev": "c9502733ce84cb1a7a236c8b44b269085fa2c540",
+        "revCount": 80,
         "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/ErikBPF/codex-flake/0.2.79%2Brev-9d2dc910be746f9d6bcf710ee307de45066fe9e8/01a26821-30b8-7fb2-948b-11036aff118f/source.tar.gz"
+        "url": "https://api.flakehub.com/f/pinned/ErikBPF/codex-flake/0.2.80%2Brev-c9502733ce84cb1a7a236c8b44b269085fa2c540/01a26c13-ef76-7b73-92d0-db383b75c155/source.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -588,11 +588,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796063810,
-        "narHash": "sha256-tn70eH2mDajnbEggiQ+Q+D7AVQCgnTRsizmeawTuf/o=",
+        "lastModified": 1797109500,
+        "narHash": "sha256-CXbp5hmj26sMEHosNESLyjkc45qXdTVXTxZ93gTaPnw=",
         "owner": "ErikBPF",
         "repo": "deepseek-harness-flake",
-        "rev": "a97d6315eaca4f7ee681e178624c7e57c747f5de",
+        "rev": "785adf643266d0e5e190ee3caf9765ebf52b77ef",
         "type": "github"
       },
       "original": {
