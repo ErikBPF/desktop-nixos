@@ -5,7 +5,7 @@
 ## Delivered boundary
 
 Only Daedalus gets the explicit 90-second timeout for
-`opencode-go/codex-gpt-6.2-astra`, three outer attempts per retry block, and zero
+`opencode-go/codex-gpt-6.3-astra`, three outer attempts per retry block, and zero
 inner streaming retries. The follow-up reduces the default claim TTL from 1800
 to 900 seconds. Existing leases keep their recorded expiry; explicit
 `--claim-ttl` overrides remain supported. Argus, host OCR, and queue attempt
@@ -15,7 +15,7 @@ plugin, retry proxy, or dependency is introduced.
 Run from this checkout:
 
 ```sh
-nix eval --json .#nixosConfigurations.discovery.config.services.hermes-agent-oci-daedalus --apply 's: assert (s.settings.providers."opencode-go".models."codex-gpt-6.2-astra".timeout_seconds or 1800) == 90; assert (s.extraEnvironment.HERMES_STREAM_RETRIES or "2") == "0"; assert (s.settings.agent.api_max_retries or 3) == 3; { timeout = s.settings.providers."opencode-go".models."codex-gpt-6.2-astra".timeout_seconds; streamRetries = s.extraEnvironment.HERMES_STREAM_RETRIES; attempts = s.settings.agent.api_max_retries; }'
+nix eval --json .#nixosConfigurations.discovery.config.services.hermes-agent-oci-daedalus --apply 's: assert (s.settings.providers."opencode-go".models."codex-gpt-6.3-astra".timeout_seconds or 1800) == 90; assert (s.extraEnvironment.HERMES_STREAM_RETRIES or "2") == "0"; assert (s.settings.agent.api_max_retries or 3) == 3; { timeout = s.settings.providers."opencode-go".models."codex-gpt-6.3-astra".timeout_seconds; streamRetries = s.extraEnvironment.HERMES_STREAM_RETRIES; attempts = s.settings.agent.api_max_retries; }'
 ```
 
 At base `2a14a15e`, this exited 1 with the assertion failure

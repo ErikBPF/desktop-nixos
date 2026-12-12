@@ -137,7 +137,7 @@
                   "reasoning": true
                 },
                 {"id":"deepseek-flash-local","name":"DeepSeek V4.1 Flash (local)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":262144,"maxTokens":8192,"input":["text"],"reasoning":true},
-                {"id":"codex-gpt-6.2-astra","name":"Astra (Codex via LiteLLM)","api":"openai-responses","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
+                {"id":"codex-gpt-6.3-astra","name":"Astra (Codex via LiteLLM)","api":"openai-responses","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
                 {"id":"codex-gpt-6.2-sol","name":"Sol (Codex via LiteLLM)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
                 {"id":"codex-gpt-6.1-terra","name":"Terra (Codex via LiteLLM)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
                 {"id":"codex-gpt-6-luna","name":"Luna (Codex via LiteLLM)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true}

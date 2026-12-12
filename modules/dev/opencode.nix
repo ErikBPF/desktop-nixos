@@ -213,7 +213,7 @@
             apiKey = "{env:OPENCODE_LITELLM_KEY}";
           };
           models = {
-            "codex-gpt-6.2-astra" =
+            "codex-gpt-6.3-astra" =
               (codexModel "Astra" "low")
               // {
                 provider.npm = "@opencode/ai/providers/openai-compatible/responses";

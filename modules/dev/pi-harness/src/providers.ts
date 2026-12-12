@@ -175,7 +175,7 @@ function buildProvider(provider: GatewayProviderId, baseUrl: string) {
 		if (!approvedModels[provider].includes(id)) return [];
 		return [{
 			...model, id, provider, baseUrl,
-			api: id === "codex-gpt-6.2-astra" ? "openai-responses" as const : "openai-completions" as const,
+			api: id === "codex-gpt-6.3-astra" ? "openai-responses" as const : "openai-completions" as const,
 			name: `${model.name} (${provider === "litellm" ? "Codex via Orion" : "Work"})`,
 			reasoning: provider === "litellm",
 			contextWindow: provider === "litellm" ? 272_000 : 1_050_000,

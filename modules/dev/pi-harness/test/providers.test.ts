@@ -102,7 +102,7 @@ describe("providers", () => {
 		const litellmModels = litellm.getModels();
 		const workModels = work.getModels();
 		expect(litellmModels.map((model) => model.id).sort()).toEqual([
-			"codex-gpt-6-luna", "codex-gpt-6.1-terra", "codex-gpt-6.2-astra", "codex-gpt-6.2-sol", "deepseek-flash-local", "deepseek-v4.1-flash", "glm-5.3",
+			"codex-gpt-6-luna", "codex-gpt-6.1-terra", "codex-gpt-6.3-astra", "codex-gpt-6.2-sol", "deepseek-flash-local", "deepseek-v4.1-flash", "glm-5.3",
 		]);
 		expect(workModels.map((model) => model.id).sort()).toEqual([
 			"chatgpt-5.6-luna", "chatgpt-5.6-sol", "chatgpt-5.6-terra", "deepseek-v4.1-flash", "glm-5.3",
@@ -115,7 +115,7 @@ describe("providers", () => {
 
 	it("keeps gateway alias endpoints, limits, and Work pricing", () => {
 		const [litellm, work] = createHarnessProviders();
-		expect(litellm.getModels().find(model => model.id === "codex-gpt-6.2-astra")?.api).toBe("openai-responses");
+		expect(litellm.getModels().find(model => model.id === "codex-gpt-6.3-astra")?.api).toBe("openai-responses");
 		const sol = work.getModels().find(model => model.id === "chatgpt-5.6-sol");
 		expect(sol?.cost).toEqual({ input: 4, output: 20, cacheRead: 0.5, cacheWrite: 0 });
 		expect(sol?.contextWindow).toBe(1_050_000);

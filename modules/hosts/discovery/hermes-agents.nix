@@ -66,7 +66,7 @@ in {
       # Pinned, not inherited: an unpinned job that sees the container default
       # change is skipped by Hermes ("drift_skip") and the pipeline stalls with
       # leases expiring. This must name the same model as daedalus's default.
-      workerModel = "codex-gpt-6.2-astra";
+      workerModel = "codex-gpt-6.3-astra";
       # Five workers, each claiming one bundle atomically.
       parallelism = 5;
       publishInterval = "30s";
@@ -86,7 +86,7 @@ in {
       # reasoning dial its client exposes, it multiplies the review rounds, and
       # the per-head budget is divided by those rounds — so `high` would hand
       # the CLI a third of the time and truncate anything above a median diff.
-      ocrModel = "codex-gpt-6.2-astra";
+      ocrModel = "codex-gpt-6.3-astra";
       ocrEffort = "low";
       # Human gate: review packets accumulate until this is flipped after a
       # dry-run packet is approved.
@@ -166,11 +166,11 @@ in {
           # a deliberate cost/latency choice, not a quality one. `reasoning_effort`
           # is global to this container; the cron jobs also pass
           # `--reasoning-effort high`, which wins for review runs.
-          model = commonSettings.model // {default = "codex-gpt-6.2-astra";};
+          model = commonSettings.model // {default = "codex-gpt-6.3-astra";};
           agent.reasoning_effort = "high";
           agent.api_max_retries = 3;
           # Bounds HTTP phases/read gaps, not total review wall time.
-          providers.opencode-go.models."codex-gpt-6.2-astra".timeout_seconds = 90;
+          providers.opencode-go.models."codex-gpt-6.3-astra".timeout_seconds = 90;
           # Review isolation. A review must not see another PR's context:
           # memory persists across sessions and session_search reads the shared
           # session DB, so both are contamination channels between reviews.
@@ -256,6 +256,9 @@ in {
         OPS_FIX_MODE = "execute";
       };
       settings = lib.recursiveUpdate commonSettings {
+        # Cleytin answers alerts on the Codex subscription route. Auxiliary
+        # compression and session_search stay on the shared DeepSeek default.
+        model = commonSettings.model // {default = "codex-gpt-6.3-astra";};
         # Channel messages and alert payloads are untrusted input. Hermes has
         # no command allowlist, so prompt-only "read-only" rules are not a
         # security boundary.
