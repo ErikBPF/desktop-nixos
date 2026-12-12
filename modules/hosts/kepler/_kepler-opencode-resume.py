@@ -12,6 +12,7 @@ import getpass
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -23,8 +24,9 @@ TITLE_PREFIX = "OC | "
 ELLIPSES = ("\u2026", "...")
 MIN_PREFIX = 12
 GENERIC_TITLES = frozenset({"OpenCode"})
-PANE_FORMAT = "#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_command}\t#{pane_title}"
-SESSION_LIMIT = "200"
+MANAGED_SESSION = re.compile(r"^[lw](?:10|[1-9])$")
+PANE_FORMAT = "#{session_name}:#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_current_command}\t#{pane_title}"
+SESSION_LIMIT = 1000
 TMUX_BIN = os.environ.get("KEPLER_TMUX", "tmux")
 QUERY_TIMEOUT = 10
 WAIT_SECONDS = 10
@@ -53,16 +55,17 @@ def tmux(*arguments):
 
 
 def parse_panes(listing):
-    """Split `tmux list-panes` output into target, command and title."""
+    """Split `tmux list-panes` output into target, pane id, command and title."""
     panes = []
     for line in listing.splitlines():
-        fields = line.split("\t", 2)
-        if len(fields) != 3:
+        fields = line.split("\t", 3)
+        if len(fields) != 4:
             continue
-        target, command, title = fields
+        target, pane_id, command, title = fields
         panes.append(
             {
                 "target": target,
+                "pane_id": pane_id,
                 "command": command.strip(),
                 "session": target.split(":", 1)[0],
                 "title": title,
@@ -88,8 +91,15 @@ def strip_ellipsis(title):
     return None
 
 
-def match_session(title, sessions):
-    """Return the single session whose title matches, or None when ambiguous."""
+def match_session(title, sessions, saturated=False):
+    """Return the single session whose title matches, or None when ambiguous.
+
+    A saturated result window cannot prove the original session is present.
+    Refuse to guess rather than resume a newer conversation with the same
+    title or truncated prefix.
+    """
+    if saturated:
+        return None
     exact = [session for session in sessions if session.get("title") == title]
     if len(exact) == 1:
         return exact[0]
@@ -108,8 +118,8 @@ def match_session(title, sessions):
     return None
 
 
-def backend_sessions(backend, run=subprocess.run):
-    """Query one backend for its sessions. Returns (sessions, error message)."""
+def backend_sessions(backend, run=subprocess.run, timeout=QUERY_TIMEOUT):
+    """Query one backend. Returns (sessions, error, saturated)."""
     password_file = (
         Path.home()
         / ".local/state/opencode-v2-backends"
@@ -119,11 +129,11 @@ def backend_sessions(backend, run=subprocess.run):
     try:
         password = password_file.read_text(encoding="utf-8").strip()
     except OSError as error:
-        return None, f"{backend.key}: cannot read password file: {error.strerror}"
+        return None, f"{backend.key}: cannot read password file: {error.strerror}", False
 
     opencode = shutil.which("opencode")
     if opencode is None:
-        return None, f"{backend.key}: opencode is not on PATH"
+        return None, f"{backend.key}: opencode is not on PATH", False
 
     command = [
         opencode,
@@ -134,7 +144,7 @@ def backend_sessions(backend, run=subprocess.run):
         "--format",
         "json",
         "-n",
-        SESSION_LIMIT,
+        str(SESSION_LIMIT),
     ]
     environment = os.environ.copy()
     environment["OPENCODE_PASSWORD"] = password
@@ -145,19 +155,21 @@ def backend_sessions(backend, run=subprocess.run):
             env=environment,
             capture_output=True,
             text=True,
-            timeout=QUERY_TIMEOUT,
+            timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        return None, f"{backend.key}: session list failed: {error}"
+        return None, f"{backend.key}: session list failed: {error}", False
 
     if result.returncode != 0:
         detail = (result.stderr or "").strip().splitlines()
         reason = detail[0] if detail else f"exit {result.returncode}"
-        return None, f"{backend.key}: session list failed: {reason}"
+        return None, f"{backend.key}: session list failed: {reason}", False
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError:
-        return None, f"{backend.key}: session list is not JSON"
+        return None, f"{backend.key}: session list is not JSON", False
+    if not isinstance(data, list):
+        return None, f"{backend.key}: session list is not a JSON array", False
 
     sessions = []
     for session in data:
@@ -170,19 +182,31 @@ def backend_sessions(backend, run=subprocess.run):
                 "title": title if isinstance(title, str) else "",
             }
         )
-    return sessions, None
+    return sessions, None, len(data) >= SESSION_LIMIT
 
 
 def load_sessions(backend, loader, deadline, sleep, monotonic, stream):
-    """Query a backend, retrying while it is still starting at boot."""
+    """Query a backend, retrying while it is still starting at boot.
+
+    The shared deadline bounds every attempt, including the subprocess timeout.
+    """
     while True:
-        sessions, error = loader(backend)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            print(
+                f"opencode-resume: {backend.key}: session list deadline exceeded",
+                file=stream,
+            )
+            return [], False
+        sessions, error, saturated = loader(
+            backend, timeout=min(QUERY_TIMEOUT, remaining)
+        )
         if error is None:
-            return sessions or []
+            return sessions or [], saturated
         if monotonic() >= deadline:
             print(f"opencode-resume: {error}", file=stream)
-            return []
-        sleep(1)
+            return [], False
+        sleep(min(1, max(0.0, deadline - monotonic())))
 
 
 def resume(
@@ -203,6 +227,8 @@ def resume(
 
     candidates = []
     for pane in parse_panes(listing.stdout):
+        if not MANAGED_SESSION.fullmatch(pane["session"]):
+            continue
         backend = next(
             (
                 candidate
@@ -223,13 +249,20 @@ def resume(
     deadline = monotonic() + wait_seconds
     for backend in backends:
         if backend.key in needed:
-            sessions_by_backend[backend.key] = load_sessions(
+            sessions, saturated = load_sessions(
                 backend, session_loader, deadline, sleep, monotonic, stream
             )
+            sessions_by_backend[backend.key] = (sessions, saturated)
+            if saturated:
+                print(
+                    f"opencode-resume: {backend.key}: session list saturated at {SESSION_LIMIT}; not resuming",
+                    file=stream,
+                )
 
     resumed = 0
     for pane, backend, title in candidates:
-        session = match_session(title, sessions_by_backend[backend.key])
+        sessions, saturated = sessions_by_backend[backend.key]
+        session = match_session(title, sessions, saturated)
         if session is None:
             print(
                 f"opencode-resume: skipped {pane['target']}: no unique session for title {title!r}",
@@ -241,11 +274,46 @@ def resume(
         if dry_run:
             print(f"opencode-resume: would respawn {pane['target']}: {command}", file=stream)
             continue
+        # The pane may have changed while the backends were queried. Recheck
+        # the stable pane id immediately before killing its shell.
+        current = tmux_run(
+            "display-message",
+            "-p",
+            "-t",
+            pane["pane_id"],
+            "-F",
+            "#{session_name}\t#{session_attached}\t#{pane_current_command}\t#{pane_title}",
+        )
+        if current.returncode != 0:
+            print(
+                f"opencode-resume: skipped {pane['target']}: pane is gone",
+                file=stream,
+            )
+            continue
+        fields = current.stdout.rstrip("\n").split("\t", 3)
+        if len(fields) != 4:
+            print(
+                f"opencode-resume: skipped {pane['target']}: pane state is unreadable",
+                file=stream,
+            )
+            continue
+        session_now, attached, command_now, title_now = fields
+        if (
+            not MANAGED_SESSION.fullmatch(session_now)
+            or attached != "0"
+            or command_now not in SHELL_COMMANDS
+            or title_now != pane["title"]
+        ):
+            print(
+                f"opencode-resume: skipped {pane['target']}: pane changed while waiting",
+                file=stream,
+            )
+            continue
         result = tmux_run(
             "respawn-pane",
             "-k",
             "-t",
-            pane["target"],
+            pane["pane_id"],
             "-c",
             backend.directory,
             command,

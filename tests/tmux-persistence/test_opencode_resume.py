@@ -79,15 +79,16 @@ class OpenCodeResume(unittest.TestCase):
         ]
         self.assertIsNone(self.module.match_session("Same title", duplicates))
 
-    def test_parse_panes_keeps_session_target_command_and_title(self):
+    def test_parse_panes_keeps_session_pane_id_command_and_title(self):
         panes = self.module.parse_panes(
-            "l2:0.0\tzsh\tOC | Open PRs across three repos\n"
-            "w9:1.2\topencode\tOC | Airflow Spark replication two-pod design\n"
+            "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos\n"
+            "w9:1.2\t%2\topencode\tOC | Airflow Spark replication two-pod design\n"
         )
         self.assertEqual(
             panes[0],
             {
                 "target": "l2:0.0",
+                "pane_id": "%1",
                 "command": "zsh",
                 "session": "l2",
                 "title": "OC | Open PRs across three repos",
@@ -95,15 +96,19 @@ class OpenCodeResume(unittest.TestCase):
         )
         self.assertEqual(panes[1]["session"], "w9")
 
-    def test_resume_respawns_only_matching_shell_panes(self):
+    def test_resume_respawns_only_matching_managed_shell_panes(self):
         listing = "\n".join(
             [
-                "l2:0.0\tzsh\tOC | Open PRs across three repos",
-                "l4:0.0\tzsh\tOpenCode",
-                "l5:0.0\topencode\tOC | Persistent tmux and direnv devenv",
-                "l6:0.0\tsleep\tOC | Open PRs across three repos",
-                "ol1:0.0\tzsh\tOC | Open PRs across three repos",
-                "w9:0.0\tzsh\tOC | Forced cookie on dataplatform-datagov\u2026",
+                "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos",
+                "l4:0.0\t%2\tzsh\tOpenCode",
+                "l5:0.0\t%3\topencode\tOC | Persistent tmux and direnv devenv",
+                "l6:0.0\t%4\tsleep\tOC | Open PRs across three repos",
+                "l7:0.0\t%5\tzsh\tOC | Open PRs across three repos",
+                "l11:0.0\t%6\tzsh\tOC | Open PRs across three repos",
+                "logs:0.0\t%7\tzsh\tOC | Open PRs across three repos",
+                "work:0.0\t%8\tzsh\tOC | Open PRs across three repos",
+                "ol1:0.0\t%9\tzsh\tOC | Open PRs across three repos",
+                "w9:0.0\t%10\tzsh\tOC | Forced cookie on dataplatform-datagov\u2026",
             ]
         )
         calls = []
@@ -112,6 +117,20 @@ class OpenCodeResume(unittest.TestCase):
             calls.append(arguments)
             if arguments[0] == "list-panes":
                 return subprocess.CompletedProcess([], 0, listing, "")
+            if arguments[0] == "display-message":
+                pane_id = arguments[3]
+                if pane_id == "%5":
+                    return subprocess.CompletedProcess(
+                        [], 0, "l7\t0\tzsh\tOC | Changed title\n", ""
+                    )
+                sessions = {"%1": "l2", "%10": "w9"}
+                titles = {
+                    "%1": "OC | Open PRs across three repos",
+                    "%10": "OC | Forced cookie on dataplatform-datagov\u2026",
+                }
+                return subprocess.CompletedProcess(
+                    [], 0, f"{sessions[pane_id]}\t0\tzsh\t{titles[pane_id]}\n", ""
+                )
             return subprocess.CompletedProcess([], 0, "", "")
 
         sessions = {
@@ -121,8 +140,8 @@ class OpenCodeResume(unittest.TestCase):
             ],
         }
 
-        def loader(backend):
-            return sessions[backend.key], None
+        def loader(backend, timeout=None):
+            return sessions[backend.key], None, False
 
         backends = (
             self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),
@@ -134,26 +153,31 @@ class OpenCodeResume(unittest.TestCase):
         self.assertEqual(resumed, 2)
         respawns = [call for call in calls if call[0] == "respawn-pane"]
         targets = [call[3] for call in respawns]
-        self.assertEqual(targets, ["l2:0.0", "w9:0.0"])
+        self.assertEqual(targets, ["%1", "%10"])
         self.assertEqual(respawns[0][-1], "ol --session ses_l")
         self.assertEqual(respawns[1][-1], "ow --session ses_w")
 
     def test_backend_query_retries_while_the_backend_starts(self):
-        listing = "l2:0.0\tzsh\tOC | Open PRs across three repos"
+        listing = "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos"
         attempts = []
 
         def run(*arguments):
             if arguments[0] == "list-panes":
                 return subprocess.CompletedProcess([], 0, listing, "")
+            if arguments[0] == "display-message":
+                return subprocess.CompletedProcess(
+                    [], 0, "l2\t0\tzsh\tOC | Open PRs across three repos\n", ""
+                )
             return subprocess.CompletedProcess([], 0, "", "")
 
-        def loader(backend):
+        def loader(backend, timeout=None):
             attempts.append(backend.key)
             if len(attempts) < 3:
-                return None, "homelab: session list failed: connection refused"
+                return None, "homelab: session list failed: connection refused", False
             return (
                 [{"id": "ses_l", "title": "Open PRs across three repos"}],
                 None,
+                False,
             )
 
         backends = (self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),)
@@ -167,6 +191,91 @@ class OpenCodeResume(unittest.TestCase):
         )
         self.assertEqual(resumed, 1)
         self.assertEqual(attempts, ["homelab", "homelab", "homelab"])
+
+    def test_saturated_session_list_is_refused(self):
+        self.assertIsNone(
+            self.module.match_session(
+                "Same title",
+                [{"id": "ses_a", "title": "Same title"}],
+                saturated=True,
+            )
+        )
+
+    def test_attached_or_changed_pane_is_not_respawned(self):
+        listing = "\n".join(
+            [
+                "l2:0.0\t%1\tzsh\tOC | Target session",
+                "l3:0.0\t%2\tzsh\tOC | Target session",
+                "l4:0.0\t%3\tzsh\tOC | Target session",
+            ]
+        )
+        calls = []
+
+        def run(*arguments):
+            calls.append(arguments)
+            if arguments[0] == "list-panes":
+                return subprocess.CompletedProcess([], 0, listing, "")
+            if arguments[0] == "display-message":
+                states = {
+                    "%1": "l2\t1\tzsh\tOC | Target session",
+                    "%2": "l3\t0\tzsh\tOC | Changed title",
+                    "%3": "l4\t0\tzsh\tOC | Target session",
+                }
+                return subprocess.CompletedProcess([], 0, states[arguments[3]] + "\n", "")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        def loader(backend, timeout=None):
+            return [{"id": "ses_target", "title": "Target session"}], None, False
+
+        backends = (self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),)
+        resumed = self.module.resume(
+            backends=backends, tmux_run=run, session_loader=loader, stream=io.StringIO()
+        )
+        self.assertEqual(resumed, 1)
+        respawns = [call for call in calls if call[0] == "respawn-pane"]
+        self.assertEqual([call[3] for call in respawns], ["%3"])
+
+    def test_deadline_bounds_each_backend_query(self):
+        listing = "\n".join(
+            [
+                "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos",
+                "w9:0.0\t%2\tzsh\tOC | Other session",
+            ]
+        )
+        loader_calls = []
+        now = [0.0]
+
+        def monotonic():
+            return now[0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        def run(*arguments):
+            if arguments[0] == "list-panes":
+                return subprocess.CompletedProcess([], 0, listing, "")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        def loader(backend, timeout=None):
+            loader_calls.append((backend.key, timeout))
+            now[0] += 10
+            return None, f"{backend.key}: timeout", False
+
+        backends = (
+            self.module.Backend("homelab", "ol", 4096, "/homelab", "l"),
+            self.module.Backend("dataplatform", "ow", 4097, "/dataplatform", "w"),
+        )
+        resumed = self.module.resume(
+            backends=backends,
+            tmux_run=run,
+            session_loader=loader,
+            wait_seconds=10,
+            sleep=sleep,
+            monotonic=monotonic,
+            stream=io.StringIO(),
+        )
+        self.assertEqual(resumed, 0)
+        self.assertEqual(loader_calls, [("homelab", 10)])
 
     @unittest.skipUnless(
         shutil.which("tmux") and shutil.which("bash"),
@@ -217,8 +326,8 @@ class OpenCodeResume(unittest.TestCase):
                         "homelab": [{"id": "ses_target", "title": "Target session"}]
                     }
 
-                    def loader(backend):
-                        return sessions[backend.key], None
+                    def loader(backend, timeout=None):
+                        return sessions[backend.key], None, False
 
                     resumed = self.module.resume(
                         backends=backends,
