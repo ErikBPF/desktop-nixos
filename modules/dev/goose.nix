@@ -90,7 +90,7 @@ _: {
         apiKeyEnv = "OPENCODE_LITELLM_KEY";
         models = [
           {
-            name = "codex-gpt-6.2-astra";
+            name = "codex-gpt-6.3-astra";
             context_limit = 272000;
           }
           {
@@ -219,7 +219,7 @@ _: {
         ---
         name: architect
         description: RFC, ADR, test-contract, and seed-integrity review. Never writes code.
-        model: codex-gpt-6.2-astra
+        model: codex-gpt-6.3-astra
         ---
 
         You are the architect reviewer. Ground every claim in current source,
@@ -230,7 +230,7 @@ _: {
         ---
         name: plan
         description: Turn accepted behavior into a grounded implementation plan.
-        model: codex-gpt-6.2-astra
+        model: codex-gpt-6.3-astra
         ---
 
         You are the planner. Produce vertical RED-GREEN slices with ownership,

@@ -88,7 +88,7 @@ in {
         provider = "litellm";
         providers.litellm = {
           url = "https://litellm.homelab.pastelariadev.com/v1";
-          model = "codex-gpt-6.2-astra";
+          model = "codex-gpt-6.3-astra";
           api_key_cmd = "${ocrLitellmKey}/bin/ocr-litellm-key";
           # The gateway routes per session; the placeholder keeps one value
           # per OCR run, the same contract as opencode's gateway plugin.

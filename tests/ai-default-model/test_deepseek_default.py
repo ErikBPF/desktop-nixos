@@ -17,19 +17,25 @@ def test_opencode_defaults_to_deepseek_v4_flash_through_litellm():
 def test_hermes_brains_default_to_their_documented_models():
     """Pin the effective default per brain, not a string somewhere in the file.
 
-    The review worker (daedalus) overrides the shared default on purpose; a
-    bare substring check kept passing while covering no container's effective
-    model.
+    Argus and the review worker (daedalus) override the shared default on
+    purpose; a bare substring check kept passing while covering no
+    container's effective model.
     """
     primary = (ROOT / "modules/hosts/discovery/hermes-oci.nix").read_text()
     agents = (ROOT / "modules/hosts/discovery/hermes-agents.nix").read_text()
 
-    # The shared block that argus and the primary agent inherit.
+    # The primary agent keeps the shared block.
     assert f'default = "{MODEL}";' in primary
     assert f'default = "{MODEL}";' in agents
-    # Daedalus, the review worker, runs on the codex route.
-    assert 'model = commonSettings.model // {default = "codex-gpt-6.2-astra";};' in agents
-    assert 'agent.reasoning_effort = "high";' in agents
+    # Both container overrides name their effective model explicitly.
+    daedalus = agents.split("services.hermes-agent-oci-daedalus = {", 1)[1].split(
+        "services.hermes-agent-oci-argus = {", 1
+    )[0]
+    argus = agents.split("services.hermes-agent-oci-argus = {", 1)[1]
+    astra = 'model = commonSettings.model // {default = "codex-gpt-6.3-astra";};'
+    assert astra in daedalus
+    assert astra in argus
+    assert 'agent.reasoning_effort = "high";' in daedalus
 
 
 def test_all_hermes_images_include_opencode_session_affinity():
@@ -56,6 +62,6 @@ def test_hermes_configs_do_not_reference_removed_litellm_aliases():
     primary = (ROOT / "modules/hosts/discovery/hermes-oci.nix").read_text()
     agents = (ROOT / "modules/hosts/discovery/hermes-agents.nix").read_text()
 
-    for removed in ("qwen-chat", "mimo", "mimo-pro", "kimi-k2-code", "qwen3-max", "minimax-m2", "codex-gpt-6-astra"):
+    for removed in ("qwen-chat", "mimo", "mimo-pro", "kimi-k2-code", "qwen3-max", "minimax-m2", "codex-gpt-6-astra", "codex-gpt-6.2-astra"):
         assert removed not in primary
         assert removed not in agents
