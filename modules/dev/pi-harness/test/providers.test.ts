@@ -102,7 +102,7 @@ describe("providers", () => {
 		const litellmModels = litellm.getModels();
 		const workModels = work.getModels();
 		expect(litellmModels.map((model) => model.id).sort()).toEqual([
-			"codex-gpt-6-luna", "codex-gpt-6.1-terra", "codex-gpt-6.3-astra", "codex-gpt-6.2-sol", "deepseek-flash-local", "deepseek-v4.1-flash", "glm-5.3",
+			"codex-gpt-6-luna", "codex-gpt-6.1-terra", "codex-gpt-6.2-sol", "codex-gpt-6.3-astra", "deepseek-flash-local", "deepseek-v4.1-flash", "glm-5.3",
 		]);
 		expect(workModels.map((model) => model.id).sort()).toEqual([
 			"chatgpt-5.6-luna", "chatgpt-5.6-sol", "chatgpt-5.6-terra", "deepseek-v4.1-flash", "glm-5.3",

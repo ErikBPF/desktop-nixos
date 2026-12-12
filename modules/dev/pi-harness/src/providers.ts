@@ -38,6 +38,7 @@ export const CREDENTIAL_SOURCES: Readonly<Record<GatewayProviderId | "opencode-g
 
 type ModelConfig = {
 	readonly name: string;
+	readonly api?: "openai-completions" | "openai-responses";
 	readonly reasoning: boolean;
 	readonly input: readonly ("text" | "image")[];
 	readonly inputCost: number;
@@ -79,6 +80,20 @@ const MODELS: Readonly<Record<GatewayProviderId, Readonly<Record<string, ModelCo
 			cacheReadCost: 0,
 			contextWindow: 262_144,
 			maxTokens: 8_192,
+		},
+		// Declared locally, not derived from the Codex provider catalog: the
+		// pinned provider predates gpt-6.3-astra. LiteLLM exposes it through the
+		// Responses API, so it keeps the same override as the subscription entry.
+		"codex-gpt-6.3-astra": {
+			name: "Astra (Codex via Orion)",
+			api: "openai-responses",
+			reasoning: true,
+			input: ["text", "image"],
+			inputCost: 0,
+			outputCost: 0,
+			cacheReadCost: 0,
+			contextWindow: 272_000,
+			maxTokens: 32_768,
 		},
 	},
 	work: {
@@ -140,11 +155,11 @@ function buildModel(
 	id: string,
 	baseUrl: string,
 	config: ModelConfig,
-): Model<"openai-completions"> {
+): Model<"openai-completions" | "openai-responses"> {
 	return {
 		id,
 		name: config.name,
-		api: "openai-completions",
+		api: config.api ?? "openai-completions",
 		provider,
 		baseUrl,
 		reasoning: config.reasoning,
@@ -172,10 +187,10 @@ function buildProvider(provider: GatewayProviderId, baseUrl: string) {
 	};
 	const subscriptions = openaiCodexProvider().getModels().flatMap(model => {
 		const id = `${provider === "litellm" ? "codex-" : "chat"}${model.id}`;
-		if (!approvedModels[provider].includes(id)) return [];
+		if (!approvedModels[provider].includes(id) || configs[id] !== undefined) return [];
 		return [{
 			...model, id, provider, baseUrl,
-			api: id === "codex-gpt-6.3-astra" ? "openai-responses" as const : "openai-completions" as const,
+			api: "openai-completions" as const,
 			name: `${model.name} (${provider === "litellm" ? "Codex via Orion" : "Work"})`,
 			reasoning: provider === "litellm",
 			contextWindow: provider === "litellm" ? 272_000 : 1_050_000,
