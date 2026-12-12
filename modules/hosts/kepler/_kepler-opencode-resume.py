@@ -85,6 +85,43 @@ def pane_session_title(pane_title):
     return title
 
 
+def shell_command():
+    """Return the interactive shell used after the launcher exits."""
+    return os.environ.get("KEPLER_SHELL") or os.environ.get("SHELL") or "zsh"
+
+
+def _or_format(terms):
+    expression = terms[-1]
+    for term in reversed(terms[:-1]):
+        expression = f"#{{||:{term},{expression}}}"
+    return expression
+
+
+def _and_format(terms):
+    expression = terms[-1]
+    for term in reversed(terms[:-1]):
+        expression = f"#{{&&:{term},{expression}}}"
+    return expression
+
+
+def pane_guard():
+    """Format condition evaluated by tmux immediately before respawn."""
+    shells = _or_format(
+        [
+            f"#{{==:#{{pane_current_command}},{command}}}"
+            for command in sorted(SHELL_COMMANDS)
+        ]
+    )
+    return _and_format(
+        [
+            "#{==:#{session_name},#{@opencode_session}}",
+            "#{==:#{session_attached},0}",
+            shells,
+            "#{==:#{pane_title},#{@opencode_title}}",
+        ]
+    )
+
+
 def strip_ellipsis(title):
     for marker in ELLIPSES:
         if title.endswith(marker):
@@ -290,7 +327,10 @@ def resume(
             )
             continue
 
-        command = f"{backend.launcher} --session {shlex.quote(session['id'])}"
+        command = (
+            f"{backend.launcher} --session {shlex.quote(session['id'])}"
+            f"; exec {shlex.quote(shell_command())}"
+        )
         if dry_run:
             print(f"opencode-resume: would respawn {pane['target']}: {command}", file=stream)
             continue
@@ -330,14 +370,46 @@ def resume(
                 file=stream,
             )
             continue
-        result = tmux_run(
-            "respawn-pane",
-            "-k",
+        session_option = tmux_run(
+            "set-option",
+            "-p",
             "-t",
             pane["pane_id"],
-            "-c",
-            backend.directory,
-            command,
+            "@opencode_session",
+            pane["session"],
+        )
+        title_option = tmux_run(
+            "set-option",
+            "-p",
+            "-t",
+            pane["pane_id"],
+            "@opencode_title",
+            pane["title"],
+        )
+        if session_option.returncode != 0 or title_option.returncode != 0:
+            print(
+                f"opencode-resume: skipped {pane['target']}: cannot pin pane state",
+                file=stream,
+            )
+            continue
+        respawn = shlex.join(
+            [
+                "respawn-pane",
+                "-k",
+                "-t",
+                pane["pane_id"],
+                "-c",
+                backend.directory,
+                command,
+            ]
+        )
+        result = tmux_run(
+            "if-shell",
+            "-F",
+            "-t",
+            pane["pane_id"],
+            pane_guard(),
+            respawn,
         )
         if result.returncode != 0:
             print(

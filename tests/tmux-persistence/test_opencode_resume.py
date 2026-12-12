@@ -165,11 +165,11 @@ class OpenCodeResume(unittest.TestCase):
             backends=backends, tmux_run=run, session_loader=loader, stream=io.StringIO()
         )
         self.assertEqual(resumed, 2)
-        respawns = [call for call in calls if call[0] == "respawn-pane"]
+        respawns = [call for call in calls if call[0] == "if-shell"]
         targets = [call[3] for call in respawns]
         self.assertEqual(targets, ["%1", "%10"])
-        self.assertEqual(respawns[0][-1], "ol --session ses_l")
-        self.assertEqual(respawns[1][-1], "ow --session ses_w")
+        self.assertIn("--session ses_l; exec", respawns[0][5])
+        self.assertIn("--session ses_w; exec", respawns[1][5])
 
     def test_backend_query_retries_while_the_backend_starts(self):
         listing = "l2:0.0\t%1\tzsh\tOC | Open PRs across three repos"
@@ -246,7 +246,7 @@ class OpenCodeResume(unittest.TestCase):
             backends=backends, tmux_run=run, session_loader=loader, stream=io.StringIO()
         )
         self.assertEqual(resumed, 1)
-        respawns = [call for call in calls if call[0] == "respawn-pane"]
+        respawns = [call for call in calls if call[0] == "if-shell"]
         self.assertEqual([call[3] for call in respawns], ["%3"])
 
     def test_pane_moved_to_another_managed_session_is_not_respawned(self):
@@ -271,7 +271,7 @@ class OpenCodeResume(unittest.TestCase):
             backends=backends, tmux_run=run, session_loader=loader, stream=io.StringIO()
         )
         self.assertEqual(resumed, 0)
-        self.assertFalse(any(call[0] == "respawn-pane" for call in calls))
+        self.assertFalse(any(call[0] == "if-shell" for call in calls))
 
     def test_slow_backend_does_not_block_healthy_backend(self):
         listing = "\n".join(
@@ -310,8 +310,20 @@ class OpenCodeResume(unittest.TestCase):
             stream=io.StringIO(),
         )
         self.assertEqual(resumed, 1)
-        respawns = [call for call in calls if call[0] == "respawn-pane"]
+        respawns = [call for call in calls if call[0] == "if-shell"]
         self.assertEqual([call[3] for call in respawns], ["%2"])
+
+    def test_pane_guard_covers_session_attachment_shell_and_title(self):
+        condition = self.module.pane_guard()
+        for expected in (
+            "#{==:#{session_name},#{@opencode_session}}",
+            "#{==:#{session_attached},0}",
+            "#{==:#{pane_current_command},zsh}",
+            "#{==:#{pane_current_command},bash}",
+            "#{==:#{pane_current_command},sh}",
+            "#{==:#{pane_title},#{@opencode_title}}",
+        ):
+            self.assertIn(expected, condition)
 
     @unittest.skipUnless(
         shutil.which("tmux") and shutil.which("bash"),
@@ -325,7 +337,7 @@ class OpenCodeResume(unittest.TestCase):
             launcher.write_text(
                 "#!/bin/sh\n"
                 f"printf '%s\\n' \"$*\" >> {shlex.quote(str(marker))}\n"
-                "exec sleep 30\n"
+                "exit 0\n"
             )
             launcher.chmod(0o755)
 
@@ -355,6 +367,9 @@ class OpenCodeResume(unittest.TestCase):
                 )
                 command("select-pane", "-t", "l1:0.2", "-T", "OC | Target session")
                 try:
+                    pane_id = command(
+                        "display-message", "-p", "-t", "l1:0.0", "#{pane_id}"
+                    ).stdout.strip()
                     backends = (
                         self.module.Backend("homelab", str(launcher), 4096, folder, "l"),
                     )
@@ -376,24 +391,30 @@ class OpenCodeResume(unittest.TestCase):
                             break
                         time.sleep(0.05)
                     self.assertEqual(marker.read_text().splitlines(), ["--session ses_target"])
+                    # The launcher exits immediately; the pane must fall back to
+                    # an interactive shell instead of disappearing.
                     for _ in range(100):
                         current = command(
-                            "display-message", "-p", "-t", "l1:0.0",
+                            "display-message", "-p", "-t", pane_id,
                             "#{pane_current_command}",
-                        ).stdout.strip()
-                        if current not in self.module.SHELL_COMMANDS:
+                        )
+                        if (
+                            current.returncode == 0
+                            and current.stdout.strip() in self.module.SHELL_COMMANDS
+                        ):
                             break
                         time.sleep(0.05)
-                    # The respawned pane is no longer a shell, so a second pass is a no-op.
                     self.assertEqual(
-                        self.module.resume(
-                            backends=backends,
-                            session_loader=loader,
-                            stream=io.StringIO(),
-                        ),
+                        command("display-message", "-p", "-t", pane_id, "#{pane_id}").returncode,
                         0,
                     )
-                    self.assertEqual(marker.read_text().splitlines(), ["--session ses_target"])
+                    self.assertIn(
+                        command(
+                            "display-message", "-p", "-t", pane_id,
+                            "#{pane_current_command}",
+                        ).stdout.strip(),
+                        self.module.SHELL_COMMANDS,
+                    )
                 finally:
                     command("kill-server")
 
