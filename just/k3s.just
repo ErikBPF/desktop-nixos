@@ -40,8 +40,7 @@ kubeconfig-lan:
     echo ":: LAN kubeconfig → ~/.kube/homelab-lan.yaml (context homelab-lan)"
     KUBECONFIG=~/.kube/homelab-lan.yaml kubectl get nodes
 
-# After pulling, kick the compose stack on the remote host:
-#   just kick-stack kepler ai-serving
+# Restart a managed Compose stack after pulling, e.g. just kick-stack kepler monitoring
 kick-stack target stack:
     #!/usr/bin/env bash
     set -euo pipefail

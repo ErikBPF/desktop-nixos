@@ -8,12 +8,10 @@ _: {
       # itself is unchanged.
       (zulu11.override {gtkSupport = false;})
       jre21_minimal
-      spark
       gradle
       maven
       ant
       jdt-language-server
-      java-language-server
       checkstyle
       pmd
       jacoco

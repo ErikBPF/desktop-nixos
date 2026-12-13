@@ -1,16 +1,3 @@
-# Refresh generated files in the servarr tree before you commit. Today: mirror
-# the canonical hermes SOUL.md (owned here) into the discovery stack so the
-# deployed copy can't drift. Edit modules/hosts/discovery/homelab-SOUL.md, never
-# the mirror. Run this, then commit + push in the servarr repo.
-prep-servarr:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    SRC="$(readlink -f references/repos/servarr)"
-    cp modules/hosts/discovery/homelab-SOUL.md \
-       "$SRC/machines/discovery/config/hermes-agent/SOUL.md"
-    echo ":: Mirrored homelab-SOUL.md → servarr/machines/discovery/config/hermes-agent/SOUL.md"
-    echo ":: Now commit + push in the servarr repo, then: just pull-servarr <host>"
-
 # Trigger a host to sync its servarr clone to a branch (fetch + reset --hard)
 # and re-decrypt .env.sops. Run after committing + pushing servarr changes. The
 # ref MUST exist on origin — the host resets to it; any local host edits are

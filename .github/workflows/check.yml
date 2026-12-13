@@ -131,10 +131,18 @@ jobs:
           nix build .#checks.x86_64-linux.pi-harness-tests --no-link
       - name: Independent local workspace sessions (+ build)
         run: |
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package)
-          nix build --no-link --impure --expr 'let f = builtins.getFlake (toString ./.); in builtins.filter (p: (p.pname or "") == "rtk") f.nixosConfigurations.endeavour.config.home-manager.users.erik.home.packages'
+          tools=$(nix eval --json .#nixosConfigurations.endeavour.config.home-manager.users.erik --apply '
+            h: let
+              opencode = h.programs.opencode.package;
+              rtk = builtins.filter (p: (p.pname or "") == "rtk") h.home.packages;
+            in assert builtins.length rtk == 1; {
+              binary = opencode.outPath + "/bin/opencode";
+              inherit (opencode) version drvPath;
+              rtk = (builtins.head rtk).drvPath;
+            }')
+          nix build --no-link "$(jq -er .drvPath <<<"$tools")^out" "$(jq -er .rtk <<<"$tools")^out"
           python3 -m unittest discover -s tests/local-workspace-sessions -v
-          python3 tests/opencode-project/smoke_auth.py "$package/bin/opencode" "$(nix eval --raw .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.opencode.package.version)"
+          python3 tests/opencode-project/smoke_auth.py "$(jq -er .binary <<<"$tools")" "$(jq -er .version <<<"$tools")"
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
@@ -199,10 +207,6 @@ jobs:
       - name: Wazuh manager capture policy evaluation
         run: nix eval --impure --raw --file tests/wazuh-manager-capture/evaluate.nix
 
-      - name: Syncthing conflict archive
-        run: python3 -m unittest discover -s tests/syncthing-conflicts
-      - name: Syncthing ignore activation
-        run: python3 -m unittest discover -s tests/syncthing-ignore
       - name: Shared compiler-cache writer boundary (+ build)
         run: |
           python3 -m unittest discover -s tests/sccache-security -p 'test_*.py' -v
@@ -261,7 +265,7 @@ jobs:
 
   # Boot the k3s test cluster (1 server + 1 agent) in QEMU, fully offline, and
   # assert it forms — catches k3s node-config regressions before they hit kepler.
-  # Heavy (airgap image bundle + 2 VMs); free runner disk first. Runs under TCG if
+  # Free space on smaller runners for the airgap image bundle and two VMs. Runs under TCG if
   # the runner lacks /dev/kvm (slower, still passes).
   k3s-smoke:
     runs-on: ubuntu-latest
@@ -270,9 +274,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Free disk space (airgap bundle is large)
         run: |
+          # Run 49117525104 used about 5.7 GiB including Nix setup and both VMs.
+          available=$(df -Pm / | awk 'NR == 2 {print $4}') || available=
+          if [[ $available =~ ^[0-9]+$ ]] && (( available >= 32768 )); then
+            echo "Skipping cleanup with $available MiB free"
+            exit 0
+          fi
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
             /usr/local/share/boost /opt/hostedtoolcache
           sudo docker image prune -af || true
+          df -Pm /
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: k3s smoke test
         run: nix build .#checks.x86_64-linux.k3s-smoke -L

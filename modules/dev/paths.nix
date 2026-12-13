@@ -23,12 +23,6 @@ _: {
     allPaths = languagePaths ++ devToolPaths;
     concatenatedPath = builtins.concatStringsSep ":" allPaths;
   in {
-    environment.sessionVariables = {
-      PATH = "${concatenatedPath}:$PATH";
-      DOTNET_ROOT = "${pkgs.dotnet-sdk_10}";
-      GOROOT = "${pkgs.go}";
-      JAVA_HOME = "${pkgs.jdk}";
-      JDK_HOME = "${pkgs.jdk}";
-    };
+    environment.sessionVariables.PATH = "${concatenatedPath}:$PATH";
   };
 }

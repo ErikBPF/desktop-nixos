@@ -262,6 +262,22 @@ def test_deploy_rs_forbids_local_jobs():
     assert "--max-jobs 0" in body
 
 
+def test_fast_checks_exclude_fleet_build_and_full_check_keeps_it():
+    def plan(*names):
+        return subprocess.run(
+            ["just", "--dry-run", *names], cwd=JUSTFILE.parent,
+            text=True, capture_output=True, check=True,
+        ).stderr
+
+    assert "just --list --group daily" in plan()
+    fast = plan("check-fast")
+    assert "statix check" in fast and "alejandra --check" in fast
+    assert "nix build" not in fast and "nix flake check" not in fast
+    full = plan("check")
+    assert fast in full
+    assert "nix build --no-link" in full
+
+
 def test_dry_all_builds_fleet_in_one_scheduler_invocation():
     body = recipe("dry-all")
     assert "just build-all" in body
