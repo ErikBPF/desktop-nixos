@@ -29,12 +29,7 @@ The age key is needed for sops-nix to decrypt secrets (SSH keys, tailscale authk
 2. Boot the ISO, plug in the USB
 3. When `just bootstrap` prompts for the age key path, enter the USB path (e.g., `/run/media/nixos/USB/keys.txt`)
 
-**Option C: SCP from LAN (local install)**
-1. Boot the ISO (it has SSH enabled, user `nixos`, password `1045`)
-2. From your workstation: `scp ~/.config/sops/age/keys.txt nixos@<ip>:/tmp/age-keys.txt`
-3. When `just bootstrap` prompts, enter `/tmp/age-keys.txt`
-
-**Option D: Generate a new key (new machine, no existing key)**
+**Option C: Generate a new key (new machine, no existing key)**
 1. Boot the ISO
 2. `mkdir -p ~/.config/sops/age && nix run nixpkgs#age -- -keygen -o ~/.config/sops/age/keys.txt`
 3. Add the public key to `.sops.yaml` in the repo and re-encrypt secrets
@@ -159,10 +154,10 @@ ssh -p 2222 erik@192.168.10.230 'sudo smbpasswd -a erik'
 
 **Post-install — Syncthing device ID:**
 ```bash
-# Get the ID and update modules/secrets.nix
-ssh -p 2222 erik@192.168.10.230 'syncthing show -deviceid'
-# Replace PLACEHOLDER in modules/secrets.nix with the real ID, then redeploy
+ssh -p 2222 erik@192.168.10.230 'syncthing device-id --home="$HOME/.config/syncthing"'
 ```
+
+Compare the result with `kepler_id` in `modules/secrets.nix`. Update the ID and redeploy the affected peers only if it changed.
 
 **NFS mounts:** All fleet hosts mount `/mnt/nfs/{fast,bulk}` via Tailscale (`kepler` MagicDNS). Automount on first access, nofail.
 

@@ -166,8 +166,7 @@ in {
           user_char_limit = 3000;
         };
 
-        # Git-versioned read-only skills (hermes-skills repo), mounted at
-        # /opt/skills-ext above. Local /opt/data/skills wins on name collision.
+        # Local /opt/data/skills wins on name collision with these read-only mounts.
         skills.external_dirs = ["/opt/skills-meta" "/opt/skills-research"];
 
         # Permanent auto-approve (declarative). The runtime "always" choice can't

@@ -265,7 +265,7 @@ jobs:
 
   # Boot the k3s test cluster (1 server + 1 agent) in QEMU, fully offline, and
   # assert it forms — catches k3s node-config regressions before they hit kepler.
-  # Heavy (airgap image bundle + 2 VMs); free runner disk first. Runs under TCG if
+  # Free space on smaller runners for the airgap image bundle and two VMs. Runs under TCG if
   # the runner lacks /dev/kvm (slower, still passes).
   k3s-smoke:
     runs-on: ubuntu-latest
@@ -274,19 +274,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Free disk space (airgap bundle is large)
         run: |
-          df -Pm /
+          # Run 49117525104 used about 5.7 GiB including Nix setup and both VMs.
+          available=$(df -Pm / | awk 'NR == 2 {print $4}') || available=
+          if [[ $available =~ ^[0-9]+$ ]] && (( available >= 32768 )); then
+            echo "Skipping cleanup with $available MiB free"
+            exit 0
+          fi
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
             /usr/local/share/boost /opt/hostedtoolcache
           sudo docker image prune -af || true
           df -Pm /
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: k3s smoke test
-        run: |
-          # Sample cold-run headroom before deciding when cleanup can be skipped.
-          (while true; do df -Pm /nix; sleep 5; done) &
-          sampler=$!
-          trap 'kill "$sampler" 2>/dev/null || true' EXIT
-          nix build .#checks.x86_64-linux.k3s-smoke -L
+        run: nix build .#checks.x86_64-linux.k3s-smoke -L
 
   notify-ci:
     needs: [changes, lint, tooling, contracts, eval, flake-lock, k3s-smoke]
