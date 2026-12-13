@@ -2,15 +2,8 @@
 
 ## Hosts
 
-| Host       | Type    | Hardware                                     | IP             |
-| ---------- | ------- | -------------------------------------------- | -------------- |
-| pathfinder | Desktop | Intel i7 + Nvidia GTX 1080, LUKS+btrfs       | 192.168.10.215 |
-| discovery  | Server  | Intel + Nvidia Quadro P2000, RAID1 SSD + HDD | 192.168.10.210 |
-| laptop     | Laptop  | Intel i7-1165G7 + Iris Xe, NVMe LUKS+btrfs   | DHCP           |
-| orion      | HTPC    | AMD Ryzen + RX 9070XT, Jovian Steam UI        | 192.168.10.220 |
-| kepler     | NAS/AI  | AMD Ryzen 5 3600 + RTX 3070, ZFS pools        | 192.168.10.230 |
-| apollo     | Work lab | Intel, 64 GB, 2×240 GB Btrfs RAID1            | 192.168.10.174 |
-| archinaut  | Printer | RPi 3 Model B+ (BCM2837), BIQU B1 Klipper, WiFi | 192.168.10.225 |
+See the [fleet inventory](../../README.md#hosts) for current host names and the
+[generated fleet file](../../fleet.json) for addresses.
 
 `archinaut` is **services-only** (kernel-direct boot, no u-boot): NixOS owns the
 OS + MCU-firmware build + package versions; all printer config lives in the
@@ -51,12 +44,12 @@ The age key is needed for sops-nix to decrypt secrets (SSH keys, tailscale authk
 
 ### Remote install (from workstation)
 
-Single command, fully automated after LUKS unlock:
+Verify the target and backups before installing. The installer partitions the target disk. Enter the LUKS password at the hidden prompt.
 
 ```bash
-just nixos-anywhere <target> <ip> <luks-pass> <iso-user>
+just nixos-anywhere <target> <ip>
 # Example:
-just nixos-anywhere pathfinder 192.168.10.215 mypassword nixos
+just nixos-anywhere pathfinder 192.168.10.215
 ```
 
 **What happens:**
@@ -75,7 +68,7 @@ git clone https://github.com/ErikBPF/desktop-nixos.git
 cd desktop-nixos
 just bootstrap <target>
 # Example:
-just bootstrap laptop
+just bootstrap challenger
 ```
 
 **What happens:**
@@ -107,9 +100,9 @@ just deploy pathfinder 192.168.10.215 2222
 
 ### Fleet auto-update
 
-Orion builds and caches all host closures at 22:00. Hosts with
+Orion warms the [configured host list](../../modules/services/nix-cache.nix) at 22:00. Hosts with
 `system.autoUpgrade` enabled update at 05:00 once the cache is warm.
-Endeavour uses manual upgrades (`just upgrade`) and has no nightly update timer.
+Endeavour and Challenger use manual upgrades (`just upgrade <host>` locally).
 
 - orion `nix-cache-builder`: 22:00
 - auto-update hosts: 05:00
@@ -177,24 +170,25 @@ ssh -p 2222 erik@192.168.10.230 'syncthing show -deviceid'
 
 ## Just Commands Reference
 
-`just` (no args) lists every recipe — it is the authority; the list below is
-just the common ones and will drift, so trust `just` when they disagree.
+Run `just` for daily commands and `just --list` for all recipes. The default
+target is Endeavour. Specify another host explicitly.
 
 ```
 # Local
 just build [target]          # Build without activating
 just switch [target]         # Build and switch locally
 just boot [target]           # Build and set for next boot
-just check                   # docs-check + lint + fmt-check + dry-build all hosts
+just check-fast              # Local checks and fleet metadata evaluation
+just check                   # Adds a real build of all managed systems
 just docs-check              # Verify in-repo doc links resolve
 just dry <target>            # Dry-build one host
 just gc [days]               # Garbage collect nix store
 
-# Remote deploy (per host; laptop roams — use `just deploy laptop <ts-ip> 2222`)
+# Remote deploy (per host; laptop roams — use `just deploy endeavour <ts-ip> 2222`)
 just deploy <t> <ip> [port]  # Generic remote deploy via SSH
 just switch-pathfinder       # Deploy changes to a running host
 just switch-discovery / switch-orion / switch-kepler / switch-archinaut
-just switch-all              # Deploy to the whole fleet
+just switch-all              # Deploy to discovery, orion and pathfinder
 just verify <t> <ip> [port]  # Verify host health
 
 # Fresh install
@@ -204,10 +198,9 @@ just deploy-orion / deploy-kepler / deploy-discovery   # per-host fresh install
 just build-archinaut-sd / seed-archinaut               # RPi printer host bring-up
 
 # Sister repos
-just prep-servarr            # refresh generated mirrors before committing servarr
 just pull-servarr <host> [branch]   # host resets servarr clone to origin/<branch> (default main)
 just kick-stack <host> <s>   # recreate a stack on the host after a pull
-just sync-hermes-skills      # push hermes skills (separate non-git path)
+just sync-hermes-skills discovery   # copy checked-out skills to Discovery
 
 # Secrets / cache
 just sops                    # Edit sops secrets

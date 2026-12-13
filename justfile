@@ -1,3 +1,10 @@
+# Resolve fleet addresses only for recipes that use them.
+set lazy
+
+default:
+    @just --list --group daily
+    @echo "Full command list: just --list"
+
 profile := "endeavour"
 
 # Host IPs (LAN, SSH port 2222). Endeavour is Tailscale-only (roaming).
@@ -38,9 +45,6 @@ _builders target:
       printf '%s;%s\n' '{{orion_builder}}' '{{apollo_builder}}'
     fi
 
-default:
-    @just --list
-
 # Resolve a host name to its LAN IP from the fleet SSOT (used by sync/kick recipes)
 _host-ip target:
     #!/usr/bin/env bash
@@ -48,12 +52,6 @@ _host-ip target:
     ip="$(jq -r --arg h "{{target}}" '.hosts[$h].ip // empty' fleet.json)"
     if [ -z "$ip" ]; then echo "Unknown target or no IP: {{target}}" >&2; exit 1; fi
     echo "$ip"
-
-
-
-
-
-
 
 # `switch`, `boot`, `upgrade` and `home-switch` run nixos-rebuild against THIS
 # machine, so a foreign target installs that host's configuration here:
@@ -63,268 +61,6 @@ _host-ip target:
 # cross-host validation because they never activate anything.
 _host-guard target:
     test "$(hostname)" = "{{target}}" || { echo "BLOCKED: {{target}} is not this host ($(hostname)); run it on {{target}}, or use 'just deploy-rs {{target}}'" >&2; exit 2; }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Endeavour is Tailscale only (roaming), use: just deploy endeavour <tailscale-ip> 2222
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# archinaut is aarch64: build on orion (binfmt qemu), substitute to the Pi.
-# Bootstrap: build the SD image, dd it, first boot wired (see
-# docs/proposals/2026-06-16-printer-nixos-host.md §9), then seed config.
-
-
-
-
-
-# Push local servarr/ working tree to a host's /home/erik/servarr/ so that
-# unpushed changes can be deployed without going through GitHub. The local
-# symlink at `references/repos/servarr` points at ~/Documents/erik/servarr
-# (alongside `references/repos/hermes-flake` and
-# `references/repos/home-assistant-config`).
-# Use these when you want to test compose changes before pushing main.
-
-# Git is the single source→host path for servarr stacks. Each host's
-# servarr-pull service does `git fetch + reset --hard origin/main` (see
-# modules/server/orchestration.nix). rsync delivery was retired 2026-06-29: it
-# dirtied the git tree and silently broke servarr-pull's old ff-only pull, so
-# hosts stopped receiving commits. New flow:
-#   1. edit references/repos/servarr/machines/<host>/...
-#   2. just prep-servarr            # refresh generated mirrors (SOUL.md)
-#   3. (in the servarr repo) git commit + push origin main
-#   4. just pull-servarr <host>     # host fetches + resets to origin/main
-#   5. just kick-stack <host> <stack>   # recreate containers whose files changed
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Method by host class (see docs/proposals/2026-06-30-deploy-rs-as-deploy-standard.md):
-#   • RAM-ample host (LAN server, A1 ARM) → `just provision <host> <user@ip[:port]>`
-#     (nixos-anywhere; kexec works; disko partitions). Then deploy-rs for switches.
-#   • 1 GB x86 Oracle micro (can't kexec) → `just infect-voyager` (nixos-infect).
-#   • Raspberry Pi (archinaut) → SD image: `just build-archinaut-sd`, dd, first boot.
 
 import 'just/fleet.just'
 
