@@ -26,7 +26,7 @@ ELLIPSES = ("\u2026", "...")
 MIN_PREFIX = 12
 GENERIC_TITLES = frozenset({"OpenCode"})
 MANAGED_SESSION = re.compile(r"^[lw](?:10|[1-9])$")
-PANE_FORMAT = "#{session_name}:#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_current_command}\t#{pane_title}"
+PANE_FORMAT = "#{session_name}:#{window_index}.#{pane_index}\t#{pane_id}\t#{pane_current_command}\t#{pane_title}\t#{pane_current_path}"
 SESSION_LIMIT = 1000
 TMUX_BIN = os.environ.get("KEPLER_TMUX", "tmux")
 QUERY_TIMEOUT = 10
@@ -56,13 +56,13 @@ def tmux(*arguments):
 
 
 def parse_panes(listing):
-    """Split `tmux list-panes` output into target, pane id, command and title."""
+    """Split `tmux list-panes` output into target, pane id, command, title and path."""
     panes = []
     for line in listing.splitlines():
-        fields = line.split("\t", 3)
-        if len(fields) != 4:
+        fields = line.split("\t", 4)
+        if len(fields) != 5:
             continue
-        target, pane_id, command, title = fields
+        target, pane_id, command, title, path = fields
         panes.append(
             {
                 "target": target,
@@ -70,6 +70,7 @@ def parse_panes(listing):
                 "command": command.strip(),
                 "session": target.split(":", 1)[0],
                 "title": title,
+                "path": path,
             }
         )
     return panes
@@ -342,7 +343,7 @@ def resume(
             "-t",
             pane["pane_id"],
             "-F",
-            "#{session_name}\t#{session_attached}\t#{pane_current_command}\t#{pane_title}",
+            "#{session_name}\t#{session_attached}\t#{pane_current_command}\t#{pane_title}\t#{pane_current_path}",
         )
         if current.returncode != 0:
             print(
@@ -350,20 +351,21 @@ def resume(
                 file=stream,
             )
             continue
-        fields = current.stdout.rstrip("\n").split("\t", 3)
-        if len(fields) != 4:
+        fields = current.stdout.rstrip("\n").split("\t", 4)
+        if len(fields) != 5:
             print(
                 f"opencode-resume: skipped {pane['target']}: pane state is unreadable",
                 file=stream,
             )
             continue
-        session_now, attached, command_now, title_now = fields
+        session_now, attached, command_now, title_now, path_now = fields
         if (
             not MANAGED_SESSION.fullmatch(session_now)
             or session_now != pane["session"]
             or attached != "0"
             or command_now not in SHELL_COMMANDS
             or title_now != pane["title"]
+            or path_now != pane["path"]
         ):
             print(
                 f"opencode-resume: skipped {pane['target']}: pane changed while waiting",
@@ -392,6 +394,11 @@ def resume(
                 file=stream,
             )
             continue
+        directory = (
+            pane["path"]
+            if pane["path"] and os.path.isdir(pane["path"])
+            else backend.directory
+        )
         respawn = shlex.join(
             [
                 "respawn-pane",
@@ -399,7 +406,7 @@ def resume(
                 "-t",
                 pane["pane_id"],
                 "-c",
-                backend.directory,
+                directory,
                 command,
             ]
         )
