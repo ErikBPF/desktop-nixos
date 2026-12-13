@@ -1973,11 +1973,11 @@
         "xdph": "xdph"
       },
       "locked": {
-        "lastModified": 1797074390,
-        "narHash": "sha256-ueFYlKQ0BeFW4WuZmoBP3FT1WYPm7hz9TCGbnLQUauQ=",
+        "lastModified": 1797096029,
+        "narHash": "sha256-J+AWdJfdYWj1rDZO5fRhyGkmSenci0MDvPYXrAPcKx4=",
         "ref": "refs/heads/main",
-        "rev": "8517a7a5e2599b3393789b194f68833d4ce6e333",
-        "revCount": 8329,
+        "rev": "250940bc9dee84270f53a61281c26f0b3148ab39",
+        "revCount": 8336,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/hyprwm/Hyprland"
@@ -3413,11 +3413,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796999617,
-        "narHash": "sha256-GfmmFRfI3qNJTBCagbCZezVQV8fOZJa2w9OzB+clR0A=",
+        "lastModified": 1797085304,
+        "narHash": "sha256-610q1xEx3qhA7zS9fHoA6fFZYQXsH7Z+xQqKq8WFIiw=",
         "owner": "nix-community",
         "repo": "nix-vscode-extensions",
-        "rev": "6296b04c1cdee023ec97ee8c0bfc36576b7587de",
+        "rev": "7ad8230bdaaf3d3b832006b679c01c127a4754df",
         "type": "github"
       },
       "original": {
@@ -3467,11 +3467,11 @@
         "nixpkgs": "nixpkgs_17"
       },
       "locked": {
-        "lastModified": 1796906369,
-        "narHash": "sha256-vEeIESsXzY8A7cbv5ZdZ47ManqEcfrxcX6qUUvoxqQU=",
+        "lastModified": 1797081500,
+        "narHash": "sha256-9IrIkP24q8lL2Qz/8d5hYRzlhDS9XdkPXGpvbwTc368=",
         "owner": "NixOS",
         "repo": "nixos-hardware",
-        "rev": "0837393fc236f9decb96b58db40e637cef852410",
+        "rev": "30df15cf202a5afb53eb10139ae6b8dc7ab2c920",
         "type": "github"
       },
       "original": {
@@ -4419,11 +4419,11 @@
     "ponytail_3": {
       "flake": false,
       "locked": {
-        "lastModified": 1797049097,
-        "narHash": "sha256-kNRJM+H0I8UQxFu32lFKUZIgwU7jwZzi5vlVH7XzuAg=",
+        "lastModified": 1797116910,
+        "narHash": "sha256-Vqkt9ZiTLSAV1Rpqt02oA3DeHTZaF0cg4kS52PVLgLE=",
         "owner": "DietrichGebert",
         "repo": "ponytail",
-        "rev": "4b36f09c2754e7663f93afe1ee8b79b684e59356",
+        "rev": "542ac6b59d2a178360218b27d3a4cd438fcea19e",
         "type": "github"
       },
       "original": {
