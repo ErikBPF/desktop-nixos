@@ -8,12 +8,33 @@ in {
     imports = [m.nixos.profile-erik];
   };
 
-  flake.modules.home.kepler-devtools = {config, ...}: {
+  flake.modules.home.kepler-devtools = {
+    config,
+    lib,
+    pkgs,
+    ...
+  }: let
+    store = "/fast/agent/${config.home.username}/opencode/v2";
+  in {
     homelab.desktopWorkspaces = {
       enable = false;
+      backendDataRoot = store;
       homelabDirectory = "/fast/compute/${config.home.username}/Documents/erik/homelab";
       dataplatformDirectory = "/fast/compute/${config.home.username}/Documents/nstech/dataplatform";
     };
+
+    # The migrated databases must already exist. Check the exact mount covering
+    # each file so a missing pool or shadow mount cannot split history again.
+    systemd.user.services = lib.genAttrs ["opencode-homelab" "opencode-dataplatform"] (name: let
+      db = "${store}/${lib.removePrefix "opencode-" name}/opencode.db";
+    in {
+      Service.ExecStartPre = [
+        "${pkgs.coreutils}/bin/test -f ${db}"
+        "${pkgs.coreutils}/bin/test -s ${db}"
+        ''${pkgs.runtimeShell} -c 'test "$(${pkgs.coreutils}/bin/realpath -e ${db})" = "${db}"' ''
+        ''${pkgs.runtimeShell} -c 'test "$(${pkgs.util-linux}/bin/findmnt --target ${db} -nro TARGET,SOURCE,FSTYPE)" = "/fast fast-pool/data zfs"' ''
+      ];
+    });
 
     imports = [
       m.home.profile-erik

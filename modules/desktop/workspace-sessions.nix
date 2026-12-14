@@ -360,6 +360,11 @@ in {
         default = true;
         description = "Enable the graphical desktop windows that attach Kepler sessions.";
       };
+      backendDataRoot = lib.mkOption {
+        type = lib.types.path;
+        default = "${config.xdg.dataHome}/opencode-v2-backends";
+        description = "Parent directory for per-project OpenCode databases and data.";
+      };
       homelabDirectory = lib.mkOption {
         type = lib.types.str;
         default = "${config.home.homeDirectory}/Documents/erik/homelab";
@@ -495,8 +500,8 @@ in {
               WorkingDirectory = project.directory;
               Environment = [
                 "OPENCODE_DISABLE_CLAUDE_CODE=1"
-                "OPENCODE_DB=${config.xdg.dataHome}/opencode-v2-backends/${project.name}/opencode.db"
-                "XDG_DATA_HOME=${config.xdg.dataHome}/opencode-v2-backends/${project.name}"
+                "OPENCODE_DB=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}/opencode.db"
+                "XDG_DATA_HOME=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}"
                 "XDG_STATE_HOME=${stateRoot project}"
                 "XDG_CACHE_HOME=${config.xdg.cacheHome}/opencode-v2-backends/${project.name}"
                 "PATH=${servicePath}"

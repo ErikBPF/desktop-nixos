@@ -229,3 +229,41 @@ in `profile-base`: `~/.ssh/id_ed25519` and `id_rsa` remain sops-rendered mode
 agent remains available for future file rendering, with Vault absent from the
 SSH key path. The `erik-profile` regression test asserts sops ownership and
 shared package coverage on both hosts.
+
+## Kepler OpenCode history — 2026-12-14
+
+> continue. Check why our opencode session history is not showing up in ol and ow
+
+The 2026-12-11 and 2026-12-14 reboots cleared a manual bind from
+`/fast/agent/erik/opencode/v2` to `~/.local/share/opencode-v2-backends`.
+Kepler reopened the smaller home databases. On December 14 the fast pool held
+609 unarchived top-level homelab sessions and 637 dataplatform sessions.
+One homelab session was unique to the home database. Preserve both stores.
+Changing the service paths does not import, merge or remove sessions.
+
+The draft bind fix ran privileged setup in user-writable paths. Both `/fast`
+and Erik's home are user-owned on Kepler. The revised units use the existing
+fast-pool paths directly for `OPENCODE_DB` and `XDG_DATA_HOME`. Authentication,
+cache and state paths remain unchanged. Other hosts keep their XDG defaults.
+
+Each service requires its migrated database to be a nonempty regular file
+with no symlinked path components. The mount covering the file must be
+`fast-pool/data` mounted as ZFS at `/fast`. No root service prepares directories
+or mounts anything in the home directory. A missing pool, blank replacement
+or nested mount prevents startup. On a fresh host restore the databases first. If
+the pool returns after a failed boot, first verify the original session files
+are present, then restart from a separate shell.
+
+```sh
+findmnt --mountpoint /fast --source fast-pool/data --types zfs
+ls -l /fast/agent/erik/opencode/v2/{homelab,dataplatform}/opencode.db
+systemctl --user restart opencode-homelab opencode-dataplatform
+```
+
+`tests/erik-profile` failed on the old home path and passed after both backend
+units used the fast pool. The rendered gates accepted both original databases
+and rejected a bind alias, missing or empty files, a symlink and another
+filesystem. The Kepler dry run passed. Reboot persistence still requires a
+deployed test.
+If rolling back, stop the backends and restore the previous verified mount
+before restarting, or the old units will resume writing separate histories.

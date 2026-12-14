@@ -68,8 +68,11 @@ The generated profiles are exposed read-only as
 `programs.opencode-backends.profiles` for tests; do not hand-edit a running
 backend.
 
-Each server has its own data, cache and state namespace. New databases are
+Each server has its own data, cache and state namespace. Databases default to
 `~/.local/share/opencode-v2-backends/{homelab,dataplatform}/opencode.db`.
+Kepler requires the existing databases under
+`/fast/agent/erik/opencode/v2/{homelab,dataplatform}/opencode.db`. See
+[Kepler history recovery](../behaviors/kepler-persistent-shell/one-pager.md).
 Service UMask 0077 makes newly created state owner-only. Native server
 passwords are generated into private state files and supplied to matching
 clients without printing them. Authentication must be verified against
