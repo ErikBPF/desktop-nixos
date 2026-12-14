@@ -215,3 +215,23 @@ class LocalPreparation(unittest.TestCase):
         self.git("-C", target, "config", "core.fsmonitor", f"'{monitor}'")
         self.command("check-local", True)
         self.assertFalse((target / "monitor-ran").exists())
+
+    def test_failed_publication_leaves_no_reservation_and_retry_succeeds(self):
+        target = self.targets[0]
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(APP, "publish_checkout", side_effect=OSError("publication interrupted")):
+            with self.assertRaisesRegex(OSError, "publication interrupted"):
+                APP.seed_checkout(self.sources[0], target)
+        self.assertFalse(target.exists())
+        self.command("prepare-local", True)
+        self.assertEqual((target / "file").read_text(), "committed")
+
+    def test_publication_never_replaces_a_racing_empty_directory(self):
+        target = self.targets[0]
+        target.mkdir(parents=True)
+        staged = target.parent / "staged"
+        staged.mkdir()
+        with self.assertRaises(FileExistsError):
+            APP.publish_checkout(staged, target)
+        self.assertTrue(staged.is_dir())
+        self.assertEqual(list(target.iterdir()), [])

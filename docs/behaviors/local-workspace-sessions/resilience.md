@@ -49,3 +49,7 @@ The second review reproduced a fallback worktree outside Projects reaching the D
 Kepler's December 14 reboot exposed separate home databases after the temporary bind mount disappeared. Backups passed SQLite checks. Restoring the bind restored both authenticated project lists. The [persistent store change](https://github.com/ErikBPF/desktop-nixos/pull/622) has separate review and rollout requirements. Keep the histories separate pending reconciliation.
 
 Verify offline boot and a real outage on each client before removing any SDK or changing sync. No laptop checkout, activation or deployment changed. Roll back the affected generation on regression and preserve both sets of worktrees.
+
+### PR review · December 14
+
+[Review of the initial desktop changes](https://github.com/ErikBPF/desktop-nixos/pull/632) exposed two failures. Inherited Git settings bypassed the guard in a linked checkout. Both wrappers now discover the physical repository in a clean environment and refuse broken worktree metadata before contacting a service. An interrupted clone publication could also leave an empty destination. Linux no-replace rename now publishes the complete checkout atomically. Disposable tests cover retries and a competing empty destination. All 53 workspace tests passed after the fixes. The stack now targets main after #622 merged.

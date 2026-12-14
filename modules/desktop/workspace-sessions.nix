@@ -442,7 +442,20 @@ in {
             runtimeInputs = [pkgs.git];
             text = ''
               caller="$(pwd -P)"
-              caller_common="$(git -C "$caller" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+              git_common() {
+                ${pkgs.coreutils}/bin/env -i PATH="$PATH" git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
+              }
+              if ! caller_common="$(git_common "$caller")"; then
+                # A plain directory may use the default project. A broken worktree may not.
+                probe="$caller"
+                while [[ -n "$probe" ]]; do
+                  if [[ -e "$probe/.git" || -L "$probe/.git" ]]; then
+                    echo "Cannot resolve Git metadata at $probe. Refusing automatic routing." >&2
+                    exit 1
+                  fi
+                  probe="''${probe%/*}"
+                done
+              fi
               # Never redirect an offline checkout to an auto-approving Documents backend.
               for checkout in ${lib.escapeShellArgs (map (p: p.localDirectory) projects)}; do
                 if [[ "$caller" == "$checkout" || "$caller" == "$checkout/"* || "$caller_common" == "$checkout/.git" ]]; then
@@ -502,7 +515,7 @@ in {
               # Keep this auto-approving client inside its own repository.
               # Branch worktrees share the git common dir and stay usable; a
               # foreign checkout falls back to the project directory.
-              project_common="$(git -C ${lib.escapeShellArg project.directory} rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+              project_common="$(git_common ${lib.escapeShellArg project.directory} || true)"
               if [[ -n "$caller_common" && "$caller_common" == "$project_common" ]]; then
                 directory="$caller"
               else

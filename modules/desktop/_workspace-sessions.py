@@ -74,6 +74,17 @@ def checkout_head(directory):
     raise ValueError(f"Independent local Git checkout required: {directory}")
 
 
+def publish_checkout(tmp, target):
+    # Linux renameat2 publishes the whole checkout or leaves both paths untouched.
+    import ctypes
+
+    AT_FDCWD, RENAME_NOREPLACE = -100, 1
+    renameat2 = ctypes.CDLL(None, use_errno=True).renameat2
+    if renameat2(AT_FDCWD, os.fsencode(tmp), AT_FDCWD, os.fsencode(target), RENAME_NOREPLACE):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
 def seed_checkout(source, target):
     if target.resolve() != target or source != Path.home() / "Documents" / target.relative_to(Path.home() / "Projects"):
         raise ValueError(f"Expected matching Documents and Projects paths for {target}")
@@ -90,9 +101,7 @@ def seed_checkout(source, target):
         git("-C", tmp, "remote", "remove", "origin")
         if checkout_head(Path(tmp)) != head:
             raise ValueError(f"Source revision changed during preparation: {source}")
-        # Reserve the name exclusively, including against another prepare invocation.
-        target.mkdir(mode=0o700)
-        Path(tmp).replace(target)
+        publish_checkout(tmp, target)
     print(f"Created {target} without a remote.")
 
 
