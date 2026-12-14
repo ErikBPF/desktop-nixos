@@ -53,3 +53,5 @@ Verify offline boot and a real outage on each client before removing any SDK or 
 ### PR review · December 14
 
 [Review of the initial desktop changes](https://github.com/ErikBPF/desktop-nixos/pull/632) exposed two failures. Inherited Git settings bypassed the guard in a linked checkout. Both wrappers now discover the physical repository in a clean environment and refuse broken worktree metadata before contacting a service. An interrupted clone publication could also leave an empty destination. Linux no-replace rename now publishes the complete checkout atomically. Disposable tests cover retries and a competing empty destination. All 53 workspace tests passed after the fixes. The stack now targets main after #622 merged.
+
+A second review found that Git could hide untracked work. With `status.showUntrackedFiles=no`, both the source warning and destination dirty report failed in a disposable test. Both commands now explicitly include untracked files in status without naming them. The regression passed and preparation still copied only commits.

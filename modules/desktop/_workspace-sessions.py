@@ -90,7 +90,7 @@ def seed_checkout(source, target):
         raise ValueError(f"Expected matching Documents and Projects paths for {target}")
     head = checkout_head(source)
     detached = git("-C", source, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
-    if git("-C", source, "status", "--porcelain"):
+    if git("-C", source, "status", "--porcelain", "--untracked-files=normal"):
         print(f"{source} has uncommitted changes. Only committed files will be copied.", file=sys.stderr)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -114,7 +114,7 @@ def check_local(config, prepare):
                 seed_checkout(Path(project["directory"]), target)
             head = checkout_head(target)
             branch = git("-C", target, "rev-parse", "--abbrev-ref", "HEAD")
-            state = "dirty" if git("-C", target, "status", "--porcelain") else "clean"
+            state = "dirty" if git("-C", target, "status", "--porcelain", "--untracked-files=normal") else "clean"
             print(target, "detached" if branch == "HEAD" else branch, head[:12], state)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             print(f"{target}: {error}", file=sys.stderr)

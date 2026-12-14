@@ -171,6 +171,19 @@ class LocalPreparation(unittest.TestCase):
         self.assertIn("dirty", self.command("prepare-local", True))
         self.assertEqual((self.targets[0] / "file").read_text(), "local edits")
 
+    def test_untracked_work_is_reported_even_when_hidden_by_git_config(self):
+        source, target = self.sources[0], self.targets[0]
+        self.git("-C", source, "config", "status.showUntrackedFiles", "no")
+        (source / "draft").write_text("not committed")
+        output = self.command("prepare-local", True)
+        self.assertFalse((target / "draft").exists())
+        self.git("-C", target, "config", "status.showUntrackedFiles", "no")
+        (target / "draft").write_text("local work")
+        with self.subTest("source"):
+            self.assertIn("uncommitted", output)
+        with self.subTest("target"):
+            self.assertIn("dirty", self.command("check-local", True))
+
     def test_prepare_refuses_empty_directory_and_symlinked_parent(self):
         first, second = self.targets
         first.mkdir(parents=True)
