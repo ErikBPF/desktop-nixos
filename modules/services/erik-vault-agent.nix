@@ -43,6 +43,19 @@ in {
         }
       }
       template {
+        # This file is the source of truth for gh on this host: the agent
+        # renders it from OpenBao every time it (re)starts or renews, and it
+        # OVERWRITES whatever gh wrote there. So an interactive
+        # `gh auth refresh -s workflow` (or `gh auth login`, or `gh auth
+        # switch`) is discarded at the next render, and any OAuth scope the
+        # tooling needs - `workflow` to push a file under .github/workflows/,
+        # for example - has to be present on the token STORED IN OPENBAO.
+        # Rotate it with `just rotate-erik-github-token`; see
+        # docs/guides/github-cli-config.md.
+        #
+        # `user:` also sets the active account for every session on the host.
+        # It is ErikBPF, which has no access to nstechhub repositories; change
+        # it deliberately, not incidentally.
         contents = <<-EOT
           github.com:
             users:
