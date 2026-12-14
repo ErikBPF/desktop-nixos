@@ -422,11 +422,13 @@ esac
                         subprocess.run(["git", "-C", offline, "-c", "user.email=test@example.invalid",
                                         "-c", "user.name=test", "commit", "-q", "--allow-empty", "-m", "init"], check=True)
                         subprocess.run(["git", "-C", offline, "worktree", "add", "-q", linked], check=True)
+                    nested = linked / "nested"
+                    subprocess.run(["git", "init", "-q", nested], check=True)
                     broken = root / "broken"
                     (broken / "sub").mkdir(parents=True, exist_ok=True)
                     (broken / ".git").write_text("gitdir: missing\n")
                     for checkout, extra in ((offline, {}), (linked, {}), (linked, {"GIT_DIR": str(root / "missing")}),
-                                            (broken / "sub", {})):
+                                            (broken / "sub", {}), (nested, {})):
                         blocked = subprocess.run(["bash", "-c", script], env={**env, **extra}, cwd=checkout,
                                                  capture_output=True)
                         self.assertNotEqual(blocked.returncode, 0)

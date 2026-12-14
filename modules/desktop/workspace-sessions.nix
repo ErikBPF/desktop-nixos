@@ -445,23 +445,27 @@ in {
               git_common() {
                 ${pkgs.coreutils}/bin/env -i PATH="$PATH" git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
               }
-              if ! caller_common="$(git_common "$caller")"; then
-                # A plain directory may use the default project. A broken worktree may not.
-                probe="$caller"
-                while [[ -n "$probe" ]]; do
-                  if [[ -e "$probe/.git" || -L "$probe/.git" ]]; then
+              # Route by the innermost repository, but check every enclosing worktree.
+              caller_common=
+              probe="$caller"
+              while [[ -n "$probe" ]]; do
+                common=
+                if [[ -e "$probe/.git" || -L "$probe/.git" ]]; then
+                  if ! common="$(git_common "$probe")" || [[ ! -d "$common" ]]; then
                     echo "Cannot resolve Git metadata at $probe. Refusing automatic routing." >&2
                     exit 1
                   fi
-                  probe="''${probe%/*}"
-                done
-              fi
-              # Never redirect an offline checkout to an auto-approving Documents backend.
-              for checkout in ${lib.escapeShellArgs (map (p: p.localDirectory) projects)}; do
-                if [[ "$caller" == "$checkout" || "$caller" == "$checkout/"* || "$caller_common" == "$checkout/.git" ]]; then
-                  echo "Use standalone opencode in a local fallback checkout." >&2
-                  exit 1
+                  if [[ -z "$caller_common" ]]; then
+                    caller_common="$common"
+                  fi
                 fi
+                for checkout in ${lib.escapeShellArgs (map (p: p.localDirectory) projects)}; do
+                  if [[ "$probe" == "$checkout" || "$common" -ef "$checkout/.git" ]]; then
+                    echo "Use standalone opencode in a local fallback checkout." >&2
+                    exit 1
+                  fi
+                done
+                probe="''${probe%/*}"
               done
               ${lib.optionalString onDemand ''
                 unit=opencode-${project.name}.service
