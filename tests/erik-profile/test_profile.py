@@ -31,21 +31,13 @@ class ErikProfile(unittest.TestCase):
               kepler.sops = hosts.kepler.config.home-manager.users.erik.sops;
               kepler.files = builtins.attrNames hosts.kepler.config.home-manager.users.erik.home.file;
               kepler.packages = map (p: p.name or "") hosts.kepler.config.home-manager.users.erik.home.packages;
-              kepler.home = hosts.kepler.config.users.users.erik.home;
-              kepler.fileSystems = hosts.kepler.config.fileSystems;
-              kepler.storeDirs = let
-                service = hosts.kepler.config.systemd.services.kepler-agent-store-dirs;
-              in {
-                unitConfig = service.unitConfig;
-                requires = service.requires;
-                after = service.after;
-                type = service.serviceConfig.Type;
-                remainAfterExit = service.serviceConfig.RemainAfterExit;
-                script = service.script;
-              };
-              kepler.backends = map (name:
-                hosts.kepler.config.home-manager.users.erik.systemd.user.services.${name}.Service.ExecStartPre
-              ) ["opencode-homelab" "opencode-dataplatform"];
+              kepler.backends = builtins.mapAttrs (_: unit: {
+                inherit (unit.Service) Environment;
+                pre = unit.Service.ExecStartPre or [];
+              }) (builtins.intersectAttrs {
+                opencode-homelab = null;
+                opencode-dataplatform = null;
+              } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
 
     def test_ssh_private_keys_are_sops_owned_on_both_hosts(self):
@@ -79,60 +71,22 @@ class ErikProfile(unittest.TestCase):
             self.assertFalse(missing, f"{host} missing {sorted(missing)}")
 
 
-    def test_kepler_opencode_store_is_bound_to_fast_pool(self):
-        target = self.config["kepler"]["home"] + "/.local/share/opencode-v2-backends"
-        entry = self.config["kepler"]["fileSystems"].get(target)
-        self.assertIsNotNone(entry, f"kepler does not mount {target}")
-        self.assertEqual(entry["device"], "/fast/agent/erik/opencode/v2")
-        self.assertEqual(entry["fsType"], "none")
-        self.assertIn("bind", entry["options"])
-        self.assertIn(
-            "nofail",
-            entry["options"],
-            "a missing fast pool must not block boot",
-        )
-        self.assertIn(
-            "x-systemd.requires-mounts-for=/fast",
-            entry["options"],
-            "the bind must order after the fast pool mount",
-        )
-        self.assertIn(
-            "x-systemd.requires=kepler-agent-store-dirs.service",
-            entry["options"],
-            "the bind must wait for the source directory unit",
-        )
-        dirs = self.config["kepler"]["storeDirs"]
-        self.assertFalse(dirs["unitConfig"]["DefaultDependencies"])
-        self.assertEqual(dirs["requires"], ["fast.mount"])
-        self.assertEqual(dirs["after"], ["fast.mount"])
-        self.assertEqual(dirs["type"], "oneshot")
-        self.assertTrue(dirs["remainAfterExit"])
-        script = dirs["script"]
-        self.assertIn("ensure /fast/agent 0755 root root", script)
-        self.assertIn("ensure /fast/agent/erik 0755 root root", script)
-        self.assertIn("ensure /fast/agent/erik/opencode 0755 root root", script)
-        self.assertIn("ensure /fast/agent/erik/opencode/v2 0700 erik users", script)
-        self.assertIn("[ -L \"$path\" ]", script)
-        self.assertIn("[ ! -d \"$path\" ]", script)
-        self.assertIn("ensure /home/erik/.local 0755 erik users", script)
-        self.assertIn("ensure /home/erik/.local/share 0755 erik users", script)
-        self.assertIn(
-            "ensure /home/erik/.local/share/opencode-v2-backends 0700 erik users",
-            script,
-        )
-        doc = (ROOT / "docs/behaviors/kepler-persistent-shell/one-pager.md").read_text()
-        self.assertIn(
-            "home-erik-.local-share-opencode\\x2dv2\\x2dbackends.mount",
-            doc,
-            "document the recovery step for a pool that recovers after boot",
-        )
-        self.assertIn("systemctl --user restart opencode-homelab opencode-dataplatform", doc)
-        for entries in self.config["kepler"]["backends"]:
-            entries = entries if isinstance(entries, list) else [entries]
-            self.assertTrue(
-                any("mountpoint -q" in str(entry) and "opencode-v2-backends" in str(entry) for entry in entries),
-                "each backend must refuse to start without the bind mount",
+    def test_kepler_opencode_uses_fast_pool_directly(self):
+        for project in ("homelab", "dataplatform"):
+            service = self.config["kepler"]["backends"][f"opencode-{project}"]
+            directory = f"/fast/agent/erik/opencode/v2/{project}"
+            self.assertIn(f"XDG_DATA_HOME={directory}", service["Environment"])
+            self.assertIn(f"OPENCODE_DB={directory}/opencode.db", service["Environment"])
+            self.assertIn(
+                f"XDG_STATE_HOME=/home/erik/.local/state/opencode-v2-backends/{project}",
+                service["Environment"],
             )
+            checks = service["pre"]
+            self.assertIn(f"test -f {directory}/opencode.db", checks[0])
+            self.assertIn(f"test -s {directory}/opencode.db", checks[1])
+            self.assertIn(f"realpath -e {directory}/opencode.db", checks[2])
+            self.assertIn(f"findmnt --target {directory}/opencode.db -nro TARGET,SOURCE,FSTYPE", checks[3])
+            self.assertIn('= "/fast fast-pool/data zfs"', checks[3])
 
 
 if __name__ == "__main__":
