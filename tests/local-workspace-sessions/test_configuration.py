@@ -1,10 +1,12 @@
 """Bind independent-window and safe-transition scenarios to evaluated Nix."""
+import http.server
 import json
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -254,6 +256,16 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
                 env = dict(environment)
                 env.update(item.replace(self.config["home"], environment["HOME"]).split("=", 1)
                            for item in service_environment)
+                if name in ("ol", "ow") and cwd is None:
+                    for project in self.config["projects"]:
+                        checkout = Path(project["localDirectory"].replace(self.config["home"], environment["HOME"]))
+                        nested = checkout / "worktrees" / "branch"
+                        nested.mkdir(parents=True, exist_ok=True)
+                        for directory in (checkout, nested):
+                            blocked = subprocess.run([str(candidate)], env=env, cwd=directory, capture_output=True, text=True)
+                            self.assertNotEqual(blocked.returncode, 0)
+                            self.assertIn("standalone opencode", blocked.stderr)
+                            self.assertFalse(blocked.stdout)
                 result = subprocess.run([str(candidate), *args], env=env, cwd=cwd, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return json.loads(result.stdout)
@@ -332,6 +344,103 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
                 outside = run(client, cwd=foreign)
                 self.assertEqual(outside["args"][3], str(repo), "foreign checkout must fall back to the project")
 
+    def test_on_demand_clients_wait_for_their_own_authenticated_backend(self):
+        expression = '''let
+          f = builtins.getFlake (toString ./.);
+          inspect = host: let
+            base = f.nixosConfigurations.${host};
+            current = base.config.home-manager.users.erik;
+            h = (base.extendModules {
+                modules = [{home-manager.users.erik.homelab.desktopWorkspaces.onDemandBackends = true;}];
+              }).config.home-manager.users.erik;
+            wanted = home: map (name: home.systemd.user.services."opencode-${name}".Install.WantedBy or [])
+              ["homelab" "dataplatform"];
+          in {
+            defaults = wanted current;
+            requested = wanted h;
+            systemctl = "${base.pkgs.systemd}/bin/systemctl";
+            wrappers = map (p: p.drvPath) (builtins.filter (p: builtins.elem p.name ["ol" "ow"]) h.home.packages);
+          };
+        in map inspect ["endeavour" "challenger" "kepler"]'''
+        desktop, laptop, kepler = json.loads(subprocess.check_output(
+            ["nix", "eval", "--json", "--impure", "--expr", expression], cwd=ROOT))
+        self.assertEqual(desktop["requested"], [[], []])
+        self.assertEqual(desktop, laptop)
+        for host in desktop, laptop, kepler:
+            self.assertEqual(host["defaults"], [["default.target"]] * 2)
+        self.assertEqual(kepler["requested"], kepler["defaults"])
+        packages = subprocess.check_output(["nix", "build", "--no-link", "--print-out-paths",
+                                            *(drv + "^out" for drv in desktop["wrappers"])], cwd=ROOT, text=True)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            systemctl = root / "systemctl"
+            systemctl.write_text("""#!/bin/sh
+echo "$*" >> "$HOME/calls"
+case "$2" in
+  start) exit 0 ;;
+  show) echo "$PID" ;;
+  *) exit 1 ;;
+esac
+""")
+            systemctl.chmod(0o700)
+            received = []
+
+            class Backend(http.server.BaseHTTPRequestHandler):
+                protocol_version = "HTTP/1.1"
+
+                def do_GET(self):
+                    auth = self.headers.get("Authorization")
+                    received.append((self.path, auth))
+                    data = json.dumps({"pid": os.getpid()}).encode() if auth else b""
+                    self.send_response(200 if auth else 401)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+
+            with http.server.HTTPServer(("127.0.0.1", 0), Backend) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                self.addCleanup(server.shutdown)
+                for project, client, port in (("homelab", "ol", 4096), ("dataplatform", "ow", 4097)):
+                    script = next(Path(p) / "bin" / client for p in packages.splitlines()
+                                  if (Path(p) / "bin" / client).is_file()).read_text()
+                    self.assertIn(desktop["systemctl"], script)
+                    script = script.replace(desktop["systemctl"], str(systemctl))
+                    script = script.replace(self.config["home"], temporary)
+                    script = script.replace(f"port = {port}", f"port = {server.server_port}")
+                    script = script.replace(f":{port}", f":{server.server_port}")
+                    script = script.replace(self.config["opencodeWrapper"] + "/bin/opencode", "echo")
+                    password = root / ".local/state/opencode-v2-backends" / project / "server-password"
+                    password.parent.mkdir(parents=True)
+                    password.write_text("fixture")
+                    env = {"PATH": os.environ["PATH"], "HOME": temporary, "PID": str(os.getpid())}
+                    calls = root / "calls"
+                    calls.write_text("")
+                    offline = root / "Projects/erik/homelab"
+                    linked = root / "outside"
+                    if not linked.exists():
+                        subprocess.run(["git", "init", "-q", str(offline)], check=True)
+                        subprocess.run(["git", "-C", offline, "-c", "user.email=test@example.invalid",
+                                        "-c", "user.name=test", "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+                        subprocess.run(["git", "-C", offline, "worktree", "add", "-q", linked], check=True)
+                    for checkout in offline, linked:
+                        blocked = subprocess.run(["bash", "-c", script], env=env, cwd=checkout, capture_output=True)
+                        self.assertNotEqual(blocked.returncode, 0)
+                        self.assertEqual(calls.read_text(), "")
+                    untrusted = subprocess.run(["bash", "-c", script], env={**env, "PID": "1"}, cwd=root,
+                                               capture_output=True, text=True, timeout=10)
+                    self.assertNotEqual(untrusted.returncode, 0)
+                    self.assertIn("Unexpected local OpenCode listener", untrusted.stderr)
+                    self.assertEqual(received, [("/api/info", None)], "credentials must not reach another process")
+                    received.clear()
+                    calls.write_text("")
+                    result = subprocess.run(["bash", "-c", script], env=env, cwd=root, capture_output=True,
+                                            text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(calls.read_text().splitlines()[0], f"--user start opencode-{project}.service")
+                    self.assertIn(f"--server http://127.0.0.1:{server.server_port}", result.stdout)
+                    self.assertEqual(received, [("/api/info", None), ("/api/info", "Basic b3BlbmNvZGU6Zml4dHVyZQ==")])
+                    received.clear()
+
     def test_default_layout_and_monitor_rules_are_preserved(self):
         rules = self.config["workspaceRules"]
         self.assertFalse(any(rule.get("layout") == "lua:workspace-grid" for rule in rules))
@@ -354,6 +463,10 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
         for name in SESSIONS:
             frontend = units[f"desktop-window-{name}"]
             self.assertIn("graphical-session.target", frontend["Unit"]["PartOf"])
+            self.assertEqual(frontend["Unit"].get("X-SwitchMethod"), "keep-old")
+            self.assertEqual(frontend["Service"]["Type"], "exec")
+            self.assertEqual(frontend["Service"]["EnvironmentFile"], "-%t/desktop-workspaces.lock")
+            self.assertIn("$DESKTOP_WORKSPACE_MODE", str(frontend["Service"]["ExecStart"]))
             self.assertNotIn("Requires", frontend["Unit"])
             self.assertNotIn("After", frontend["Unit"])
             self.assertEqual(frontend["Service"].get("Restart", "no"), "no")

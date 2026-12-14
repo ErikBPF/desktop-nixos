@@ -22,6 +22,7 @@ in {
     projects = [
       {
         name = "dataplatform";
+        localDirectory = "${config.home.homeDirectory}/Projects/nstech/dataplatform";
         directory = config.homelab.desktopWorkspaces.dataplatformDirectory;
         remoteDirectory = config.homelab.desktopWorkspaces.remoteDataplatformDirectory;
         # Routing range for `launch shell|nvim|yazi` by active workspace.
@@ -33,6 +34,7 @@ in {
       }
       {
         name = "homelab";
+        localDirectory = "${config.home.homeDirectory}/Projects/erik/homelab";
         directory = config.homelab.desktopWorkspaces.homelabDirectory;
         remoteDirectory = config.homelab.desktopWorkspaces.remoteHomelabDirectory;
         workspaces = lib.range 5 12;
@@ -52,23 +54,33 @@ in {
         name = "${project.prefix}${toString index}";
         inherit (project) workspace;
       }) (lib.range 1 project.count))
-    projects;
+    (lib.optionals config.homelab.desktopWorkspaces.enable projects);
     manifest = pkgs.writeText "desktop-workspaces.json" (builtins.toJSON {
       remoteHome = "/home/${flakeConfig.username}";
       inherit projects;
     });
+    sk = pkgs.writeShellScriptBin "sk" ''
+      if (( $# > 0 )); then
+        if [ -t 0 ] && [ -t 1 ]; then
+          exec ${pkgs.openssh}/bin/ssh -o RequestTTY=yes kepler "$@"
+        fi
+        exec ${pkgs.openssh}/bin/ssh kepler "$@"
+      fi
+      exec ${config.home.profileDirectory}/bin/desktop-workspaces remote
+    '';
+    terminal = "${config.programs.ghostty.package}/bin/ghostty +new-window";
     coordinator = pkgs.writeShellApplication {
       name = "desktop-workspaces";
-      runtimeInputs =
-        [
-          pkgs.python3
-          pkgs.openssh
-          pkgs.systemd
-        ]
-        ++ lib.optionals config.homelab.desktopWorkspaces.enable [
-          pkgs.ghostty
-          pkgs.hyprland
-        ];
+      runtimeInputs = with pkgs; [
+        python3
+        openssh
+        systemd
+        ghostty
+        git
+        hyprland
+        libnotify
+        tmux
+      ];
       text = ''
         exec python3 ${./_workspace-sessions.py} ${manifest} "$@"
       '';
@@ -298,6 +310,7 @@ in {
         value = mkProfile project;
       })
       routedProjects);
+    onDemand = config.homelab.desktopWorkspaces.enable && config.homelab.desktopWorkspaces.onDemandBackends;
     backends =
       map (project: {
         inherit project;
@@ -375,6 +388,7 @@ in {
         default = "${config.home.homeDirectory}/Documents/nstech/dataplatform";
         description = "Dataplatform checkout used by the ow backend.";
       };
+      onDemandBackends = lib.mkEnableOption "start OpenCode backends on first ol or ow use on graphical clients";
       # Keep these in sync with the seeder paths in
       # modules/hosts/kepler/tmux-persistence.nix. They are independent of the
       # local checkout because the local desktop is only an SSH client here.
@@ -417,7 +431,7 @@ in {
       '';
 
       home.packages =
-        [coordinator]
+        lib.optionals config.homelab.desktopWorkspaces.enable [coordinator sk]
         ++ map (backend: backend.package) backends
         ++ map ({project, ...}:
           pkgs.writeShellApplication {
@@ -427,6 +441,60 @@ in {
               else "ow";
             runtimeInputs = [pkgs.git];
             text = ''
+              caller="$(pwd -P)"
+              caller_common="$(git -C "$caller" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+              # Never redirect an offline checkout to an auto-approving Documents backend.
+              for checkout in ${lib.escapeShellArgs (map (p: p.localDirectory) projects)}; do
+                if [[ "$caller" == "$checkout" || "$caller" == "$checkout/"* || "$caller_common" == "$checkout/.git" ]]; then
+                  echo "Use standalone opencode in a local fallback checkout." >&2
+                  exit 1
+                fi
+              done
+              ${lib.optionalString onDemand ''
+                unit=opencode-${project.name}.service
+                ${pkgs.coreutils}/bin/timeout 10 ${pkgs.systemd}/bin/systemctl --user start "$unit"
+                # Verify the accepted connection before sending the project password.
+                if ! ${pkgs.coreutils}/bin/timeout 30 ${pkgs.python3}/bin/python3 -I - "$unit" <<'PY'
+                import base64, http.client, json, subprocess, sys, time
+                from pathlib import Path
+
+                port = ${toString project.port}
+                while True:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+                    try:
+                        # Bun can defer accept until the first request arrives.
+                        conn.connect()
+                        conn.auto_open = False
+                        conn.request("GET", "/api/info")
+                        denied = conn.getresponse()
+                        if denied.status != 401 or denied.will_close or len(denied.read(4097)) > 4096:
+                            sys.exit("Expected a protected OpenCode endpoint")
+                        pid = subprocess.check_output([
+                            "${pkgs.systemd}/bin/systemctl", "--user", "show", sys.argv[1], "-p", "MainPID", "--value"
+                        ], text=True).strip()
+                        peer = subprocess.check_output([
+                            "${pkgs.iproute2}/bin/ss", "-Hntp",
+                            f"src 127.0.0.1:{port} and dst 127.0.0.1:{conn.sock.getsockname()[1]}"
+                        ], text=True)
+                        if not pid.isdecimal() or pid == "0" or f",pid={pid}," not in peer:
+                            sys.exit("Unexpected local OpenCode listener")
+                        password = Path(${builtins.toJSON (passwordFile project)}).read_bytes().strip()
+                        auth = base64.b64encode(b"opencode:" + password).decode()
+                        conn.request("GET", "/api/info", headers={"Authorization": "Basic " + auth})
+                        response = conn.getresponse()
+                        if response.status != 200 or json.load(response).get("pid") != int(pid):
+                            sys.exit("OpenCode failed authentication or process verification")
+                        break
+                    except (OSError, http.client.HTTPException):
+                        time.sleep(0.2)
+                    finally:
+                        conn.close()
+                PY
+                then
+                  echo "Could not verify $unit. Check journalctl --user -u $unit." >&2
+                  exit 1
+                fi
+              ''}
               OPENCODE_PASSWORD="$(<${lib.escapeShellArg (passwordFile project)})"
               export OPENCODE_PASSWORD
               unset OPENCODE_SERVER_PASSWORD OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT
@@ -434,8 +502,6 @@ in {
               # Keep this auto-approving client inside its own repository.
               # Branch worktrees share the git common dir and stay usable; a
               # foreign checkout falls back to the project directory.
-              caller="$(pwd -P)"
-              caller_common="$(git -C "$caller" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
               project_common="$(git -C ${lib.escapeShellArg project.directory} rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
               if [[ -n "$caller_common" && "$caller_common" == "$project_common" ]]; then
                 directory="$caller"
@@ -450,11 +516,11 @@ in {
 
       # Bare w1..w8 / l1..l8 attach the same Kepler tmux session as the
       # desktop windows. `new-session -A` creates it only when absent.
-      programs.zsh.shellAliases = lib.mkIf config.homelab.desktopWorkspaces.enable (lib.listToAttrs (map (session: {
+      programs.zsh.shellAliases = lib.listToAttrs (map (session: {
           inherit (session) name;
           value = "${command} attach ${session.name}";
         })
-        sessions));
+        sessions);
 
       # Migration unit: Home Manager's sd-switch stops removed units, so keep
       # the pre-2026-11-28 local server and its panes alive across activation.
@@ -467,6 +533,20 @@ in {
 
       systemd.user.services =
         {
+          # A local shell must outlive whichever Ghostty window opened first.
+          desktop-local-tmux = lib.mkIf config.homelab.desktopWorkspaces.enable {
+            Unit = {
+              Description = "Local development tmux server";
+              X-SwitchMethod = "keep-old";
+            };
+            Service = {
+              Type = "forking";
+              ExecStart = "${pkgs.tmux}/bin/tmux -S %t/desktop-local.sock -f ${config.xdg.configHome}/tmux/desktop-workspaces.conf start-server";
+              ExecStartPost = "${pkgs.tmux}/bin/tmux -N -S %t/desktop-local.sock set-option -g status-right 'LOCAL #H'";
+              Environment = ["PATH=${servicePath}"];
+              UnsetEnvironment = ["TMUX"];
+            };
+          };
           desktop-tmux = {
             Unit = {
               Description = "Persistent desktop tmux server (retired migration)";
@@ -510,7 +590,7 @@ in {
               RestartSec = 2;
               UMask = "0077";
             };
-            Install.WantedBy = ["default.target"];
+            Install.WantedBy = lib.optional (!onDemand) "default.target";
           })
         backends)
         // builtins.listToAttrs (map (session:
@@ -533,10 +613,15 @@ in {
           lib.nameValuePair "desktop-window-${session.name}" {
             Unit = {
               Description = "Desktop window for ${session.name}";
+              # Restarting would replace a local session with the remote default.
+              X-SwitchMethod = "keep-old";
               PartOf = ["graphical-session.target"];
             };
             Service = {
-              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name}";
+              Type = "exec";
+              Environment = ["DESKTOP_WORKSPACE_MODE="];
+              EnvironmentFile = "-%t/desktop-workspaces.lock";
+              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name} $DESKTOP_WORKSPACE_MODE";
               UnsetEnvironment = ["TMUX"];
               TimeoutStartSec = 240;
               Restart = "no";
@@ -544,8 +629,8 @@ in {
           })
         sessions);
 
-      wayland.windowManager.hyprland.settings = lib.mkIf (config.wayland.windowManager.hyprland.enable or false) {
-        terminal = lib.mkForce {_var = "${command} launch shell";};
+      wayland.windowManager.hyprland.settings = lib.mkIf (config.homelab.desktopWorkspaces.enable && (config.wayland.windowManager.hyprland.enable or false)) {
+        terminal = lib.mkForce {_var = "${terminal} -e ${sk}/bin/sk";};
         terminalEditor = lib.mkForce {_var = "${command} launch nvim";};
         fileManagerTui = lib.mkForce {_var = "${command} launch yazi";};
         window_rule =
@@ -563,6 +648,8 @@ in {
           }
         ];
         bind = [
+          {_args = ["SUPER + SHIFT + T" (mkLuaInline ''hl.dsp.exec_cmd("${terminal}")'')];}
+          {_args = ["SUPER + CTRL + R" (mkLuaInline ''hl.dsp.exec_cmd("${command} recover-local")'')];}
           {
             _args = [
               "SUPER + SHIFT + R"

@@ -7,27 +7,15 @@
   }: let
     uiPython = pkgs.python3.withPackages (p: [p.tomlkit]);
 
-    # Upstream's Codex marketplace points at main even inside a pinned flake.
-    # Pin the plugin source too, rather than only pinning the marketplace file.
-    ponytailMarketplace = pkgs.writeTextDir ".agents/plugins/marketplace.json" (builtins.toJSON {
-      name = "ponytail";
-      interface.displayName = "Ponytail";
-      plugins = [
-        {
-          name = "ponytail";
-          source = {
-            source = "url";
-            url = "https://github.com/DietrichGebert/ponytail.git";
-            ref = inputs.ponytail.rev;
-          };
-          policy = {
-            installation = "AVAILABLE";
-            authentication = "ON_INSTALL";
-          };
-          category = "Productivity";
-        }
-      ];
-    });
+    # Codex clones URL plugins on activation, before DNS is necessarily ready.
+    ponytailMarketplace = pkgs.runCommand "ponytail-marketplace" {} ''
+      mkdir -p "$out/.agents/plugins"
+      cp -R ${inputs.ponytail} "$out/ponytail"
+      ${lib.getExe pkgs.jq} -e '
+        .plugins |= map(select(.name == "ponytail") | .source = {source: "local", path: "./ponytail"})
+        | select(.plugins | length == 1)
+      ' "$out/ponytail/.agents/plugins/marketplace.json" > "$out/.agents/plugins/marketplace.json"
+    '';
     # rtk (Rust Token Killer) — not in nixpkgs; pinned upstream static-musl
     # release (single-file tarball needs dontUnpack). Bump version + hash via
     # `nix-prefetch-url <url>`. Codex-profile and opencode's rtk.ts plugin
@@ -105,7 +93,6 @@
     '';
 
     home.activation.installCodexPonytail = lib.hm.dag.entryAfter ["installPackages"] ''
-      export PATH=${lib.makeBinPath [pkgs.git]}:$PATH
       old_marketplace=$(${lib.getExe config.programs.codex-profile.package.package} plugin marketplace list --json |
         ${lib.getExe pkgs.jq} -r '.marketplaces[] | select(.name == "ponytail") | .root')
       if [[ -n "$old_marketplace" && "$old_marketplace" != "${ponytailMarketplace}" ]]; then

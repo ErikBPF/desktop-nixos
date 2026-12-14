@@ -1,12 +1,14 @@
-"""Open Kepler's tmux sessions for desktop windows and route terminal launches."""
+"""Recover Kepler or explicit local desktop sessions and route terminal launches."""
 
 import json
 import fcntl
 import os
 import shlex
+import socket
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -48,8 +50,76 @@ def remote_command(project, session):
     )
 
 
-def attach(config, session):
+def git(*args):
+    # Ignore caller repository settings, credentials, hooks and URL rewrites.
+    env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL="/dev/null", GIT_ALLOW_PROTOCOL="file", GIT_NO_LAZY_FETCH="1")
+    return subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                           "-c", "core.hooksPath=/dev/null", *args], env=env, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def checkout_head(directory):
+    metadata = directory / ".git"
+    if (directory.resolve() == directory and metadata.is_dir() and not metadata.is_symlink()
+            and not (metadata / "commondir").exists()
+            and not (metadata / "objects").is_symlink()
+            and not (metadata / "objects/info/alternates").exists()):
+        try:
+            root, head = git("-C", directory, "rev-parse", "--show-toplevel", "--verify", "HEAD^{commit}").splitlines()
+            if root == str(directory):
+                return head
+        except subprocess.CalledProcessError:
+            pass
+    raise ValueError(f"Independent local Git checkout required: {directory}")
+
+
+def seed_checkout(source, target):
+    if target.resolve() != target or source != Path.home() / "Documents" / target.relative_to(Path.home() / "Projects"):
+        raise ValueError(f"Expected matching Documents and Projects paths for {target}")
+    head = checkout_head(source)
+    detached = git("-C", source, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    if git("-C", source, "status", "--porcelain"):
+        print(f"{source} has uncommitted changes. Only committed files will be copied.", file=sys.stderr)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        git("clone", "--no-local", "--single-branch", "--no-tags", "--", source, tmp)
+        # Git guesses a branch when a detached HEAD coincides with its tip.
+        if detached:
+            git("-C", tmp, "checkout", "--detach", "HEAD")
+        git("-C", tmp, "remote", "remove", "origin")
+        if checkout_head(Path(tmp)) != head:
+            raise ValueError(f"Source revision changed during preparation: {source}")
+        # Reserve the name exclusively, including against another prepare invocation.
+        target.mkdir(mode=0o700)
+        Path(tmp).replace(target)
+    print(f"Created {target} without a remote.")
+
+
+def check_local(config, prepare):
+    failed = False
+    for project in config["projects"]:
+        target = Path(project["localDirectory"])
+        try:
+            if prepare and not target.exists() and not target.is_symlink():
+                seed_checkout(Path(project["directory"]), target)
+            head = checkout_head(target)
+            branch = git("-C", target, "rev-parse", "--abbrev-ref", "HEAD")
+            state = "dirty" if git("-C", target, "status", "--porcelain") else "clean"
+            print(target, "detached" if branch == "HEAD" else branch, head[:12], state)
+        except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            print(f"{target}: {error}", file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
+def attach(config, session, local=False):
     project, _ = next(item for item in sessions(config) if item[1] == session)
+    if local:
+        checkout_head(Path(project["localDirectory"]))
+        sock = str(Path(os.environ["XDG_RUNTIME_DIR"]) / "desktop-local.sock")
+        return os.execvp("tmux", ["tmux", "-N", "-S", sock, "new-session", "-A", "-s", session,
+                                  "-c", project["localDirectory"]])
     os.execvp("ssh", ["ssh", "-t", "kepler", remote_command(project, session)])
 
 
@@ -81,16 +151,57 @@ def launch(config, app):
     run(*command)
 
 
-def recover(config):
+def wait_for_window(clients, workspace, name):
+    # Subscribe before checking clients so a fast map cannot slip past the wait.
+    with socket.socket(socket.AF_UNIX) as events:
+        events.settimeout(0.5)
+        try:
+            events.connect(f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}/.socket2.sock")
+            connected = True
+        except (KeyError, OSError):
+            connected = False
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            observed = clients()
+            for client in observed:
+                if client["class"] == "com.pastelariadev." + name and client["workspace"]["id"] == workspace:
+                    return observed, client["address"]
+            if connected:
+                try:
+                    connected = bool(events.recv(8192))
+                except TimeoutError:
+                    pass
+                except OSError:
+                    connected = False
+            else:
+                time.sleep(0.1)
+    raise RuntimeError(f"Window did not appear: {name}")
+
+
+def recover(config, local=False):
     if not os.environ.get("WAYLAND_DISPLAY"):
         raise ValueError("Recovery requires an active Wayland display")
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-    with (runtime / "desktop-workspaces.lock").open("w") as lock:
+    with (runtime / "desktop-workspaces.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if local:
+                raise RuntimeError("Recovery in progress. Retry Super+Ctrl+R when it finishes.") from None
             return
-        recover_windows(config)
+        # Type=exec snapshots this file for newly started windows only. Clear
+        # any interrupted run after acquiring the lock, never in a contender.
+        lock.truncate(0)
+        if local:
+            for project in config["projects"]:
+                checkout_head(Path(project["localDirectory"]))
+            run("systemctl", "--user", "start", "desktop-local-tmux.service")
+            lock.write("DESKTOP_WORKSPACE_MODE=local\n")
+            lock.flush()
+        try:
+            recover_windows(config)
+        finally:
+            lock.truncate(0)
 
 
 def recover_windows(config):
@@ -123,20 +234,13 @@ def recover_windows(config):
                     tiled = [client for client in observed if client["address"] in opened and not client.get("floating")]
                     if tiled:
                         anchor = max(tiled, key=lambda client: client["size"][0] * client["size"][1])
-                        run("hyprctl", "dispatch", "hl.dsp.focus({window = " + json.dumps("address:" + anchor["address"]) + "})")
                         direction = "r" if anchor["size"][0] > anchor["size"][1] else "d"
-                        run("hyprctl", "dispatch", "hl.dsp.layout(" + json.dumps("preselect " + direction) + ")")
+                        address = json.dumps("address:" + anchor["address"])
+                        run("hyprctl", "--batch", f'dispatch hl.dsp.focus({{window = {address}}}); '
+                                                  f'dispatch hl.dsp.layout("preselect {direction}")')
                 run("systemctl", "--user", "start", f"desktop-window-{name}.service")
-                for _ in range(100):
-                    observed = clients()
-                    window = next((client for client in observed if client["class"] == "com.pastelariadev." + name
-                                   and client["workspace"]["id"] == workspace), None)
-                    if window:
-                        opened.append(window["address"])
-                        break
-                    time.sleep(0.1)
-                else:
-                    raise RuntimeError(f"Window did not appear: {name}")
+                observed, address = wait_for_window(clients, workspace, name)
+                opened.append(address)
         if existing:
             run("systemctl", "--user", "start", *(f"desktop-window-{name}.service" for name in existing))
     finally:
@@ -152,19 +256,23 @@ if __name__ == "__main__":
     try:
         config = json.loads(Path(sys.argv[1]).read_text())
         mode = sys.argv[2]
-        if mode == "attach" and len(sys.argv) == 4:
-            attach(config, sys.argv[3])
+        if mode == "attach" and len(sys.argv) >= 4 and sys.argv[4:] in ([], ["local"]):
+            attach(config, sys.argv[3], local=bool(sys.argv[4:]))
         elif mode == "launch" and len(sys.argv) == 4:
             launch(config, sys.argv[3])
         elif mode == "remote" and len(sys.argv) == 3:
             remote(config)
-        elif mode == "recover" and len(sys.argv) == 3:
-            recover(config)
+        elif mode in ("check-local", "prepare-local") and len(sys.argv) == 3:
+            sys.exit(check_local(config, prepare=mode == "prepare-local"))
+        elif mode in ("recover", "recover-local") and len(sys.argv) == 3:
+            recover(config, local=mode == "recover-local")
         else:
-            raise ValueError("Usage: desktop-workspaces attach SESSION | recover | launch shell|nvim|yazi | remote")
-    except subprocess.CalledProcessError as error:
-        print(f"desktop-workspaces: {' '.join(error.cmd)} failed: {(error.stderr or '').strip()}", file=sys.stderr)
-        sys.exit(1)
-    except (OSError, ValueError, KeyError, IndexError, StopIteration, RuntimeError) as error:
-        print(f"desktop-workspaces: {error or 'Unknown session or missing command'}", file=sys.stderr)
+            raise ValueError("Usage: desktop-workspaces attach SESSION | recover | recover-local | check-local | prepare-local | launch shell|nvim|yazi | remote")
+    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, IndexError, StopIteration, RuntimeError) as error:
+        message = str(error) or "Unknown session or missing command"
+        if isinstance(error, subprocess.CalledProcessError):
+            message = f"{' '.join(error.cmd)} failed: {(error.stderr or '').strip()}"
+        print(f"desktop-workspaces: {message}", file=sys.stderr)
+        if sys.argv[2:3] == ["recover-local"]:
+            subprocess.run(["notify-send", "Local desktop recovery failed", message], check=False)
         sys.exit(1)
