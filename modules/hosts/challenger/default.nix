@@ -72,19 +72,6 @@ in {
     ];
 
     home-manager.users.${flakeConfig.username} = {
-      config,
-      lib,
-      pkgs,
-      ...
-    }: let
-      sk = pkgs.writeShellScriptBin "sk" ''
-        if (( $# > 0 )); then
-          exec ${pkgs.openssh}/bin/ssh kepler "$@"
-        fi
-        exec ${config.home.profileDirectory}/bin/desktop-workspaces remote
-      '';
-      terminal = "${config.programs.ghostty.package}/bin/ghostty +new-window";
-    in {
       imports = [
         inputs.nix-colors.homeManagerModules.default
         m.home.profile-desktop
@@ -113,7 +100,7 @@ in {
         LITELLM_OCR_API_KEY = { description = "Open Code Review LiteLLM key maintained in OpenBao", ref = { item = "home/ocr-review-litellm", field = "LITELLM_OCR_API_KEY" }, providers = ["bao_home"], required = false }
       '';
 
-      home.packages = [pkgs.secretspec sk ocrLitellmKey];
+      home.packages = [pkgs.secretspec ocrLitellmKey];
 
       # Open Code Review provider routing for the /cr pre-pass. Only the
       # endpoint and model are declared here; the key comes from the helper.
@@ -127,19 +114,6 @@ in {
           # per OCR run, the same contract as opencode's gateway plugin.
           extra_headers = {"x-opencode-session" = "{ocr_session_key}";};
         };
-      };
-
-      wayland.windowManager.hyprland.settings = {
-        # Override desktop-workspaces' forced local terminal on this client.
-        terminal = lib.mkOverride 40 {_var = "${terminal} -e ${sk}/bin/sk";};
-        bind = [
-          {
-            _args = [
-              "SUPER + SHIFT + T"
-              (lib.generators.mkLuaInline ''hl.dsp.exec_cmd("${terminal}")'')
-            ];
-          }
-        ];
       };
 
       systemd.user.services.secretspec-export = {

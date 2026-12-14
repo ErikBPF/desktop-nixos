@@ -29,6 +29,16 @@ class NativeCommands:
         self.focus = "0xoriginal"
         self.direction = "r"
         self.hide_windows = False
+        self.delay_first = False
+
+    def dispatch(self, expression):
+        assert expression.startswith("hl.dsp."), "Lua mode requires a dispatcher expression"
+        if expression.startswith("hl.dsp.focus({window = "):
+            self.focus = json.loads(expression.split(" = ", 1)[1][:-2]).removeprefix("address:")
+        elif expression.startswith("hl.dsp.layout("):
+            message = json.loads(expression[len("hl.dsp.layout("):-1])
+            if message.startswith("preselect "):
+                self.direction = message.split()[1]
 
     def run(self, argv, **kwargs):
         argv = list(argv)
@@ -37,18 +47,18 @@ class NativeCommands:
         status, output = 0, ""
         if argv[0] == "hyprctl":
             if argv[-1] == "clients":
-                output = json.dumps(self.clients)
+                if self.delay_first and self.clients:
+                    self.delay_first = False
+                    output = "[]"
+                else:
+                    output = json.dumps(self.clients)
             elif argv[-1] == "activewindow":
                 output = json.dumps({"address": self.focus})
-            elif "dispatch" in argv:
-                assert len(argv) == 3 and argv[2].startswith("hl.dsp."), "Lua mode requires a dispatcher expression"
-                expression = argv[2]
-                if expression.startswith("hl.dsp.focus({window = "):
-                    self.focus = json.loads(expression.split(" = ", 1)[1][:-2]).removeprefix("address:")
-                elif expression.startswith("hl.dsp.layout("):
-                    message = json.loads(expression[len("hl.dsp.layout("):-1])
-                    if message.startswith("preselect "):
-                        self.direction = message.split()[1]
+            elif argv[1] in ("dispatch", "--batch"):
+                commands = argv[2].split(";") if argv[1] == "--batch" else ["dispatch " + argv[2]]
+                for command in commands:
+                    assert command.strip().startswith("dispatch ")
+                    self.dispatch(command.strip().removeprefix("dispatch "))
             else:
                 output = json.dumps({"id": self.workspace})
         elif argv[:3] == ["systemctl", "--user", "import-environment"]:
@@ -180,13 +190,37 @@ class WorkspaceBehavior(unittest.TestCase):
             self.assertTrue(all(c["size"] == dimensions for c in clients), clients)
         self.assertEqual(self.native.focus, "0xoriginal")
         self.assertEqual(len([call for call in self.native.calls if call[:3] == ["systemctl", "--user", "start"]]), 16)
+        self.assertLess(len(self.native.calls), 68)
         self.native.calls.clear()
         with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-test"}):
             APP.recover(self.config)
         self.assertFalse(any("dispatch" in call for call in self.native.calls))
 
+    def test_delayed_window_wakes_on_event_then_checks_actual_clients(self):
+        self.native.delay_first = True
+        with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wl", "HYPRLAND_INSTANCE_SIGNATURE": "test",
+                                     "XDG_RUNTIME_DIR": self.temp.name}), patch("socket.socket") as sock:
+            events = sock.return_value.__enter__.return_value
+            events.recv.return_value = b"openwindow>>1,2,com.pastelariadev.w1,w1\n"
+            APP.recover(self.config)
+            events.recv.assert_called_once()
+            APP.time.sleep.assert_not_called()
+        self.assertEqual(len(self.native.clients), 16)
+
+    def test_window_socket_disconnect_returns_to_polling(self):
+        window = {"address": "0x1", "class": "com.pastelariadev.w1", "workspace": {"id": 2}}
+        snapshots = iter([[], [], [window]])
+        with patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "test", "XDG_RUNTIME_DIR": self.temp.name}), \
+                patch("socket.socket") as sock:
+            events = sock.return_value.__enter__.return_value
+            events.recv.return_value = b""
+            self.assertEqual(APP.wait_for_window(lambda: next(snapshots), 2, "w1"), ([window], "0x1"))
+            events.recv.assert_called_once()
+            APP.time.sleep.assert_called_once_with(0.1)
+
     def test_window_timeout_restores_focus_and_stops_starting(self):
         self.native.hide_windows = True
+        patch("time.monotonic", side_effect=range(12)).start()
         with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-test"}):
             with self.assertRaises(RuntimeError):
                 APP.recover(self.config)

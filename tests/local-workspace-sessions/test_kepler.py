@@ -17,6 +17,23 @@ class KeplerShell(unittest.TestCase):
             "nix", "eval", "--json", ".#nixosConfigurations", "--apply", '''hosts: {
               script = (builtins.head (builtins.filter (p: p.name == "sk")
                 hosts.endeavour.config.home-manager.users.erik.home.packages)).text;
+              challengerScript = (builtins.head (builtins.filter (p: p.name == "sk")
+                hosts.challenger.config.home-manager.users.erik.home.packages)).text;
+              localRecovery = map (name: let
+                h = hosts.${name}.config.home-manager.users.erik;
+              in map (b: b._args) (builtins.filter (b: builtins.head (b._args or [null]) == "SUPER + CTRL + R")
+                h.wayland.windowManager.hyprland.settings.bind)) ["endeavour" "challenger"];
+              roles = map (name: let
+                h = hosts.${name}.config.home-manager.users.erik;
+                services = builtins.attrNames h.systemd.user.services;
+              in {
+                inherit name;
+                windows = builtins.filter (n: builtins.match "desktop-window-.*" n != null) services;
+                launcher = builtins.any (p: (p.name or "") == "desktop-workspaces") h.home.packages;
+                localTmux = h.systemd.user.services ? desktop-local-tmux;
+                persistent = map (project: h.systemd.user.services."opencode-${project}".Install.WantedBy)
+                  ["homelab" "dataplatform"];
+              }) ["endeavour" "challenger" "kepler"];
               ssh = "${hosts.endeavour.pkgs.openssh}/bin/ssh";
               coordinator = "${hosts.endeavour.config.home-manager.users.erik.home.profileDirectory}/bin/desktop-workspaces";
               tmux = hosts.kepler.config.programs.tmux.enable;
@@ -80,6 +97,22 @@ class KeplerShell(unittest.TestCase):
                         os.close(fd)
             lines = [line.strip() for line in output.replace("\r", "").splitlines() if line.strip().startswith("[")]
             return process.returncode, json.loads(lines[-1])
+
+    def test_only_clients_install_the_graphical_launcher_and_windows(self):
+        windows = {f"desktop-window-{prefix}{i}" for prefix in "wl" for i in range(1, 9)}
+        for role in self.config["roles"]:
+            with self.subTest(host=role["name"]):
+                client = role["name"] != "kepler"
+                self.assertEqual(set(role["windows"]), windows if client else set())
+                self.assertEqual(role["launcher"], client)
+                self.assertEqual(role["localTmux"], client)
+                self.assertEqual(role["persistent"], [["default.target"], ["default.target"]])
+
+    def test_both_laptops_offer_the_same_remote_and_local_actions(self):
+        self.assertEqual(self.config["challengerScript"], self.config["script"])
+        for bindings in self.config["localRecovery"]:
+            self.assertEqual(len(bindings), 1)
+            self.assertIn("desktop-workspaces recover-local", bindings[0][1]["expr"])
 
     def test_bare_shortcut_opens_session_picker(self):
         status, args = self.invoke([])

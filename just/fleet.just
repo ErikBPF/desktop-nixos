@@ -201,7 +201,7 @@ structure-check:
     set -euo pipefail
     fail=0
     echo ":: registered module name uniqueness"
-    dups=$(grep -rhoE 'flake\.modules\.(nixos|home)\.[A-Za-z0-9_-]+' modules/ | sort | uniq -d || true)
+    dups=$(grep -rhoE 'flake\.modules\.(nixos|home)\.[A-Za-z0-9_-]+[[:space:]]*=' modules/ | sed 's/[[:space:]]*=$//' | sort | uniq -d || true)
     if [ -n "$dups" ]; then
         echo "FAIL: duplicate registered module names:"; echo "$dups" | sed 's/^/  /'; fail=1
     fi
