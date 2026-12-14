@@ -33,7 +33,8 @@ boot target=profile:
 
 # Build every flake check from a clean clone on Orion. The ref
 # must already be published on origin/main; dirty local work is never copied.
-# Orion evaluates/builds and may offload to Apollo.
+# Orion evaluates and builds through its own builder endpoint.
+[group('fleet')]
 check-remote ref="HEAD":
     #!/usr/bin/env bash
     set -euo pipefail

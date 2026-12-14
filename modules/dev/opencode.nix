@@ -100,6 +100,16 @@
     # Force OSC 8 only for OpenCode, not every command in the login shell or
     # every pane in tmux. Shared with the ol/ow interactive launchers.
     opencodeHyperlink = import ./_opencode-hyperlink.nix {inherit config pkgs;};
+    # OpenCode terminal and shell tools run in the session working directory.
+    # direnv exec makes that directory's .envrc (devenv) visible to every
+    # command; repositories without one pass through unchanged.
+    opencodeShell = pkgs.writeShellApplication {
+      name = "opencode-shell";
+      runtimeInputs = [pkgs.direnv pkgs.zsh];
+      text = ''
+        exec direnv exec . zsh "$@"
+      '';
+    };
     codexModel = name: reasoningEffort: {
       name = "${name} (Codex subscription)";
       cost = {
@@ -168,6 +178,7 @@
     # /run/secrets/opencode/*).
     programs.opencode.settings = {
       update = "disable";
+      shell = "${opencodeShell}/bin/opencode-shell";
       instructions = ["AGENTS.md"];
       plugins = [
         # v2 plugin API. RTK rewrites through a shell shim so OpenCode still
@@ -213,7 +224,7 @@
             apiKey = "{env:OPENCODE_LITELLM_KEY}";
           };
           models = {
-            "codex-gpt-6.2-astra" =
+            "codex-gpt-6.3-astra" =
               (codexModel "Astra" "low")
               // {
                 provider.npm = "@opencode/ai/providers/openai-compatible/responses";
@@ -503,6 +514,16 @@
             scroll = {
               speed = 3;
               acceleration = false;
+            };
+            # Vim-style half-page scrolling on Ctrl+J/K. Ctrl+J reaches the TUI
+            # as the `linefeed` key on legacy terminals and through tmux, so
+            # bind both names. Ctrl+K is a composer binding by default; free it
+            # first, along with Ctrl+J's newline alias.
+            keybinds = {
+              "input.newline" = "shift+return,ctrl+return,alt+return";
+              "input.delete.to.line.end" = "none";
+              "session.half.page.down" = "linefeed,ctrl+j";
+              "session.half.page.up" = "ctrl+k";
             };
             leader.timeout = 2000;
             diffs.view = "auto";

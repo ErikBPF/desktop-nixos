@@ -24,7 +24,14 @@ class ErikProfile(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.config = json.loads(subprocess.check_output([
-            "nix", "eval", "--json", ".#nixosConfigurations", "--apply", '''hosts: {
+            "nix", "eval", "--json", ".#nixosConfigurations", "--apply", '''hosts: let
+              tools = host: {
+                variables = builtins.attrNames host.config.environment.sessionVariables;
+                packages = map (p: p.pname or "") host.config.environment.systemPackages;
+              };
+            in {
+              endeavour.tools = tools hosts.endeavour;
+              kepler.tools = tools hosts.kepler;
               endeavour.sops = hosts.endeavour.config.home-manager.users.erik.sops;
               endeavour.files = builtins.attrNames hosts.endeavour.config.home-manager.users.erik.home.file;
               endeavour.packages = map (p: p.name or "") hosts.endeavour.config.home-manager.users.erik.home.packages;
@@ -39,6 +46,17 @@ class ErikProfile(unittest.TestCase):
                 opencode-dataplatform = null;
               } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
+
+    def test_shared_language_tools(self):
+        for host in ("endeavour", "kepler"):
+            tools = self.config[host]["tools"]
+            self.assertNotIn("GOROOT", tools["variables"], host)
+            self.assertNotIn("GOTOOLDIR", tools["variables"], host)
+            for variable in ("JAVA_HOME", "JDK_HOME", "DOTNET_ROOT"):
+                self.assertIn(variable, tools["variables"], host)
+            self.assertIn("jdt-language-server", tools["packages"], host)
+            self.assertNotIn("java-language-server", tools["packages"], host)
+            self.assertNotIn("spark", tools["packages"], host)
 
     def test_ssh_private_keys_are_sops_owned_on_both_hosts(self):
         for host in ("endeavour", "kepler"):

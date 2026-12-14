@@ -7,6 +7,7 @@ _: {
     };
     environment.systemPackages = [
       pkgs.ghostty.terminfo
+      pkgs.azure-cli
       (pkgs.writeShellApplication {
         name = "tmux-resume";
         runtimeInputs = [pkgs.tmux pkgs.fzf];

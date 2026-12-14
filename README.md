@@ -58,7 +58,8 @@ modules/
     orion/
     discovery/
     kepler/
-    laptop/
+    endeavour/
+    challenger/
   profiles/
     base.nix                     # all hosts: security, networking, services, packages
     desktop.nix                  # GUI hosts: Hyprland, fonts, audio, dev tools
@@ -74,16 +75,22 @@ config/                          # non-nix assets: QML, keyboard layouts, themes
 
 ## Day-to-day
 
+The default target is `endeavour`, regardless of hostname. Set the target
+explicitly on other hosts. `just dry-all` is a legacy alias for `just build-all`
+and realizes every managed system.
+
 ```bash
-just build             # build current host without activating (offloads remotely)
-just switch            # build and activate current host
-just upgrade           # flake update + switch
+just                   # daily commands (just --list for the full catalog)
+just check-fast        # docs, Kindle tests, fleet metadata, hygiene, lint and format
+just dry endeavour     # preview one system without building it
+just build endeavour   # build without activation
+just switch endeavour  # build and activate locally on Endeavour
+just upgrade endeavour # flake update + local switch
 just switch-orion      # remote deploy to orion
 just switch-all        # parallel deploy to discovery + orion + pathfinder
 just verify orion 192.168.10.220   # post-deploy health check
 just diagnose-apollo-worklab       # Apollo host/session/cache proof
-just dry               # dry-build current host
-just check             # lint + fmt-check + dry-build all hosts
+just check             # check-fast plus full builds of all managed hosts
 just lint              # statix
 just fmt               # alejandra
 just sops              # edit secrets/sops/secrets.yaml
@@ -96,7 +103,7 @@ just sops              # edit secrets/sops/secrets.yaml
 Boot the target from a NixOS ISO, then from any machine in the fleet:
 
 ```bash
-# LUKS hosts (pathfinder, laptop)
+# LUKS hosts (pathfinder, endeavour, challenger)
 just nixos-anywhere <host> <ip>
 
 # Non-LUKS hosts (orion, discovery, kepler — dedicated scripts)
@@ -165,14 +172,15 @@ Laptop offloads heavy builds to orion automatically. Other hosts can opt in:
 nix.distributedBuildsOrion.enable = true;
 ```
 
-Requires `/root/.ssh/nix-builder` on the client and the corresponding public key in
-`modules/hosts/orion/default.nix` → `users.users.erik.openssh.authorizedKeys.keys`.
+[Client enrollment](modules/services/distributed-builds.nix) selects the key
+and endpoint for each host. The [Just recipes](justfile) use Orion and Apollo
+for ordinary builds. Orion targets use only Orion.
 
 ## Binary cache
 
 orion runs `nix-serve` on `http://192.168.10.220:5000`. All hosts have it configured as
-a high-priority substituter. The cache is warmed nightly at 22:00 by building all host
-closures. Signing key is managed by sops-nix.
+a high-priority substituter. Orion warms the [configured host list](modules/services/nix-cache.nix)
+nightly at 22:00. The signing key is managed by sops-nix.
 
 ```bash
 # Generate a new cache signing keypair (run on orion)
@@ -194,4 +202,13 @@ No configuration needed — the check activates automatically alongside `autoUpg
 direnv allow   # or: nix develop
 ```
 
-Provides: `alejandra`, `statix`, `just`.
+The default shell includes `alejandra`, `statix` and `just`.
+
+JDT remains the system Java language server. From a project directory, add
+Spark or the alternative Java server for one shell using the checkout’s locked
+nixpkgs. Adjust the checkout path as needed.
+
+```bash
+nix shell --inputs-from ~/Documents/erik/desktop-nixos nixpkgs#spark
+nix shell --inputs-from ~/Documents/erik/desktop-nixos nixpkgs#java-language-server
+```

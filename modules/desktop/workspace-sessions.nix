@@ -493,7 +493,10 @@ in {
             };
             Service = {
               # Foreground serve never registers/replaces the shared CLI service.
-              ExecStart = "${package}/bin/opencode-backend-${project.name} serve --hostname 127.0.0.1 --port ${toString project.port}";
+              # direnv exec loads the project's devenv before the backend starts,
+              # so shell tools, LSP and formatters inherit it. A broken .envrc
+              # fails visibly; Restart retries without a second opencode.
+              ExecStart = "${pkgs.direnv}/bin/direnv exec ${project.directory} ${package}/bin/opencode-backend-${project.name} serve --hostname 127.0.0.1 --port ${toString project.port}";
               WorkingDirectory = project.directory;
               Environment = [
                 "OPENCODE_DISABLE_CLAUDE_CODE=1"

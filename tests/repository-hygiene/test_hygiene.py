@@ -21,6 +21,8 @@ RETAINED_DISCOVERY = {
 }
 
 REMOVED_EXACT = {
+    "prep-servarr",
+    "eval",
     "discovery-migration-inventory",
     "discovery-telstar-state-inventory",
     "p3-generic-dhcp-client",
@@ -53,6 +55,8 @@ REMOVED_EXACT = {
 }
 
 REQUIRED_CAPABILITIES = {
+    "check-fast",
+    "check-remote",
     "discovery-swag-restore-drill",
     "discovery-adguard-restore-drill",
     "discovery-harbor-restore-drill",

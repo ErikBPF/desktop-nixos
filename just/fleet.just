@@ -41,6 +41,8 @@ fleet-status:
         fi
     done
 
+# Build a host without activation.
+[group('daily')]
 build target=profile:
     BUILDERS="$(just _builders {{target}})"; \
     nix build --no-link \
@@ -55,7 +57,7 @@ builder-preflight target=profile:
 update:
     nix flake update
 
-# Bump all inputs, then dry-build every host; revert the lock if any fails.
+# Bump all inputs, then build every managed host; revert the lock if any fails.
 # Guards against bleeding-edge nixpkgs/git-tip inputs breaking a build.
 update-safe:
     #!/usr/bin/env bash
@@ -119,6 +121,8 @@ upgrade target=profile:
         --option builders "$BUILDERS" \
         --option builders-use-substitutes true --max-jobs 0
 
+# Preview one host build without activation or realization.
+[group('daily')]
 dry target=profile:
     BUILDERS="$(just _builders {{target}})"; \
     sudo nixos-rebuild dry-build --flake .#{{target}} --show-trace \
@@ -127,6 +131,7 @@ dry target=profile:
 
 # Build fleet toplevels in one scheduler invocation so independent host graphs
 # run concurrently and shared derivations are built once. Does not create links.
+[group('fleet')]
 build-all:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -147,6 +152,8 @@ upgrade-impact before after:
     #!/usr/bin/env bash
     exec python3 scripts/upgrade-impact.py "$1" "$2"
 
+# Compatibility name for update-safe receipts. This builds all managed systems.
+[group('fleet')]
 dry-all:
     just build-all
 
@@ -238,25 +245,13 @@ hygiene-check:
     set -euo pipefail
     python3 tests/repository-hygiene/test_hygiene.py
 
-check:
-    @echo ":: Checking docs..."
-    just docs-check
-    @echo ":: Testing Kindle release agent..."
-    just test-kindle-release-agent
-    @echo ":: Checking fleet.json freshness..."
-    just fleet-check
-    @echo ":: Checking repository hygiene..."
-    just hygiene-check
-    @echo ":: Linting..."
-    just lint
-    @echo ":: Checking format..."
-    just fmt-check
-    @echo ":: Dry building all hosts..."
-    just dry-all
-    @echo ":: All checks passed"
+# Validate docs, Kindle, fleet metadata, hygiene, lint and formatting without building hosts.
+[group('daily')]
+check-fast: docs-check test-kindle-release-agent fleet-check hygiene-check lint fmt-check
 
-eval:
-    nix flake check
+# Run fast checks and build all managed systems without activating them.
+[group('fleet')]
+check: check-fast build-all
 
 diagnose-gateway-reachability target:
     #!/usr/bin/env bash

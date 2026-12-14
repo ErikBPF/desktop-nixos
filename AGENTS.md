@@ -84,17 +84,18 @@ modules). The full contract — registration, naming, `_` helpers — lives in
 Before claiming done: `just lint && just fmt-check`, then `just dry <host>`
 for touched hosts (or `nix build .#nixosConfigurations.<host>.config.system.build.toplevel --dry-run`
 without sudo). For doc edits, `just docs-check` verifies every in-repo markdown
-link resolves. `just check` runs the full pre-flight (docs-check + lint +
-fmt-check + dry-all). CI runs `lint` (fast gates), `tooling` (desktop
-packages), `contracts` (fleet and runtime contracts), a six-host `eval`
+link resolves. `just check-fast` runs local checks including fleet metadata
+evaluation. `just check` adds a real build of every managed host without
+activation. CI runs `lint` (fast gates), `tooling` (desktop packages),
+`contracts` (fleet and runtime contracts), a seven-host `eval`
 matrix, `k3s-smoke` and `secrets` on push/PR; a suite whose incident is
 closed moves to `tests/MANUAL.md` instead of a per-PR step. After a remote
 `switch`, verify services per the rules below — a green rebuild is not proof
 the service came up.
 
-Never run `nix flake check` on this machine, directly or through a local wrapper
-such as `just eval`. Use the targeted `just dry <host>` / `just check` gates
-locally; full flake checks belong in CI or the documented remote-check flow.
+Never run `nix flake check` on this machine. Use `just check-fast` and
+`just dry <host>` for local feedback. Full flake checks belong in CI or
+`just check-remote` for a revision already published on main.
 
 ## Docs map
 
@@ -262,8 +263,8 @@ Kubernetes user journey and rollback gate pass.
   git tree and silently broke the pull. **git is authoritative**: never
   hand-edit the servarr clone on a host; it is reset to origin on the next
   pull.
-- Flow: edit `references/repos/servarr/machines/<host>/` → `just prep-servarr`
-  (refresh generated SOUL.md mirror) → commit + push in the servarr repo →
+- Flow: edit `references/repos/servarr/machines/<host>/` → commit and push in the
+  servarr repo →
   `just pull-servarr <host>` → `just kick-stack <host> <stack>` to **recreate**
   (not restart) containers whose compose/env changed. See
   `memory/servarr_env_flow.md`.

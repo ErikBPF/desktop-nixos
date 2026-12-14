@@ -36,12 +36,8 @@ verify-hermes-cutoff target="discovery":
       printf "key_hash="; docker exec hermes-agent sh -c '\''printf %s "$OPENAI_API_KEY" | sha256sum'\'' | cut -c1-12
     '
 
-# Push the git-versioned hermes-skills repo to a host's /home/erik/hermes-skills/
-# so the hermes container can mount it read-only via skills.external_dirs.
-# The compose file bind-mounts /home/erik/hermes-skills → /opt/skills-ext:ro.
-# Run this before bringing the stack up (or after editing a skill) — then
-# recreate the container so it re-scans. Today only discovery runs hermes.
-#   just sync-hermes-skills discovery
+# Discovery mounts meta and research read-only. Daedalus also mounts development.
+# Mirror references/repos/hermes-skills to the host, deleting missing files there.
 sync-hermes-skills target:
     #!/usr/bin/env bash
     set -euo pipefail

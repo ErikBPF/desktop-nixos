@@ -21,6 +21,9 @@ in {
         ${pkgs.coreutils}/bin/sleep 0.1
       done
       ${pkgs.tmux}/bin/tmux -N run-shell ${resurrect}/scripts/restore.sh
+      # Resurrect restores pane titles, not the OpenCode process. Rewrap the
+      # surviving shells around their backend session; best effort by design.
+      KEPLER_TMUX=${pkgs.tmux}/bin/tmux KEPLER_SHELL=${pkgs.zsh}/bin/zsh ${pkgs.python3}/bin/python3 ${./_kepler-opencode-resume.py} || true
     '';
   in {
     # Kepler's default tmux server is the one sk/tmux-resume uses. The NixOS
@@ -56,6 +59,9 @@ in {
 
     systemd.user.services.kepler-tmux = {
       description = "Persistent Kepler tmux server";
+      # A switch must not restart the server: it would kill live panes. The
+      # restore hook activates on the next explicit restart or reboot.
+      unitConfig.X-RestartIfChanged = false;
       serviceConfig = {
         # A live tmux server means a client or an earlier boot already owns
         # the socket; skip the unit instead of fighting it. Probe the server,
