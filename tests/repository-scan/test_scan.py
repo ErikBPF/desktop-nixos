@@ -134,3 +134,26 @@ def test_cdn_lag_matches_monitoring_policy(repo):
     header = repo.parent / "db/daily.cvd"
     header.write_text(f"ClamAV-VDB:date:42:1:1:hash:sig:builder:{int(time.time())-259200}")
     assert scan(repo, commit(repo))["outcome"] == "clean"
+
+
+@pytest.mark.parametrize("version", ["https://hawser.github.com/spec/v1", "http://git-media.io/v/2"])
+def test_legacy_lfs_is_not_payload_coverage(repo, version):
+    (repo / "pointer").write_text(f"version {version}\noid sha256:{'a' * 64}\nsize 42\n")
+    report = scan(repo, commit(repo))
+    assert report["outcome"] == "partial" and report["last_complete"] is None
+    assert report["excluded"]["lfs"] == 1 and report["scanned"] == 1
+
+
+def test_sha256_pins_require_full_storage_ids(repo):
+    mirror = repo.parent / "sha256"
+    mirror.mkdir()
+    git(mirror, "init", "-q", "--object-format=sha256")
+    (mirror / "first").write_text("good")
+    first = commit(mirror)
+    (mirror / "second").write_text("good2")
+    second = commit(mirror)
+    assert scan(mirror, second, "--base", first)["mode"] == "delta"
+    full = scan(mirror, second, "--base", first[:40])
+    assert full["mode"] == "full" and full["scanned"] == 2
+    rejected = scan(mirror, second[:40])
+    assert rejected["outcome"] == "error" and rejected["last_complete"] is None

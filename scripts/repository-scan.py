@@ -17,7 +17,11 @@ SENSITIVE = re.compile(rb"secret|credential|sops|vault|openbao|password|token|(?
                        rb"(?:^|/)(?:\.ssh|\.gnupg|id_rsa|id_ed25519|id_ecdsa|id_dsa|kubeconfig|\.netrc|\.npmrc)|"
                        rb"\.(?:pem|key|pfx|p12|p8|crt|cer|der|csr|jks|kdbx|age|gpg|tfstate.*)$", re.IGNORECASE)
 CACHES = {b".git", b".cache", b"node_modules", b"graphify-out", b"worktrees", b".direnv", b".terraform"}
-OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
+LFS_HEADERS = (
+    b"version https://git-lfs.github.com/spec/v1",
+    b"version https://hawser.github.com/spec/v1",
+    b"version http://git-media.io/v/2",
+)
 
 
 def stage(args, report, directory, deadline):
@@ -28,7 +32,15 @@ def stage(args, report, directory, deadline):
             stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic(),
         ).stdout
 
-    if not OID.fullmatch(args.revision) or git("cat-file", "-t", args.revision) != b"commit\n":
+    storage = git("rev-parse", "--show-object-format=storage").strip()
+    width = {b"sha1": 40, b"sha256": 64}.get(storage)
+    if not width:
+        raise ValueError("unsupported object format")
+
+    def pinned(oid):
+        return len(oid) == width and re.fullmatch("[a-f0-9]+", oid)
+
+    if not pinned(args.revision) or git("cat-file", "-t", args.revision) != b"commit\n":
         raise ValueError("expected pinned commit")
     report["revision"] = args.revision
     excluded = report["excluded"]
@@ -41,7 +53,7 @@ def stage(args, report, directory, deadline):
         entries = ((header.split()[1], header.split()[3], name) for header, name in zip(fields, fields, strict=True))
     else:
         changed = None
-        if args.base and OID.fullmatch(args.base):
+        if args.base and pinned(args.base):
             try:
                 git("merge-base", "--is-ancestor", args.base, args.revision)
             except subprocess.CalledProcessError:
@@ -75,7 +87,7 @@ def stage(args, report, directory, deadline):
             continue
         blob = git("cat-file", "blob", oid)
         total += size
-        if blob.startswith(b"version https://git-lfs.github.com/spec/v1"):
+        if blob.startswith(LFS_HEADERS):
             excluded["lfs"] += 1
             continue
         if not blob:
