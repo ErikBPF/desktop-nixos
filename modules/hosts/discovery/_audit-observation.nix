@@ -17,6 +17,11 @@ observer: {pkgs, ...}: {
     script = ''
       ${pkgs.bash}/bin/bash ${observer} > "$STATE_DIRECTORY/latest.tmp"
       mv -f "$STATE_DIRECTORY/latest.tmp" "$STATE_DIRECTORY/latest.json"
+      # Preserve only issuance windows when the next hourly result replaces latest.
+      window=$(jq -r 'select(.approle_issuance.successful_responses > 0) | .window_end_seconds' "$STATE_DIRECTORY/latest.json")
+      if [[ -n "$window" ]]; then
+        ln -f "$STATE_DIRECTORY/latest.json" "$STATE_DIRECTORY/issuance-$window.json"
+      fi
     '';
   };
 

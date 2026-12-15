@@ -63,6 +63,12 @@ with tempfile.TemporaryDirectory() as tmp:
     audit.chmod(0o600)
     counts = observe()
     assert abs(counts.pop("window_end_seconds") - now.timestamp()) < 60
+    quiet = {
+        "successful_responses": 0,
+        "without_estimate": 0,
+        "earliest_review_seconds": None,
+    }
+    assert counts.pop("approle_issuance", None) == quiet
     assert counts == {"responses": 4, "denied": 1, "policy_changes": 1, "errors": 2}
     for invalid in (False, None, True, 0, [], {}):
         old.write_text(event(age=3800))
@@ -74,6 +80,53 @@ with tempfile.TemporaryDirectory() as tmp:
     old.write_text(event(age=3800))
     audit.write_text(event(error="") + event())
     assert observe()["policy_changes"] == 2
+
+    def issue(kind, age, key, ttl=None, **extra):
+        return event(
+            kind,
+            age,
+            request={
+                "operation": "update",
+                "path": "auth/approle/role/private/secret-id",
+                "id": key,
+            },
+            response={"data": {"secret_id_ttl": ttl, "secret_id": "private"}},
+            **extra,
+        )
+
+    old.write_text(event(age=3800) + issue("request", 3601, "private-a"))
+    audit.write_text(
+        issue("response", 3500, "private-a", 864000)
+        + issue("request", 3000, "private-b")
+        + issue("response", 2999, "private-b", 0)
+        + issue("response", 50, "private-missing", 600)
+        + issue("response", 30, "private-failed", 600, error="private")
+        + issue("request", 25, "private-c")
+        + issue("response", 22, "private-c", "private")
+    )
+    observed = observe()["approle_issuance"]
+    assert observed == {
+        "successful_responses": 4,
+        "without_estimate": 3,
+        "earliest_review_seconds": int(now.timestamp()) - 3601 + 3 * 86400,
+    }
+    audit.write_text(
+        issue("request", 20, "private-d") + issue("response", 10, "private-d", 600)
+    )
+    assert (
+        observe()["approle_issuance"]["earliest_review_seconds"]
+        == int(now.timestamp()) - 20
+    )
+    custom = issue("request", 40, "private-e") + issue(
+        "response", 30, "private-e", 1800
+    )
+    audit.write_text(custom.replace("/secret-id", "/custom-secret-id"))
+    assert (
+        observe()["approle_issuance"]["earliest_review_seconds"]
+        == int(now.timestamp()) - 40
+    )
+    audit.write_text(custom.replace("/secret-id", "/secret-id/lookup"))
+    assert observe()["approle_issuance"] == quiet
     audit.write_text(event(request={}))
     observe(False)
     audit.write_text("malformed private\n")
@@ -107,7 +160,9 @@ with tempfile.TemporaryDirectory() as tmp:
         old.write_text(event(kind, age=3800, request={}))
         observe(False)
     old.write_text(event(age=3800))
-    assert observe()["denied"] is None
+    silent = observe()
+    assert silent["denied"] is None
+    assert all(value is None for value in silent["approle_issuance"].values())
     old.write_text(event())
     observe(False)
     old.write_text(event(age=3800))

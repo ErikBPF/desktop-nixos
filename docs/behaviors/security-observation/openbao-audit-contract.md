@@ -10,9 +10,36 @@ ssh -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
   erik@"$IP" 'bash -s' < scripts/openbao-audit-observation.sh
 ```
 
-Discovery reads the current and previous uncompressed mode-0600 audit segments with sudo. Local jq returns only counts for the preceding hour, ending at the last whole UTC second. Do not enable tracing or save the input. A denied response has a top-level error containing `permission denied`. The errors count includes these denials. Policy changes count successful create, update and delete responses on named policy endpoints. These observations establish neither effective configuration changes nor end-to-end delivery.
+Discovery reads the current and previous uncompressed mode-0600 audit segments with sudo. Local jq returns aggregate counts and an optional review timestamp for the preceding hour, ending at the last whole UTC second. Do not enable tracing or save the input. A denied response has a top-level error containing `permission denied`. The errors count includes these denials. Policy changes count successful create, update and delete responses on named policy endpoints. These observations establish neither effective configuration changes nor end-to-end delivery.
 
 No responses means null classifications. A missing prior timestamp, unreadable or malformed input, or rotation during the sample fails without a report. Check rotation and retry. Do not infer a delivery gap from a quiet hour or sum overlapping reports. The one-off command does not require an OpenBao credential.
+
+## AppRole issuance observations
+
+The `approle_issuance` object counts successful responses to create or update
+requests at `auth/approle/role/<role>/secret-id` or `custom-secret-id`.
+`successful_responses` counts matching responses without a top-level error.
+`without_estimate` counts those lacking a matched request or usable lifetime.
+An empty response window gives null classifications. A quiet issuance window
+cannot establish whether any previously issued SecretID remains valid.
+
+[OpenBao 2.7.3](https://github.com/openbao/openbao/blob/v2.7.3/internal/builtin/credential/approle/path_role.go#L3557-L3569)
+returns the effective lifetime in seconds at issuance. Its
+[storage routine](https://github.com/openbao/openbao/blob/v2.7.3/internal/builtin/credential/approle/validation.go#L292-L296)
+applies that duration after request start. For a matching request ID and path
+and a positive integer lifetime, start review seven days early or immediately
+if the lifetime is shorter. `earliest_review_seconds` is the earliest such UTC
+epoch in the window. Zero, absent or nonnumeric lifetimes yield no estimate.
+The observer keeps request IDs and paths in memory only. No role names,
+credential values, accessors or IDs enter the output.
+
+The hourly service preserves a private hard link to the aggregate report as
+`issuance-<window_end_seconds>.json` only for windows with successful issuance
+responses. These small receipts remain until operator cleanup. Review them
+alongside the latest report. A missed window can lose observations. A receipt
+cannot identify a deployed generation, establish actual expiration or account
+for early revocation. The separate credential inventory therefore retains its
+unknown AppRole status until the issuer provides exact evidence.
 
 ## Activate only the Discovery observer before the next host switch
 
