@@ -1,6 +1,6 @@
 # AppRole issuance review dates
 
-**15 December 2026 UTC · desktop-nixos · based on 6c26bc8c**
+**15 December 2026 UTC · desktop-nixos · based on 7c0b4df8**
 
 > close remaing gaps
 
@@ -25,6 +25,24 @@ root-owned 0600 report counted 1,079 responses, zero errors
 and zero successful AppRole issuance responses in its one-hour sample.
 The next timer run was scheduled for 04:00 UTC. No live credential was issued
 to test the positive path. The report cannot recover missed windows.
+
+## Receipt recovery review
+
+Review of 7746fdf6 found that a quiet hour could overwrite an issuance report
+if its archive link failed. The injected link failure reproduced this loss.
+The service now retries a pending report before collecting another window.
+The evaluated service writer passed link failure, interruption after linking,
+quiet-window recovery, private mode and same-window conflict checks. The
+combined observer also rejects malformed error fields before classifying
+audit activity.
+On Discovery at 03:54 UTC, the updated service counted 1,084 responses,
+zero errors and zero issuance events. The 0600 report was published with no
+pending file left behind. The timer ran at 04:00 UTC with 1,090 responses and
+no errors or issuance events.
+
+An impossible February date on a synthetic prior issuance request reproduced
+the false quiet-hour result. With the calendar validation from #639, the
+combined observer rejected the request without publishing a report.
 
 ## Early activation rollback
 

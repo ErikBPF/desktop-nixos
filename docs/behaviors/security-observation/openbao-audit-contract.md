@@ -33,9 +33,20 @@ epoch in the window. Zero, absent or nonnumeric lifetimes yield no estimate.
 The observer keeps request IDs and paths in memory only. No role names,
 credential values, accessors or IDs enter the output.
 
-The hourly service preserves a private hard link to the aggregate report as
+Run `bash tests/openbao-audit-receipts.sh` with Nix, Bash, jq and GNU coreutils
+to exercise the service writer against disposable reports. The fixture injects
+link and publication failures without reading any audit logs.
+
+The hourly service stages one private aggregate in `pending.json` and preserves
+a private hard link to it as
 `issuance-<window_end_seconds>.json` only for windows with successful issuance
-responses. These small receipts remain until operator cleanup. Review them
+responses. Only then does it atomically replace `latest.json`. A failed link
+leaves the prior latest report intact. The next invocation retries the staged
+report before reading new events. An interruption after linking safely reuses
+an identical receipt. A conflicting receipt blocks publication and leaves
+both copies available for operator review. A persistent failure can leave gaps
+in newer windows. Check the service result and report timestamp before relying
+on cached results. These small receipts remain until operator cleanup. Review them
 alongside the latest report. A missed window can lose observations. A receipt
 cannot identify a deployed generation, establish actual expiration or account
 for early revocation. The separate credential inventory therefore retains its
