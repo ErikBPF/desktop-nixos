@@ -35,8 +35,10 @@ observer: {pkgs, ...}: {
       }
       if [[ -e pending.json ]]; then publish; fi
       report=$(${pkgs.bash}/bin/bash ${observer})
-      set -C
-      printf '%s\n' "$report" > pending.json
+      staged=$(mktemp .staging.XXXXXXXX)
+      trap 'rm -f -- "$staged"' EXIT
+      printf '%s\n' "$report" > "$staged"
+      ln -T "$staged" pending.json
       publish
     '';
   };

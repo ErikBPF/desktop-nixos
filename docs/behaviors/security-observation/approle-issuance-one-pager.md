@@ -44,6 +44,12 @@ An impossible February date on a synthetic prior issuance request reproduced
 the false quiet-hour result. With the calendar validation from #639, the
 combined observer rejected the request without publishing a report.
 
+Review of 7bd608e0 identified an interrupted write that could leave invalid
+JSON blocking the next collection. A one-byte write followed by failure
+reproduced the issue. The service now stages privately and links the completed
+report into place atomically. The short-write fixture left the previous report
+intact, no pending file and a successful next collection.
+
 ## Early activation rollback
 
 Before the next normal NixOS switch, confirm the loaded service still comes

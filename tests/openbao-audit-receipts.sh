@@ -25,7 +25,13 @@ run() {
 cd "$STATE_DIRECTORY"
 run 100 0
 cp latest.json expected
-printf '#!/bin/sh\nexit 1\n' > "$tmp/ln"
+export REAL_LN
+REAL_LN=$(command -v ln)
+cat > "$tmp/ln" <<'EOF'
+#!/bin/sh
+case "$3" in issuance-*.json) exit 1 ;; esac
+exec "$REAL_LN" "$@"
+EOF
 chmod 700 "$tmp/ln"
 if PATH="$tmp:$PATH" run 101 1; then exit 1; fi
 if PATH="$tmp:$PATH" run 102 0; then exit 1; fi
@@ -38,7 +44,9 @@ test "$(stat -c %a issuance-101.json)" = 600
 test ! -e issuance-103.json
 
 # A failure after linking leaves pending and its receipt sharing one inode.
-mv "$tmp/ln" "$tmp/mv"
+rm "$tmp/ln"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/mv"
+chmod 700 "$tmp/mv"
 if PATH="$tmp:$PATH" run 104 1; then exit 1; fi
 test pending.json -ef issuance-104.json
 test "$(jq .window_end_seconds latest.json)" = 103
@@ -47,8 +55,20 @@ test "$(jq .window_end_seconds issuance-104.json)" = 104
 test "$(jq .window_end_seconds latest.json)" = 105
 test ! -e pending.json
 
+# Inject a partial write into the service shell only, after the collector succeeds.
+cat > "$tmp/short-write" <<'EOF'
+unset BASH_ENV
+printf() { builtin printf '{'; return 1; }
+EOF
+if BASH_ENV="$tmp/short-write" run 106 1; then exit 1; fi
+test ! -e pending.json
+test -z "$(find . -name '.staging.*' -print -quit)"
+test "$(jq .window_end_seconds latest.json)" = 105
+run 107 0
+test "$(jq .window_end_seconds latest.json)" = 107
+
 # A conflicting replay must preserve the original report and stop collection.
 if run 104 2; then exit 1; fi
 test "$(jq .approle_issuance.successful_responses issuance-104.json)" = 1
 test "$(jq .approle_issuance.successful_responses pending.json)" = 2
-test "$(jq .window_end_seconds latest.json)" = 105
+test "$(jq .window_end_seconds latest.json)" = 107

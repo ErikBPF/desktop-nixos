@@ -37,8 +37,11 @@ Run `bash tests/openbao-audit-receipts.sh` with Nix, Bash, jq and GNU coreutils
 to exercise the service writer against disposable reports. The fixture injects
 link and publication failures without reading any audit logs.
 
-The hourly service stages one private aggregate in `pending.json` and preserves
-a private hard link to it as
+The hourly service writes a private temporary file, then links the completed
+aggregate to `pending.json` without overwriting an existing report. A failed
+write cannot create a partial pending report. An interrupted run may leave a
+private temporary file that subsequent runs ignore. The service preserves
+a private hard link to the pending report as
 `issuance-<window_end_seconds>.json` only for windows with successful issuance
 responses. Only then does it atomically replace `latest.json`. A failed link
 leaves the prior latest report intact. The next invocation retries the staged
