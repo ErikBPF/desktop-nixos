@@ -85,3 +85,61 @@ def test_unwritable_receipt_does_not_skip_next_repository(tmp_path):
         json.loads((tmp_path / "homelab-iac-history.json").read_text())["outcome"]
         == "reported"
     )
+
+
+def test_public_refresh_has_no_credentials_and_preserves_offline_evidence(
+    tmp_path, monkeypatch
+):
+    run = runpy.run_path(str(SCRIPT))["observe"]
+    revision = "a" * 40
+    evidence = json.dumps(
+        {"revision": revision, "findings": 0, "matches": 0, "outcome": "partial"}
+    )
+    monkeypatch.setenv("GH_TOKEN", "fixture")
+    with (
+        patch("subprocess.run", side_effect=[None, OSError()]) as commands,
+        patch(
+            "subprocess.check_output",
+            side_effect=[revision, evidence, revision, evidence],
+        ),
+    ):
+        assert not run(
+            tmp_path,
+            tmp_path,
+            tmp_path,
+            "history",
+            ["desktop-nixos", "servarr"],
+            refresh=True,
+        )
+    assert commands.call_count == 2
+    fetch = commands.call_args
+    assert "https://github.com/ErikBPF/desktop-nixos.git" in fetch.args[0]
+    assert "GH_TOKEN" not in fetch.kwargs["env"]
+    assert fetch.kwargs["env"]["HOME"] == "/dev/null"
+    assert "credential.helper=" in fetch.args[0]
+    assert "http.extraHeader=" in fetch.args[0]
+    assert fetch.kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    public = json.loads((tmp_path / "desktop-nixos-history.json").read_text())
+    assert public["remote"] == "failed" and public["history"]["matches"] == 0
+    private = json.loads((tmp_path / "servarr-history.json").read_text())
+    assert private["remote"] == "unknown" and private["outcome"] == "reported"
+
+
+def test_public_refresh_scans_only_the_fetched_main(tmp_path):
+    run = runpy.run_path(str(SCRIPT))["observe"]
+    revision = "b" * 40
+    evidence = json.dumps(
+        {"revision": revision, "findings": 0, "matches": 0, "outcome": "partial"}
+    )
+    with (
+        patch("subprocess.run"),
+        patch("subprocess.check_output", side_effect=[revision, evidence]) as commands,
+    ):
+        assert run(
+            tmp_path, tmp_path, tmp_path, "history", ["homelab-iac"], refresh=True
+        )
+    assert tmp_path / "public" / "history" / "homelab-iac" in commands.call_args.args[0]
+    assert (
+        json.loads((tmp_path / "homelab-iac-history.json").read_text())["remote"]
+        == "fetched"
+    )

@@ -51,3 +51,18 @@ procedure to suspend collection. Keep the receipts private.
 A directory occupying the first history receipt's temporary path reproduced
 an uncaught write error. The job now fails overall and still writes the next
 repository's report. All 23 scanner tests passed after the fix.
+
+## Remote freshness amendment
+
+The first version used only local refs. The amended Kepler unit anonymously
+fetches main into a separate private cache per cadence for the three public
+repositories. No background job contacts private Servarr. Its main revision
+still requires operator verification. Remote fetch failures now fail the
+service while preserving local scan evidence. No credentials were provisioned.
+
+The initial refresh cases failed before the coordinator accepted the flag.
+Independent review identified a possible home-directory credential fallback.
+The fetcher now sets an empty home location, resets credential helpers and
+request headers, limits transport to HTTPS and disables hook execution.
+The credential-isolation regression failed before the fix and passed afterward.
+All three anonymous fetches succeeded with the packaged environment.

@@ -62,11 +62,22 @@ scanner double. These fixtures do not prove deployed scanner coverage.
 
 ## Kepler recurring reports
 
-The optional user timers run on Kepler as the owner of the four trusted local
-checkouts under `~/Documents/erik`. They resolve each pre-fetched
-`refs/remotes/origin/main` once per run. They do not fetch, authenticate to
-GitHub, execute target code or prove the local ref is current. Check the
-recorded revision against GitHub before claiming current remote coverage.
+Kepler's optional user timers pass `--refresh-public` to the coordinator.
+Before each scan, a separate Git process fetches main anonymously over HTTPS for
+desktop-nixos, homelab-iac and homelab-gitops. It uses private repositories
+under `~/.local/state/repository-observation/public/<cadence>/` without
+checking out files. Keep the state directory and its Git configuration trusted.
+Only the account running this service should have write access. Treat the
+cached Git object stores as sensitive even though their upstreams are public.
+
+Every scanner invocation remains offline and pins one commit. A receipt with
+`remote: fetched` records the main revision fetched during that run. On
+failure the service still scans the pre-fetched local checkout if available,
+marks the receipt `remote: failed` and exits unsuccessfully after attempting
+all targets. Private Servarr uses only its local `origin/main` and reports
+`remote: unknown`. It requires separate operator verification. No personal
+GitHub credential is passed to the fetcher. Without the flag all targets
+use pre-fetched refs under the supplied checkout root.
 
 The daily job scans full snapshots with ClamAV and Gitleaks at 06:30 UTC.
 It reads existing ClamAV definitions from `/fast/apps/clamav`. The Sunday
