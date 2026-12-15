@@ -108,4 +108,6 @@ echo "  2. systemctl --user restart erik-vault-agent"
 echo "  3. rm -f ${normalised}"
 echo "  4. in a NEW shell: gh auth status && gh api repos/nstechhub/dataplatform-arrow --jq .full_name"
 echo
-echo "To roll back, re-run this with the previous token; the field is overwritten, not versioned away."
+echo "To roll back: KV v2 keeps versions, so the previous value is at"
+echo "  bao kv get -version=<n-1> -field=${account} secret/users/erik/github"
+echo "Patch it back the same way; this write did not destroy it."
