@@ -15,8 +15,31 @@ observer: {pkgs, ...}: {
       CapabilityBoundingSet = ["CAP_DAC_READ_SEARCH"];
     };
     script = ''
-      ${pkgs.bash}/bin/bash ${observer} > "$STATE_DIRECTORY/latest.tmp"
-      mv -f "$STATE_DIRECTORY/latest.tmp" "$STATE_DIRECTORY/latest.json"
+      cd "$STATE_DIRECTORY"
+      publish() {
+        local window receipt
+        window=$(jq -er '
+          if .approle_issuance.successful_responses > 0 then .window_end_seconds else 0 end
+        ' pending.json 2>/dev/null)
+        [[ "$window" =~ ^[0-9]+$ ]]
+        if [[ "$window" != 0 ]]; then
+          receipt="issuance-$window.json"
+          if [[ -f "$receipt" ]]; then
+            # A previous run may have linked the receipt before being interrupted.
+            [[ "$(<pending.json)" == "$(<"$receipt")" ]]
+          else
+            ln -T pending.json "$receipt"
+          fi
+        fi
+        mv -T pending.json latest.json
+      }
+      if [[ -e pending.json ]]; then publish; fi
+      report=$(${pkgs.bash}/bin/bash ${observer})
+      staged=$(mktemp .staging.XXXXXXXX)
+      trap 'rm -f -- "$staged"' EXIT
+      printf '%s\n' "$report" > "$staged"
+      ln -T "$staged" pending.json
+      publish
     '';
   };
 
