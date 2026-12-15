@@ -19,6 +19,8 @@
         {
           model = "${root}/${model}";
           alias = "qwen4";
+          # /proc/self/exe resolves to the ELF loader, outside the staged data tree.
+          expert-profile = "${root}/data/profiles/qwen4exp-40x256.prof";
           gpu = "0,1";
           gpu-mode = "peer";
           gpu-share = "1,1";

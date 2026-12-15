@@ -40,3 +40,9 @@ def test_rejects_unpinned_cuda_libraries(tmp_path):
     assert verify() == 0
     (tmp_path / "lib/libcuda.so.1").touch()
     assert verify() != 0
+
+
+def test_engine_uses_staged_expert_profile():
+    # With an explicit ELF loader, /proc/self/exe points to glibc.
+    unit = (APOLLO / "qwen4.nix").read_text()
+    assert 'expert-profile = "${root}/data/profiles/qwen4exp-40x256.prof";' in unit
