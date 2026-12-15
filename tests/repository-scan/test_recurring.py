@@ -68,3 +68,20 @@ def test_daily_gitleaks_survives_av_failure(tmp_path):
         assert not run(tmp_path, tmp_path, tmp_path, "daily", ["servarr"])
     receipt = json.loads((tmp_path / "servarr-daily.json").read_text())
     assert receipt["gitleaks"]["matches"] == 0
+
+
+def test_unwritable_receipt_does_not_skip_next_repository(tmp_path):
+    run = runpy.run_path(str(SCRIPT))["observe"]
+    revision = "a" * 40
+    evidence = json.dumps(
+        {"revision": revision, "outcome": "partial", "matches": 0, "findings": 0}
+    )
+    (tmp_path / "servarr-history.tmp").mkdir()
+    with patch("subprocess.check_output", side_effect=[revision, evidence] * 2):
+        assert not run(
+            tmp_path, tmp_path, tmp_path, "history", ["servarr", "homelab-iac"]
+        )
+    assert (
+        json.loads((tmp_path / "homelab-iac-history.json").read_text())["outcome"]
+        == "reported"
+    )

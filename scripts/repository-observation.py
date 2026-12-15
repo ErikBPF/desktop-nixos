@@ -82,7 +82,10 @@ def observe(root, database, state, cadence, targets=TARGETS):
                 except (OSError, ValueError, subprocess.SubprocessError):
                     receipt["outcome"] = "error"
         receipt["finished"] = int(time.time())
-        write(state / f"{name}-{cadence}.json", receipt)
+        try:
+            write(state / f"{name}-{cadence}.json", receipt)
+        except OSError:
+            success = False
         success &= receipt["outcome"] == "reported"
     return success
 

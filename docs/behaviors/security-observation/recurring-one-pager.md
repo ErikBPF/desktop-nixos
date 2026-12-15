@@ -45,3 +45,9 @@ coverage or remote freshness between fetches. No automatic timer firing or
 reboot was required for the manual checks. No source files are modified
 by the scanner. Disable both timers and stop the instances using the linked
 procedure to suspend collection. Keep the receipts private.
+
+## Receipt write regression
+
+A directory occupying the first history receipt's temporary path reproduced
+an uncaught write error. The job now fails overall and still writes the next
+repository's report. All 23 scanner tests passed after the fix.
