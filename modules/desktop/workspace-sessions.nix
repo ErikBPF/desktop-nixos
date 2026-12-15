@@ -290,6 +290,7 @@ in {
       // (
         if workspace.name == "homelab"
         then {
+          githubAccount = "personal";
           port = 4096;
           provider = "litellm";
           keyFile = "litellm_key";
@@ -297,6 +298,7 @@ in {
           variants = true;
         }
         else {
+          githubAccount = "work";
           port = 4097;
           provider = "work";
           keyFile = "work_key";
@@ -329,9 +331,10 @@ in {
             unset OPENCODE_SERVER_PASSWORD OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT
             unset OPENCODE_LITELLM_KEY OPENCODE_WORK_KEY
             export OPENCODE_CONFIG_DIR=${lib.escapeShellArg "${config.xdg.configHome}/opencode"}
-            # gh children resolve this explicit path even when an agent rewrites
-            # XDG_CONFIG_HOME; the rendered multi-account hosts file lives here.
-            export GH_CONFIG_DIR=${lib.escapeShellArg "${config.xdg.configHome}/gh"}
+            # A project shell may have supplied a higher-priority GitHub token.
+            unset GH_TOKEN GITHUB_TOKEN
+            export GH_HOST=github.com
+            export GH_CONFIG_DIR=${lib.escapeShellArg "${config.xdg.configHome}/gh-${project.githubAccount}"}
             # Inline config wins over global/project config; project config is
             # disabled so a repository file cannot widen role permissions.
             export OPENCODE_CONFIG_CONTENT=${lib.escapeShellArg (builtins.toJSON profiles.${project.name})}

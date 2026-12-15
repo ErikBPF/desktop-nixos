@@ -220,6 +220,8 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
              ("OPENCODE_LITELLM_KEY", "OPENCODE_WORK_KEY") if key in os.environ},
     "config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{}")),
     "configDir": os.environ.get("OPENCODE_CONFIG_DIR"),
+    "gh": os.environ.get("GH_CONFIG_DIR"),
+    "ambient": any(k in os.environ for k in ("GH_TOKEN", "GITHUB_TOKEN")),
     "projectDisabled": os.environ.get("OPENCODE_DISABLE_PROJECT_CONFIG"),
     "l2Model": os.environ.get("OPENCODE_THREE_LEVEL_L2_MODEL"),
     "db": os.environ.get("OPENCODE_DB")}))
@@ -230,6 +232,7 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
             environment = {key: value for key, value in os.environ.items()
                            if not key.startswith(("OPENCODE_", "XDG_"))}
             environment["HOME"] = str(root / "home")
+            environment.update(GH_TOKEN="ambient", GITHUB_TOKEN="ambient")
             environment["OPENCODE_LITELLM_KEY"] = "inherited-not-sanctioned"
             environment["OPENCODE_WORK_KEY"] = "inherited-not-sanctioned"
             def run(name, args=(), service_environment=(), cwd=None):
@@ -297,6 +300,9 @@ print(json.dumps({"args": sys.argv[1:], "password": bool(os.environ.get("OPENCOD
                 absent = run(backend, command[4:], service["Environment"])
                 self.assertEqual(absent["keys"], {}, "missing sops files must omit keys, not inherit fallback")
                 self.assertEqual(absent["db"], native_env["OPENCODE_DB"])
+                field = "personal" if project == "homelab" else "work"
+                self.assertEqual(absent["gh"], environment["HOME"] + "/.config/gh-" + field)
+                self.assertFalse(absent["ambient"])
                 self.assertEqual(absent["args"], ["serve", "--hostname", "127.0.0.1", "--port", str(port)])
                 self.assertEqual(absent["config"]["model"], provider + "/deepseek-v4.1-flash")
                 self.assertEqual(absent["config"].get("small_model"), provider + "/deepseek-v4.1-flash")

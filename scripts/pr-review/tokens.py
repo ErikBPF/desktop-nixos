@@ -147,6 +147,8 @@ def token_for(
 
 def gh_env(token: str) -> dict:
     env = os.environ.copy()
+    # A manual review from a project shell must retain its bot identity.
+    env["GH_USE_EXPLICIT_TOKEN"] = "1"
     env["GH_TOKEN"] = token
     env.pop("GITHUB_TOKEN", None)
     return env
