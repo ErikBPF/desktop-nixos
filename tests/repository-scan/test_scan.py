@@ -50,6 +50,8 @@ assert 'OMIT' not in blobs
 if '--redact=100' in args:
     assert 'good' in blobs and 'new' in blobs
     assert '--exit-code=10' in args
+    assert '--report-template=/template' in args
+    print('/snapshot/0 generic-api-key 6 35 6 70')
     sys.exit(10)
 for p in root.iterdir():
     body = p.read_text()
@@ -175,3 +177,50 @@ def test_subdirectory_cannot_claim_repository_coverage(repo, mode):
     assert result["staged"] == 0
     root = scan(repo, second, *args)
     assert root["findings"] == 1
+
+
+def test_gitleaks_snapshot_reports_unreviewed_matches(repo):
+    (repo / "second").write_text("new")
+    result = scan(repo, commit(repo), "--gitleaks")
+    assert result["mode"] == "gitleaks" and result["outcome"] == "partial"
+    assert result["matches"] == 1 and result["reviewed"] == 0
+    assert result["findings"] == 1 and result["scanned"] is None
+
+
+def test_review_requires_exact_servarr_evidence():
+    import runpy
+
+    reviewed = runpy.run_path(str(SCRIPT))["reviewed_match"]
+    firmware = "75c1bf1ec81a78a9d06e94bd083a081cfa5e3927f7890d9e8da4410eaa998532"
+    image = "4e8a02160f38c889e847654f75daf38fc8c9ab43bce5122f17e245d53b0e5a31"
+    span = "private-key 1129 682 1129 798"
+    assert reviewed("servarr", firmware, span)
+    assert reviewed("servarr", firmware, "private-key 1129 800 1129 900")
+    assert reviewed("servarr", image, "generic-api-key 6 35 6 70")
+    assert not reviewed("desktop-nixos", firmware, span)
+    assert not reviewed("servarr", "0" * 64, span)
+    assert not reviewed("servarr", firmware, span.replace("682", "683"))
+    assert not reviewed("servarr", firmware, span.replace("private-key", "other"))
+
+
+def test_review_never_hides_neighboring_findings(tmp_path, monkeypatch):
+    import hashlib
+    import runpy
+
+    scanner = runpy.run_path(str(SCRIPT))
+    summarize = scanner["summarize_matches"]
+    blob = b"synthetic fixture"
+    (tmp_path / "0").write_bytes(blob)
+    monkeypatch.setitem(scanner["COSMO_LINES"], hashlib.sha256(blob).hexdigest(), 5)
+    report = {"staged": 1, "repository": "servarr"}
+    known = "/snapshot/0 private-key 5 682 5 798\n"
+    summarize(report, tmp_path, 10, known)
+    assert (report["matches"], report["reviewed"], report["findings"]) == (1, 1, 0)
+    summarize(report, tmp_path, 10, known + "/snapshot/0 private-key 5 900 5 999\n")
+    assert (report["matches"], report["reviewed"], report["findings"]) == (2, 1, 1)
+    (tmp_path / "0").write_bytes(blob + b"!")
+    summarize(report, tmp_path, 10, known)
+    assert report["reviewed"] == 0 and report["findings"] == 1
+    for code, output in [(10, ""), (0, known), (10, "malformed"), (10, known.replace("/0", "/1"))]:
+        with pytest.raises(ValueError):
+            summarize(report, tmp_path, code, output)
