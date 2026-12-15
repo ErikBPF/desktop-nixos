@@ -20,3 +20,13 @@ The [hourly observer](openbao-audit-contract.md) processes two private audit seg
 ## Limits and recovery
 
 Neither a reboot nor the next hourly run was observed. A quiet window cannot establish delivery health. Compressed history and independent delivery signals remain outside this sample. Stop only this timer to pause. Follow the documented link checks and cleanup after switching to declarative ownership.
+
+## Review follow-up
+
+[PR 639 review](https://github.com/ErikBPF/desktop-nixos/pull/639#issuecomment-7722278696)
+identified a false quiet hour. A timestamp-only prior record and empty current
+file reproduced the issue after rebasing onto ec99a59b. The classifier now checks
+event type and request metadata before accepting any timestamp as evidence of
+coverage. Tests reject both malformed request and response boundaries and retain
+the valid quiet-window case. A read-only sample on Discovery at 03:28 UTC
+counted 1,083 responses with no errors. It did not replace the installed units.

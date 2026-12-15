@@ -25,11 +25,11 @@ result=$(
         reduce inputs as $event (
             {prior:false, responses:0, denied:0, policy_changes:0, errors:0};
             ($event.time | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $time |
-            if $time < $end - 3600 then .prior = true
+            if ($event.type | IN("request", "response") | not) or
+               ($event.request.operation | type) != "string" or
+               ($event.request.path | type) != "string" then error("unexpected event")
+            elif $time < $end - 3600 then .prior = true
             elif $time >= $end or $event.type == "request" then .
-            elif $event.type != "response" or
-                 ($event.request.operation | type) != "string" or
-                 ($event.request.path | type) != "string" then error("unexpected event")
             else
                 .responses += 1 |
                 ($event.error // "") as $err |

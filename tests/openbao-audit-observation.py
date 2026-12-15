@@ -69,6 +69,12 @@ with tempfile.TemporaryDirectory() as tmp:
     audit.write_text("malformed private\n")
     observe(False)
     audit.write_text("")
+    prior = json.loads(event(age=3800))
+    old.write_text(json.dumps({"time": prior["time"]}) + "\n")
+    observe(False)
+    for kind in ("request", "response"):
+        old.write_text(event(kind, age=3800, request={}))
+        observe(False)
     old.write_text(event(age=3800))
     assert observe()["denied"] is None
     old.write_text(event())
