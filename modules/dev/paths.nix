@@ -7,7 +7,7 @@ _: {
     scoped = package: name:
       pkgs.writeShellScriptBin name ''
         source ${./_project-gh.sh}
-        project_github "$(pwd -P)"
+        project_github
         exec ${package}/bin/${name} "$@"
       '';
     gh = scoped pkgs.gh "gh";

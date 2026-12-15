@@ -3,7 +3,15 @@ project_github() {
   if [[ ${GH_USE_EXPLICIT_TOKEN:-} == 1 && -n ${GH_TOKEN:-} ]]; then
     return 0
   fi
-  local dir="$1" field
+  local dir="${1:-}" field
+  if [[ -z "$dir" ]]; then
+    # direnv exec keeps the caller's cwd. Ordinary interactive cd follows pwd.
+    if [[ ${DIRENV_IN_ENVRC:-} == 1 && ${DIRENV_FILE:-} == /* ]]; then
+      dir=${DIRENV_FILE%/*}
+    else
+      dir=$(pwd -P)
+    fi
+  fi
   # Compare directory identities so Kepler's /fast aliases work too.
   while [[ -n "$dir" ]]; do
     if [[ "$dir" -ef "$HOME/Documents/nstech" || "$dir" -ef "$HOME/Projects/nstech" ]]; then

@@ -20,7 +20,7 @@ esac
 if $verify; then
   pending=${2:?provide the pending rotation file}
   cd "$HOME"
-  unset GH_TOKEN GITHUB_TOKEN GH_DEBUG GH_HOST
+  unset GH_TOKEN GITHUB_TOKEN GH_DEBUG GH_HOST DIRENV_IN_ENVRC DIRENV_FILE
   export GH_CONFIG_DIR="$HOME/.config/gh"
   GH_TOKEN=$(gh auth token --hostname github.com --user "$expected" --no-refresh)
   if [[ -z $GH_TOKEN ]] || ! printf '%s' "$GH_TOKEN" | cmp -s - "$pending"; then

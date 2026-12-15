@@ -24,7 +24,7 @@ class GithubContext(unittest.TestCase):
         return subprocess.check_output(args, env=self.env, cwd=cwd, text=True)
 
     def select(self, cwd):
-        return self.run_in(cwd, "bash", "-c", f'source "$1" && project_github "$PWD" && {self.probe}', "_", SELECTOR)
+        return self.run_in(cwd, "bash", "-c", f'source "$1" && project_github && {self.probe}', "_", SELECTOR)
 
     def expected(self, field):
         return f"{self.home}/.config/gh-{field}|unset|unset|github.com"
@@ -52,6 +52,19 @@ class GithubContext(unittest.TestCase):
                 ".#nixosConfigurations.kepler.config.home-manager.users.erik.programs.direnv.package"
             ], cwd=ROOT, text=True).strip()
             direnv = package + "/bin/direnv"
+        expression = """let
+          host = (builtins.getFlake (toString ./.)).nixosConfigurations.kepler;
+        in builtins.head (builtins.filter (p: (p.name or "") == "gh" && (p.meta.priority or 5) < 5)
+          host.config.environment.systemPackages)"""
+        gh = Path(subprocess.check_output([
+            "nix", "build", "--no-link", "--print-out-paths", "--impure", "--expr", expression
+        ], cwd=ROOT, text=True).strip()) / "bin/gh"
+        for field, user in (("work", "erikbogado-nstech"), ("personal", "ErikBPF")):
+            profile = self.home / ".config" / ("gh-" + field)
+            profile.mkdir(parents=True)
+            (profile / "hosts.yml").write_text(
+                f"github.com:\n  user: {user}\n  oauth_token: fixture-{field}\n"
+                f"  users:\n    {user}:\n      oauth_token: fixture-{field}\n")
         config = self.home / ".config/direnv"
         config.mkdir(parents=True)
         (config / "direnvrc").write_text(SELECTOR.read_text())
@@ -62,7 +75,12 @@ class GithubContext(unittest.TestCase):
             self.run_in(self.home, direnv, "allow", repo)
             self.assertEqual(self.run_in(self.home, direnv, "exec", repo, "bash", "-c", self.probe),
                              self.expected(field))
-
+            other = "nstech" if group == "erik" else "erik"
+            caller = self.home / "Documents" / other
+            caller.mkdir(exist_ok=True)
+            with self.subTest(target=group):
+                result = self.run_in(caller, direnv, "exec", repo, gh, "auth", "token", "--no-refresh")
+                self.assertEqual(result.strip(), "fixture-" + field)
 
     def test_review_app_uses_its_own_explicit_identity(self):
         env = runpy.run_path(str(ROOT / "scripts/pr-review/tokens.py"))["gh_env"]("app-fixture")
