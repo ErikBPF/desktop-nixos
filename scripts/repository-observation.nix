@@ -25,18 +25,18 @@
   '';
   service = pkgs.writeTextDir "lib/systemd/user/repository-observation@.service" ''
     [Unit]
-    Description=Observe pre-fetched repository snapshots (%i)
+    Description=Observe local and public repository snapshots (%i)
     ConditionHost=kepler
 
     [Service]
     Type=oneshot
     UMask=0077
     Environment=PATH=${path} GIT_ALLOW_PROTOCOL= GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-    ExecStart=${pkgs.python3}/bin/python3 -IB ${runner}/scripts/repository-observation.py %h/Documents/erik /fast/apps/clamav %h/.local/state/repository-observation %i
+    ExecStart=${pkgs.python3}/bin/python3 -IB ${runner}/scripts/repository-observation.py %h/Documents/erik /fast/apps/clamav %h/.local/state/repository-observation %i --refresh-public
     Nice=15
     IOSchedulingClass=idle
     NoNewPrivileges=yes
-    TimeoutStartSec=100min
+    TimeoutStartSec=110min
   '';
 in
   pkgs.symlinkJoin {
