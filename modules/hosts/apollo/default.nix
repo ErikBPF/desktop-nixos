@@ -78,6 +78,7 @@ in {
       m.nixos.systemd-boot-counting
       m.nixos.apollo-hardware
       m.nixos.apollo-networking
+      m.nixos.apollo-qwen4
       m.nixos.first-boot
       m.nixos.runtime-secret-health
       m.nixos.pangolin-newt
