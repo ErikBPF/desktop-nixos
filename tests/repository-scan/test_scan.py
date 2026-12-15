@@ -157,3 +157,21 @@ def test_sha256_pins_require_full_storage_ids(repo):
     assert full["mode"] == "full" and full["scanned"] == 2
     rejected = scan(mirror, second[:40])
     assert rejected["outcome"] == "error" and rejected["last_complete"] is None
+
+
+@pytest.mark.parametrize("mode", ["full", "delta", "history"])
+def test_subdirectory_cannot_claim_repository_coverage(repo, mode):
+    first = commit(repo)
+    nested = repo / "nested"
+    nested.mkdir()
+    (nested / "inside").write_text("new")
+    (repo / "outside").write_text("hit")
+    second = commit(repo)
+    args = {"full": [], "delta": ["--base", first], "history": ["--history"]}[mode]
+    # Keep the scanner fixture tools and database available for both paths.
+    (repo / "db").symlink_to(repo.parent / "db")
+    result = scan(nested, second, *args)
+    assert result["outcome"] == "error" and result["last_complete"] is None
+    assert result["staged"] == 0
+    root = scan(repo, second, *args)
+    assert root["findings"] == 1

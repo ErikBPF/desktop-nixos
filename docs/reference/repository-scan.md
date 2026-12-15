@@ -6,8 +6,8 @@ Use a trusted desktop-nixos checkout and pre-fetched local Git mirror with trust
 configuration. Keep the caller's PATH restricted to trusted Nix tools including
 Git, Bubblewrap, ClamAV and Gitleaks. Run unprivileged. Use a separate trusted
 read-only directory with standard main, daily and bytecode definitions. Supply
-a full commit hash and one label from desktop-nixos, servarr, homelab-iac or
-homelab-gitops. Keep JSON private.
+the root of the mirror or worktree, a full commit hash and one label from desktop-nixos, servarr, homelab-iac or
+homelab-gitops. Subdirectories return an error before staging. Keep JSON private.
 
 ```sh
 python3 -IB scripts/repository-scan.py servarr "$mirror" "$revision" --database "$db"

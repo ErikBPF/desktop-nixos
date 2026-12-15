@@ -32,6 +32,8 @@ def stage(args, report, directory, deadline):
             stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic(),
         ).stdout
 
+    if git("rev-parse", "--show-prefix") != b"\n":
+        raise ValueError("expected repository root")
     storage = git("rev-parse", "--show-object-format=storage").strip()
     width = {b"sha1": 40, b"sha256": 64}.get(storage)
     if not width:
