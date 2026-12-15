@@ -1,5 +1,6 @@
 """Offline, report-only scans of pinned Git objects in a trusted local mirror."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -99,16 +100,59 @@ def stage(args, report, directory, deadline):
         report["staged"] += 1
 
 
+# Servarr f4fc4f7, Cosmo 1.1 through 1.5. Each pair of hits consists solely
+# of NUL-separated PEM parser delimiters. Never ignore a firmware path or rule.
+COSMO_LINES = {
+    "75c1bf1ec81a78a9d06e94bd083a081cfa5e3927f7890d9e8da4410eaa998532": 1129,
+    "24000aff7b61af827c389e43232e5814b30d053c50e985b118f497b1ddb47d9e": 1128,
+    "ca33a7d8f7d0f6735772c10b702d672754cbf95785dbdd5382866c21bdb91bbc": 1128,
+    "7ceae5206a6da08509a143290aeef520ea9a2cebbf6458ec06f6ff2262242b6c": 1130,
+    "4a582f70a75793b1f72cc48122eccf01adcbe92a5a59522da6da0b0d656f9b8f": 1128,
+}
+
+
+def reviewed_match(repository, digest, span):
+    if repository != "servarr":
+        return False
+    if digest in COSMO_LINES:
+        line = COSMO_LINES[digest]
+        return span in (f"private-key {line} 682 {line} 798", f"private-key {line} 800 {line} 900")
+    # The benchmark's client image tag is a Podman image reference.
+    return (digest == "4e8a02160f38c889e847654f75daf38fc8c9ab43bce5122f17e245d53b0e5a31"
+            and span == "generic-api-key 6 35 6 70")
+
+
+def summarize_matches(report, directory, code, output):
+    matches = output.splitlines()
+    if code != (10 if matches else 0):
+        raise ValueError("inconsistent Gitleaks result")
+    digests = {}
+    reviewed = 0
+    for row in matches:
+        match = re.fullmatch(r"/snapshot/([0-9]+) ([^ ]+ [0-9]+ [0-9]+ [0-9]+ [0-9]+)", row)
+        if not match or int(match[1]) >= report["staged"]:
+            raise ValueError("invalid Gitleaks metadata")
+        index, span = match.groups()
+        if index not in digests:
+            digests[index] = hashlib.sha256((directory / index).read_bytes()).hexdigest()
+        reviewed += reviewed_match(report["repository"], digests[index], span)
+    report.update(scanned=None, matches=len(matches), reviewed=reviewed, findings=int(len(matches) > reviewed))
+
+
 def scan(args, report, directory, deadline):
     cmd = ["bwrap", "--die-with-parent", "--unshare-all", "--ro-bind", "/nix/store", "/nix/store",
            "--dev", "/dev", "--proc", "/proc", "--size", str(512 << 20), "--tmpfs", "/tmp",
            "--ro-bind", str(directory), "/snapshot", "--clearenv", "--setenv", "HOME", "/tmp"]
-    tool = shutil.which("gitleaks" if args.history else "clamscan")
+    gitleaks = args.history or args.gitleaks
+    tool = shutil.which("gitleaks" if gitleaks else "clamscan")
     if not tool:
         raise ValueError("unavailable")
     executable = str(Path(tool).resolve())
-    if args.history:
-        cmd += [executable, "dir", "--redact=100", "--no-banner", "--exit-code=10", "/snapshot"]
+    if gitleaks:
+        template = Path(__file__).resolve().with_name("gitleaks-metadata.tmpl")
+        cmd += ["--ro-bind", str(template), "/template", executable, "dir", "--redact=100",
+                "--no-banner", "--exit-code=10", "--log-level=error", "--report-format=template",
+                "--report-template=/template", "--report-path=-", "/snapshot"]
     else:
         db = integrity["database"](args.database)
         report["definition_age_seconds"] = int(time.time() - db["published"])
@@ -123,11 +167,8 @@ def scan(args, report, directory, deadline):
     if not report["staged"]:
         return
     code, output = integrity["command"](cmd, deadline, {"outputMaxBytes": 4 << 20})
-    if args.history:
-        if code not in (0, 10):
-            raise ValueError("history scan failed")
-        # Directory mode reports detection, not per-file coverage.
-        report.update(scanned=None, findings=int(code == 10))
+    if gitleaks:
+        summarize_matches(report, directory, code, output)
         return
     seen = set()
     for line in output.splitlines():
@@ -154,11 +195,12 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--base")
     mode.add_argument("--history", action="store_true")
+    mode.add_argument("--gitleaks", action="store_true")
     args = parser.parse_args()
-    if not args.history and not args.database:
+    if not (args.history or args.gitleaks or args.database):
         parser.error("--database required for ClamAV")
     start = time.monotonic()
-    report = {"repository": args.name, "mode": "history" if args.history else "full", "revision": None,
+    report = {"repository": args.name, "mode": "history" if args.history else "gitleaks" if args.gitleaks else "full", "revision": None,
                   "definition_age_seconds": None, "staged": 0, "scanned": 0, "findings": 0, "excluded": Counter(),
                   "outcome": "error", "last_complete": None}
     try:
