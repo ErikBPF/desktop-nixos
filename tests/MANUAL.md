@@ -42,6 +42,7 @@ finished incident moved here.
 | `tests/orion-upgrade-diagnostics` | `pytest -q tests/orion-upgrade-diagnostics` | ssh host |
 | `tests/public-host-journal-telemetry` | `pytest -q tests/public-host-journal-telemetry` | nix eval |
 | `tests/public-host-ssh` | `pytest -q tests/public-host-ssh` | nix eval |
+| `tests/repository-scan` | `pytest -q tests/repository-scan` | Git and pytest, opt-in offline scanner fixtures |
 | `tests/sbx` | `nix develop -c python -m unittest discover -s tests/sbx -p 'test_*.py' && nix build .#sbx --no-link && nix run .#sbx -- version` | nix build |
 | `tests/servarr` | `pytest -q tests/servarr` | runtime state |
 | `tests/servarr-exact-revision` | `pytest -q tests/servarr-exact-revision` | root |
