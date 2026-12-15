@@ -63,11 +63,10 @@ sys.stdout.write(value)
 PY
 
 # Use one response for both identity and scope. Ignore local curl trace settings.
-login=$(
-  printf 'Authorization: token %s\n' "$(<"$pending")" |
-    curl -qfsS -H @- -D "$pending.headers" https://api.github.com/user |
-    jq -r '.login // ""'
-)
+github() {
+  printf 'Authorization: token %s\n' "$(<"$pending")" | curl -qfsS -H @- "$@"
+}
+login=$(github -D "$pending.headers" https://api.github.com/user | jq -r '.login // ""')
 if [[ ${login,,} != "${expected,,}" ]]; then
   echo "Expected a token for $expected." >&2
   exit 1
@@ -77,6 +76,14 @@ if ! grep -Eiq '^x-oauth-scopes:([[:space:]]*[^,]+,)*[[:space:]]*workflow[[:spac
   exit 1
 fi
 rm -f -- "$pending.headers"
+
+if [[ $account == work ]]; then
+  status=$(github -o /dev/null -w '%{http_code}' https://api.github.com/repos/nstechhub/dataplatform-arrow)
+  if [[ $status != 200 ]]; then
+    echo "Cannot verify work repository access." >&2
+    exit 1
+  fi
+fi
 
 echo "Validated $expected. Run the privileged patch manually, then verify the render."
 printf 'bao kv patch secret/users/erik/github %s=@%q\n' "$account" "$pending"

@@ -16,6 +16,12 @@ def rotate(tmp_path):
     for name, code in {
         "curl": """
 case "$*" in *fixture*) exit 70 ;; esac
+case "$*" in
+  *"/repos/nstechhub/dataplatform-arrow"*)
+    test "$(cat)" = "Authorization: token fixture" || exit 74
+    echo "$REPO_STATUS"
+    exit 0 ;;
+esac
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -D ]; then
     if [ "$2" = - ]; then echo "X-OAuth-Scopes: $SCOPES"; exit 0; fi
@@ -39,11 +45,11 @@ esac
         path.write_text("#!/bin/sh\nset -e\n" + code)
         path.chmod(0o700)
 
-    def run(*args, login=WORK, scopes="repo, workflow", rendered="fixture"):
+    def run(*args, login=WORK, scopes="repo, workflow", rendered="fixture", repo_status="200"):
         result = subprocess.run(
             ["bash", SCRIPT, *args], cwd=tmp_path, capture_output=True, text=True,
             env=dict(PATH=f"{tmp_path}:{os.environ['PATH']}", HOME=str(tmp_path),
-                     XDG_RUNTIME_DIR=str(tmp_path), LOGIN=login, SCOPES=scopes,
+                     XDG_RUNTIME_DIR=str(tmp_path), LOGIN=login, SCOPES=scopes, REPO_STATUS=repo_status,
                      GH_TOKEN="ambient", GITHUB_TOKEN="ambient", RENDERED=rendered),
         )
         assert "fixture" not in result.stdout + result.stderr
@@ -96,3 +102,12 @@ def test_verify_exact_render_and_identity(tmp_path, rotate, field, login):
     calls = (tmp_path / "calls").read_text()
     assert "api user" in calls
     assert ("repos/nstechhub/dataplatform-arrow" in calls) == (field == "work")
+
+@pytest.mark.parametrize("status", ["301", "403", "404"])
+def test_work_access_required_before_patch(tmp_path, rotate, status):
+    handoff(tmp_path)
+    before = set(tmp_path.iterdir())
+    result = rotate(repo_status=status)
+    assert result.returncode != 0 and "bao kv patch" not in result.stdout
+    assert set(tmp_path.iterdir()) == before
+    assert rotate("personal", login=PERSONAL, repo_status=status).returncode == 0

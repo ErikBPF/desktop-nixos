@@ -26,7 +26,8 @@ return 404 for work repositories even after a successful work rotation.
    one `token` field. Keep shell tracing disabled.
 2. Run `just rotate-erik-github-token work` or
    `just rotate-erik-github-token personal`. This validates the login
-   and scope against GitHub without writing OpenBao. Failure removes the
+   and scope against GitHub without writing OpenBao. Work rotations also require
+   repository access before the patch is offered. Failure removes the
    temporary copy. Success creates a separate mode-0600 file per rotation
    under the user runtime directory. The printed patch, verification and
    cleanup commands contain the exact path for that run.
