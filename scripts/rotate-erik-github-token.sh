@@ -22,18 +22,20 @@ if $verify; then
   cd "$HOME"
   unset GH_TOKEN GITHUB_TOKEN GH_DEBUG GH_HOST DIRENV_IN_ENVRC DIRENV_FILE
   export GH_CONFIG_DIR="$HOME/.config/gh"
-  GH_TOKEN=$(gh auth token --hostname github.com --user "$expected" --no-refresh)
-  if [[ -z $GH_TOKEN ]] || ! printf '%s' "$GH_TOKEN" | cmp -s - "$pending"; then
+  shared=$(gh auth token --hostname github.com --user "$expected" --no-refresh)
+  # Project commands use the active entry in a separately rendered file.
+  project=$(GH_CONFIG_DIR="$HOME/.config/gh-$account" gh auth token --hostname github.com --no-refresh)
+  if [[ -z $shared || $project != "$shared" ]] || ! printf '%s' "$shared" | cmp -s - "$pending"; then
     echo "The rendered credential for $expected does not match the pending rotation." >&2
     exit 1
   fi
-  export GH_TOKEN
+  export GH_TOKEN="$shared"
   login=$(gh api user --hostname github.com --jq .login)
   [[ ${login,,} == "${expected,,}" ]] || { echo "Unexpected GitHub login." >&2; exit 1; }
-  echo "Verified $expected"
   if [[ $account == work ]]; then
     gh api repos/nstechhub/dataplatform-arrow --hostname github.com --jq .full_name
   fi
+  echo "Verified $expected"
   exit 0
 fi
 

@@ -77,8 +77,8 @@ does not revoke credentials or remove previously rendered files.
    [operator credentials](break-glass.md). The patch updates only the selected
    field. After it succeeds, restart the agent using the printed command.
 4. Run the printed `--verify` command. It selects the specified account from
-   the managed CLI configuration, checks its token against the pending file,
-   and runs the probes above without relying on the current shell's identity.
+   the shared configuration and checks the active credential in the corresponding
+   project configuration. Both must match the pending file before GitHub probes run.
    If the agent is still rendering, retry verification. After success, run
    the printed cleanup command and remove the original handoff if it still
    belongs to this rotation. If cancelling a rotation, remove its files too.
