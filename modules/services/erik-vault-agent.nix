@@ -43,6 +43,9 @@ in {
         }
       }
       template {
+        # The next render overwrites local gh changes. Rotate the selected
+        # OpenBao field with the procedure in docs/guides/github-cli-config.md.
+        # Keep user and the top-level oauth_token on the same account.
         contents = <<-EOT
           github.com:
             users:

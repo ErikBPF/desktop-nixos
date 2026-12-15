@@ -332,6 +332,15 @@ revoke-authentik-admin-token handoff="authentik-admin-token.secrets.json":
 rotate-authentik-iac-token:
     bash scripts/rotate-authentik-iac-token.sh
 
+# Rotate Erik's GitHub CLI token in OpenBao. hosts.yml is RENDERED from
+# secret/users/erik/github by erik-vault-agent, so this is the only place the
+# token persists - an interactive `gh auth refresh` is overwritten at the next
+# render. Checks the account and refuses a credential without the `workflow`
+# scope (what pushing a file under .github/workflows/ needs), then prints the
+# privileged `bao kv patch` to run. See docs/guides/github-cli-config.md.
+rotate-erik-github-token account="work" token_file="erik-github-token.secrets.json":
+    bash scripts/rotate-erik-github-token.sh {{quote(account)}} {{quote(token_file)}}
+
 age-private:
     mkdir -p ~/.config/sops/age
     nix run nixpkgs#ssh-to-age -- \
