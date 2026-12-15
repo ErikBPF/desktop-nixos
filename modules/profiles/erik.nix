@@ -24,6 +24,7 @@ in {
   };
 
   flake.modules.home.profile-erik = {config, ...}: {
+    programs.direnv.stdlib = builtins.readFile ../dev/_project-gh.sh;
     home.sessionVariables.GH_CONFIG_DIR = "${config.xdg.configHome}/gh";
 
     imports = [

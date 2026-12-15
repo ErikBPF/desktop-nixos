@@ -15,6 +15,48 @@ The rendered default is `ErikBPF`. The template's `user` and top-level
 `oauth_token` must refer to the same account. A default-account probe can
 return 404 for work repositories even after a successful work rotation.
 
+## Project accounts
+
+The workstation profile selects a single-account GitHub CLI directory for
+each checkout family. This covers siblings, nested worktrees, local fallback
+clones and Kepler's physical paths behind the Documents symlinks.
+
+| Directory tree | GitHub login | CLI configuration |
+| --- | --- | --- |
+| `~/Documents/nstech`, `~/Projects/nstech` | `erikbogado-nstech` | `~/.config/gh-work` |
+| `~/Documents/erik`, `~/Projects/erik` | `ErikBPF` | `~/.config/gh-personal` |
+
+The workstation `gh` and `devenv` commands select by directory. The direnv
+hook selects before loading a repository environment, including one with
+its own `gh`. The `ow` backend uses work and `ol` uses personal. Selection
+clears inherited `GH_TOKEN` and `GITHUB_TOKEN` and exports the config path.
+Keep these variables out of project dotenv files and shell hooks. Review jobs
+pass their own explicit installation or bot token. Git commit metadata, SSH
+keys, remotes and organization SSO authorization are independent.
+
+On Endeavour and Kepler, the same agent renders both single-account files
+alongside the default multi-account file. On Challenger there is no personal
+OpenBao reader. Sign in once per account in its own directory from a neutral
+shell, choosing the expected account in the browser. Do this only on Challenger.
+
+```bash
+cd "$HOME"
+env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$HOME/.config/gh-work" gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key
+env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$HOME/.config/gh-personal" gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key
+```
+
+After activation, open a fresh shell and check both logins. Repeat inside any
+project shell that provides its own CLI. Stop if the account is missing or wrong.
+
+```bash
+(cd ~/Documents/nstech/dataplatform && gh api user --jq .login)
+(cd ~/Documents/erik/homelab && gh api user --jq .login)
+```
+
+Rollback restores the previous workstation generation. Start a fresh shell
+and verify the default identity before using GitHub. Switching generations
+does not revoke credentials or remove previously rendered files.
+
 ## Rotate one account
 
 1. Obtain an OAuth-scoped GitHub.com credential for the intended account with
@@ -35,8 +77,8 @@ return 404 for work repositories even after a successful work rotation.
    [operator credentials](break-glass.md). The patch updates only the selected
    field. After it succeeds, restart the agent using the printed command.
 4. Run the printed `--verify` command. It selects the specified account from
-   the managed CLI configuration, checks its token against the pending file,
-   and runs the probes above without relying on the current shell's identity.
+   the shared configuration and checks the active credential in the corresponding
+   project configuration. Both must match the pending file before GitHub probes run.
    If the agent is still rendering, retry verification. After success, run
    the printed cleanup command and remove the original handoff if it still
    belongs to this rotation. If cancelling a rotation, remove its files too.

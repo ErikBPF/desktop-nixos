@@ -35,7 +35,13 @@ printf '{"login":"%s"}' "$LOGIN"
 case "$*" in *fixture*) exit 70 ;; esac
 echo "$*" >> "$HOME/calls"
 case "$*" in
-  "auth token "*"--user $LOGIN"*) test -z "$GH_TOKEN$GITHUB_TOKEN" || exit 71; echo "$RENDERED" ;;
+  "auth token "*"--user $LOGIN"*)
+    test "$GH_CONFIG_DIR" = "$HOME/.config/gh" && test -z "$GH_TOKEN$GITHUB_TOKEN" || exit 71
+    echo "$RENDERED" ;;
+  "auth token "*)
+    test "$GH_CONFIG_DIR" = "$HOME/.config/gh-$ACCOUNT" && test -z "$GH_TOKEN$GITHUB_TOKEN" || exit 74
+    test -n "$PROJECT" || exit 75
+    echo "$PROJECT" ;;
   "api "*) test "$GH_TOKEN" = "$RENDERED" || exit 72; echo "$LOGIN" ;;
   *) exit 73 ;;
 esac
@@ -45,12 +51,13 @@ esac
         path.write_text("#!/bin/sh\nset -e\n" + code)
         path.chmod(0o700)
 
-    def run(*args, login=WORK, scopes="repo, workflow", rendered="fixture", repo_status="200"):
+    def run(*args, login=WORK, scopes="repo, workflow", rendered="fixture", project="fixture", repo_status="200"):
         result = subprocess.run(
             ["bash", SCRIPT, *args], cwd=tmp_path, capture_output=True, text=True,
             env=dict(PATH=f"{tmp_path}:{os.environ['PATH']}", HOME=str(tmp_path),
                      XDG_RUNTIME_DIR=str(tmp_path), LOGIN=login, SCOPES=scopes, REPO_STATUS=repo_status,
-                     GH_TOKEN="ambient", GITHUB_TOKEN="ambient", RENDERED=rendered),
+                     GH_TOKEN="ambient", GITHUB_TOKEN="ambient", RENDERED=rendered,
+                     PROJECT=project, ACCOUNT="personal" if login == PERSONAL else "work"),
         )
         assert "fixture" not in result.stdout + result.stderr
         return result
@@ -98,6 +105,9 @@ def test_verify_exact_render_and_identity(tmp_path, rotate, field, login):
     pending = next(tmp_path.glob(f"erik-github-token.{field}.*"))
     verify = ("--verify", field, pending)
     assert rotate(*verify, login=login, rendered="stale").returncode != 0
+    for incomplete in ("stale", ""):
+        assert rotate(*verify, login=login, project=incomplete).returncode != 0
+    assert "api user" not in (tmp_path / "calls").read_text()
     assert rotate(*verify, login=login).returncode == 0
     calls = (tmp_path / "calls").read_text()
     assert "api user" in calls

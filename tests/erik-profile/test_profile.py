@@ -27,9 +27,14 @@ class ErikProfile(unittest.TestCase):
             "nix", "eval", "--json", ".#nixosConfigurations", "--apply", '''hosts: let
               tools = host: {
                 variables = builtins.attrNames host.config.environment.sessionVariables;
+                scoped = map (p: p.name) (builtins.filter (p:
+                  builtins.elem (p.name or "") ["gh" "devenv"] && (p.meta.priority or 5) < 5)
+                  host.config.environment.systemPackages);
+                direnv = host.config.home-manager.users.erik.programs.direnv.stdlib;
                 packages = map (p: p.pname or "") host.config.environment.systemPackages;
               };
             in {
+              challenger.tools = tools hosts.challenger;
               endeavour.tools = tools hosts.endeavour;
               kepler.tools = tools hosts.kepler;
               endeavour.sops = hosts.endeavour.config.home-manager.users.erik.sops;
@@ -46,6 +51,12 @@ class ErikProfile(unittest.TestCase):
                 opencode-dataplatform = null;
               } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
+
+    def test_workstation_github_commands_and_direnv(self):
+        for host in ("challenger", "endeavour", "kepler"):
+            tools = self.config[host]["tools"]
+            self.assertCountEqual(tools["scoped"], ["gh", "devenv"])
+            self.assertIn("project_github", tools["direnv"])
 
     def test_shared_language_tools(self):
         for host in ("endeavour", "kepler"):
@@ -77,6 +88,8 @@ class ErikProfile(unittest.TestCase):
         self.assertIn('secret/data/users/erik/github', source)
         self.assertIn('destination = "${home}/.config/gh/hosts.yml"', source)
         self.assertIn('perms = "0600"', source)
+        self.assertIn('accountTemplate "personal" "ErikBPF"', source)
+        self.assertIn('accountTemplate "work" "erikbogado-nstech"', source)
 
     def test_shared_agent_tooling_is_present_on_both_hosts(self):
         for host in ("endeavour", "kepler"):

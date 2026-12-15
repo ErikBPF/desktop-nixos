@@ -19,12 +19,30 @@ in {
     roleFile = "/run/secrets/openbao/erik-reader-role-id";
     secretFile = "/run/secrets/openbao/erik-reader-secret-id";
     preflight = pkgs.writeShellScript "erik-vault-agent-preflight" ''
-      ${pkgs.coreutils}/bin/mkdir -p ${home}/.config/gh
+      ${pkgs.coreutils}/bin/mkdir -p -m 0700 ${home}/.config/{gh,gh-work,gh-personal}
       while [ ! -r ${roleFile} ] || [ ! -r ${secretFile} ]; do
         ${pkgs.coreutils}/bin/sleep 1
       done
     '';
+    accountTemplate = field: login: ''
+      template {
+        contents = <<-EOT
+          github.com:
+            users:
+              ${login}:
+                oauth_token: {{ with secret "secret/data/users/erik/github" }}{{ .Data.data.${field} }}{{ end }}
+            git_protocol: ssh
+            user: ${login}
+            oauth_token: {{ with secret "secret/data/users/erik/github" }}{{ .Data.data.${field} }}{{ end }}
+        EOT
+        destination = "${home}/.config/gh-${field}/hosts.yml"
+        perms = "0600"
+        backup = false
+      }
+    '';
     configFile = pkgs.writeText "erik-vault-agent.hcl" ''
+      ${accountTemplate "personal" "ErikBPF"}
+      ${accountTemplate "work" "erikbogado-nstech"}
       pid_file = "/run/user/1000/erik-vault-agent/pid"
       vault {
         address = "https://openbao.homelab.pastelariadev.com"
