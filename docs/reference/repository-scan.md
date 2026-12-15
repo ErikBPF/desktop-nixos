@@ -1,6 +1,6 @@
 # Offline repository observation
 
-**Status:** Opt-in local command. No workflows, timers, alerts or repository settings change.
+**Status:** Local commands with an optional Kepler user schedule. No changes to repository workflows or alerts.
 
 Use a trusted desktop-nixos checkout and pre-fetched local Git mirror with trusted
 configuration. Keep the caller's PATH restricted to trusted Nix tools including
@@ -59,3 +59,55 @@ scanner output. Exit status does not gate merges. Stop invoking to roll back.
 
 Run `pytest -q tests/repository-scan` for disposable Git fixtures and a
 scanner double. These fixtures do not prove deployed scanner coverage.
+
+## Kepler recurring reports
+
+The optional user timers run on Kepler as the owner of the four trusted local
+checkouts under `~/Documents/erik`. They resolve each pre-fetched
+`refs/remotes/origin/main` once per run. They do not fetch, authenticate to
+GitHub, execute target code or prove the local ref is current. Check the
+recorded revision against GitHub before claiming current remote coverage.
+
+The daily job scans full snapshots with ClamAV and Gitleaks at 06:30 UTC.
+It reads existing ClamAV definitions from `/fast/apps/clamav`. The Sunday
+08:30 UTC job scans eligible history with Gitleaks. Both timers catch up after
+downtime. Running the commands below explicitly opts the user into scheduling.
+Build from a trusted revision of desktop-nixos and verify unit paths first.
+
+```sh
+state="$HOME/.local/state/repository-observation"
+mkdir -p -m 700 "$state"
+nix build --out-link "$state/package" --impure --expr '
+  let f = builtins.getFlake (toString ./.);
+  in import ./scripts/repository-observation.nix { inherit (f.nixosConfigurations.kepler) pkgs; }'
+units="$state/package/lib/systemd/user"
+SYSTEMD_UNIT_PATH="$units:" systemd-analyze --user verify \
+  repository-observation@daily.service repository-observation-daily.timer \
+  repository-observation-history.timer
+systemctl --user link "$(realpath "$units/repository-observation@.service")"
+systemctl --user enable --now "$(realpath "$units/repository-observation-daily.timer")" \
+  "$(realpath "$units/repository-observation-history.timer")"
+systemctl --user list-timers --all 'repository-observation*'
+```
+
+Keep the package link as a garbage collection root. For an upgrade disable
+and unlink the old units first. Use `systemctl --user start repository-observation@daily.service`
+to verify immediately. Use the `history` instance for the weekly check.
+
+Inspect `*-daily.json` and `*-history.json` in the state directory. Compare
+`finished` against the expected run time and check the unit result. An old
+file may survive a timeout. The outer outcome `reported` means the scanners
+returned usable evidence. Always inspect nested findings and coverage.
+An error on one repository fails the job after the others are attempted.
+Only a complete ClamAV result replaces that repository's `*-complete.json`.
+No reports are sent externally.
+
+To retire the schedule, disable both timers and remove the template link.
+Confirm ownership of all links before removal. Preserve historical receipts.
+
+```sh
+systemctl --user disable --now repository-observation-daily.timer repository-observation-history.timer
+systemctl --user stop repository-observation@daily.service repository-observation@history.service
+systemctl --user disable repository-observation@.service
+systemctl --user daemon-reload
+```
