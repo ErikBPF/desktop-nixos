@@ -1,69 +1,65 @@
-# The GitHub CLI config on this host is generated
+# GitHub CLI credentials on managed hosts
 
-`~/.config/gh/hosts.yml` is **not** gh's own state on these hosts. It is rendered
-by the `erik-vault-agent.service` user unit
-(`modules/services/erik-vault-agent.nix`) from OpenBao
-`secret/users/erik/github`, and the agent overwrites it on every start and
-renewal. The service is imported by `kepler` and `endeavour`.
+The `erik-vault-agent.service` user unit renders `~/.config/gh/hosts.yml`
+from OpenBao KV v2 at `secret/users/erik/github`. See
+[the template](../../modules/services/erik-vault-agent.nix). A new render
+can discard changes made by `gh auth login`, `gh auth refresh` or
+`gh auth switch`. Store persistent changes in OpenBao.
 
-Consequences, all of which look like bugs if you do not know this:
+| Field | GitHub.com login | Verification |
+| --- | --- | --- |
+| `work` (default for rotation) | `erikbogado-nstech` | Check login and access to `nstechhub/dataplatform-arrow` |
+| `personal` | `ErikBPF` | Check login |
 
-- `gh auth refresh -s <scope>` **does not stick.** It writes the file; the next
-  render replaces it. A scope the tooling needs - `workflow`, to push a file
-  under `.github/workflows/`, is the one that bit us - must be on the token
-  stored in OpenBao.
-- `gh auth login` on the host is likewise discarded, and is only useful as a step
-  to *obtain* a token to store in OpenBao.
-- `gh auth switch` has no lasting effect. `user:` in the rendered file decides
-  the active account, and it is currently `ErikBPF` - an account with **no access
-  to `nstechhub` repositories**. That is why an unpinned `gh` command here can
-  return 404 for a repo that exists.
-- `gh auth status` reflects the rendered file, not anything you did by hand.
+The rendered default is `ErikBPF`. The template's `user` and top-level
+`oauth_token` must refer to the same account. A default-account probe can
+return 404 for work repositories even after a successful work rotation.
 
-## Rotating a token
+## Rotate one account
 
-1. Obtain a token for the account you are rotating. Either:
-   - `gh auth login -h github.com -s workflow`, then
-     `gh auth token --user <erikbogado-nstech|ErikBPF>`; or
-   - a fine-grained PAT with **Contents**, **Pull requests** and **Workflows**
-     set to *Read and write*. A PAT is the durable choice: it has no OAuth scope
-     set for a re-render to strip.
-2. Write it to `erik-github-token.secrets.json` (gitignored; mode 0600) as either
-   a bare token or `{"token": "..."}`.
-3. Run the rotation. It normalises the token, checks it against GitHub and
-   **refuses one that lacks `workflow`**; then prints the privileged commands,
-   because writing OpenBao needs your token:
+1. Obtain an OAuth-scoped GitHub.com credential for the intended account with
+   the `workflow` scope needed to push workflow files. Fine-grained tokens
+   are unsupported because this check requires `workflow` in `X-OAuth-Scopes`.
+   Use the private handoff procedure to save just the credential as
+   `erik-github-token.secrets.json` at the repository root, owned by you
+   with mode 0600. The helper accepts a bare token or a JSON object with
+   one `token` field. Keep shell tracing disabled.
+2. Run `just rotate-erik-github-token work` or
+   `just rotate-erik-github-token personal`. This validates the login
+   and scope against GitHub without writing OpenBao. Failure removes the
+   temporary copy. Success creates a separate mode-0600 file per rotation
+   under the user runtime directory. The printed patch, verification and
+   cleanup commands contain the exact path for that run.
+3. From the repository root, run the printed `bao kv patch` with the
+   [operator credentials](break-glass.md). The patch updates only the selected
+   field. After it succeeds, restart the agent using the printed command.
+4. Run the printed `--verify` command. It selects the specified account from
+   the managed CLI configuration, checks its token against the pending file,
+   and runs the probes above without relying on the current shell's identity.
+   If the agent is still rendering, retry verification. After success, run
+   the printed cleanup command and remove the original handoff if it still
+   belongs to this rotation. If cancelling a rotation, remove its files too.
 
-   ```
-   just rotate-erik-github-token                 # field "work" (erikbogado-nstech), the default
-   just rotate-erik-github-token personal        # field "personal" (ErikBPF)
-   ```
+## Roll back one field
 
-   It copies the bare token to `$XDG_RUNTIME_DIR/erik-github-token` (mode 0600)
-   so the printed `bao kv patch secret/users/erik/github <account>=@<path>` sends
-   the value from a file, never from argv. Then:
+Select a known good KV v2 version. For example, set `version` to its number
+and `account` to `work` or `personal` in a private Bash shell. Restore only
+that field to preserve concurrent changes to the other account.
 
-   ```
-   bao kv patch secret/users/erik/github work=@$XDG_RUNTIME_DIR/erik-github-token
-   systemctl --user restart erik-vault-agent
-   rm -f $XDG_RUNTIME_DIR/erik-github-token
-   ```
+```bash
+(
+  set +x
+  set -eu
+  umask 077
+  case "$account" in work|personal) ;; *) exit 2 ;; esac
+  previous=$(mktemp "${XDG_RUNTIME_DIR:?}/github-rollback.XXXXXXXX")
+  trap 'rm -f -- "$previous"' EXIT
+  bao kv get -version="${version:?}" -field="$account" secret/users/erik/github >"$previous"
+  test -s "$previous"
+  bao kv patch secret/users/erik/github "$account=@$previous"
+  systemctl --user restart erik-vault-agent
+  bash scripts/rotate-erik-github-token.sh --verify "$account" "$previous"
+)
+```
 
-   `kv patch` merges, so the sibling field (`personal`/`work`) survives.
-4. Verify from a **new** shell: `gh auth status` should show the rotated account,
-   and `gh api repos/nstechhub/dataplatform-arrow --jq .full_name` should resolve
-   rather than 404.
-
-## Changing the default account
-
-`user:` in the template is `ErikBPF`. Changing it to `erikbogado-nstech` makes the
-org-capable account the default for every session on the host, and the top-level
-`oauth_token:` must move with it (they are read together). That is a deliberate
-decision - it changes the identity every agent session on this host pushes as -
-so it is documented here rather than bundled with a token rotation.
-
-## Why this file exists
-
-The tokens were previously written into OpenBao by hand, with no procedure in the
-repo and no check that they carried the scopes the CI needed. This guide and
-`just rotate-erik-github-token` are the missing half.
+If rendering has not finished, check the agent before repeating any write.
