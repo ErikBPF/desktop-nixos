@@ -1,0 +1,22 @@
+# Discovery OpenBao audit observation
+
+**15 December 2026 UTC · desktop-nixos · b8e01f4e**
+
+> lets only do scanning and monitoring for now. No actual behavior change
+>
+> close remaing gaps
+
+## Result
+
+The [hourly observer](openbao-audit-contract.md) processes two private audit segments on Discovery and stores only the last successful hourly counts and window end. The existing offline observer still accepts sanitized evidence. The operator approved recurring monitoring. The OpenBao service, policies, logging configuration and access grants stayed unchanged.
+
+## Evidence and review
+
+- RED — Fixtures caught the missing command, a false rejection of empty regular files and an absent timestamp. Numeric mode and inode checks now reject symlinks and concurrent rotation. A quiet window yields null classifications.
+- GREEN — Disposable tests cover denials, unrelated errors, policy updates, non-policy requests, unknown telemetry, malformed data and file safety. The original offline audit test passed. The two NixOS units built and the Discovery toplevel dry run succeeded.
+- Delivery — Discovery refused unsigned build outputs. Copying only the Nix module and shell source and rebuilding through Discovery produced both expected store paths. No trust settings changed. The approved early activation linked those units into the local systemd search path and created two persistent GC roots. No system switch occurred.
+- Live — The 03:11:57 UTC window contained 1,026 responses, zero top-level errors, zero denials and zero successful named policy writes. The root-owned report was mode 0600. Systemd reported successful execution with networking disabled. The timer was active and wanted by timers.target with the next run scheduled for 04:00 UTC. OpenBao remained active.
+
+## Limits and recovery
+
+Neither a reboot nor the next hourly run was observed. A quiet window cannot establish delivery health. Compressed history and independent delivery signals remain outside this sample. Stop only this timer to pause. Follow the documented link checks and cleanup after switching to declarative ownership.

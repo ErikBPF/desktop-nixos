@@ -1,5 +1,7 @@
 # Offline observation
 
+For host-local processing, see [Discovery OpenBao audit counters](openbao-audit-contract.md).
+
 The [repository scanner](../../reference/repository-scan.md) tests use a disposable Git repository. Run `pytest -q tests/repository-scan`. Missing coverage and scanner failure cannot serve as a complete clean scan.
 
 For host evidence run `python3 -B tests/audit-observation.py`. Use sanitized, nonoverlapping segments from the same observation window in rotation order. Each entry represents one response classified as denied, confirmed policy change or other. Count only successful policy changes. Do not submit logs, identifiers, request bodies or credentials. The input is already classified. No reader or exporter is installed.

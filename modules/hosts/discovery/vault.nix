@@ -34,7 +34,10 @@ in {
     sopsFile = self + "/secrets/sops/secrets.yaml";
     renderedAt = ''# rendered_at={{ timestamp }}\n'';
   in {
-    imports = [(import ./_vault-agent.nix {inherit username;})];
+    imports = [
+      (import ./_vault-agent.nix {inherit username;})
+      (import ./_audit-observation.nix ../../../scripts/openbao-audit-observation.sh)
+    ];
 
     environment.systemPackages = [pkgs.openbao];
 
