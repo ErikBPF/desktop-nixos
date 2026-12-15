@@ -104,7 +104,7 @@ in {
         ExecStart = "${pkgs.coreutils}/bin/install -d -m 0700 -o ${config.username} -g users /mnt/data/ai /mnt/data/ai/models /mnt/data/ai/cache";
       };
     };
-    # Reboot-durable host service for the dsx DeepSeek runtime. Podman runs the
+    # Manual DeepSeek rollback while Qwen4 owns the boot target. Podman runs the
     # single container in the foreground so systemd tracks it; `run --rm` plus
     # ExecStop stop and remove it. The preflight refuses to start unless the
     # firewall, filesystem, both GPUs, the pinned image and the model files match.
@@ -112,7 +112,6 @@ in {
     # working. pqnld was vLLM-specific, so its port 11560 rule is gone with it.
     systemd.services.apollo-ai = {
       description = "Apollo DeepSeek-V4.1-Flash dsx runtime";
-      wantedBy = ["multi-user.target"];
       after = ["network-online.target" "apollo-ai-storage.service" "tailscaled.service"];
       wants = ["network-online.target" "tailscaled.service"];
       requires = ["apollo-ai-storage.service"];

@@ -122,9 +122,9 @@ and Nix still permits six build jobs with two cores each.
 - [RTX 5060 family reference specifications](https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5060-family/)
 - [CUDA Blackwell compatibility](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html)
 
-## Optional Qwen4 on Basalt
+## Qwen4 on Basalt at boot
 
-Apollo boots DeepSeek. The optional `apollo-qwen4.service` runs the Qwen4
+Apollo boots Qwen4. The `apollo-qwen4.service` runs the Qwen4
 NVFP4 HA benchmark profile on both GPUs with the existing 150 W policy.
 Starting either service stops the other, interrupting active inference.
 Qwen4 listens only on `127.0.0.1:18641` with alias `qwen4` and 8192 tokens
@@ -133,9 +133,8 @@ on port 11542 is unavailable while Qwen4 runs. No LiteLLM alias changes.
 
 ### Prepare the pinned artifacts
 
-Deploy the reviewed generation with `just deploy apollo "$(jq -r .hosts.apollo.ip fleet.json)"`.
-The unit stays idle. As the operator on Apollo, stage the validated build
-once. Reserve 36 GB on the data volume. The directory name identifies the
+Before deploying the new generation, stage the validated build once as
+the operator on Apollo. Reserve 36 GB on the data volume. The directory name identifies the
 scoring build. Obtain that exact build from the benchmark owner if the local
 trial is absent. The existing model directory contains a different pack
 with the same filename. The verifier checks the engine, Python sources,
@@ -154,27 +153,27 @@ tar -C "$src" --exclude=__pycache__ -cf - serve tools data uv.lock | tar -C "$de
 cp "$src/bin/basalt" "$dest/bin/"
 cp "$trial"/cuda/nvidia/cu13/lib/{libcudart,libcublas,libcublasLt}.so.13 "$dest/lib/"
 cp "$trial/Qwen4-35B-A3B-NVFP4.basalt" "$dest/"
-apollo-qwen4-check
 ```
 
-### Switch during a maintenance window
+### Boot during a maintenance window
 
-Drain clients first. Check the pending count and run the verifier before
-handoff. Systemd stops DeepSeek before repeating the checksum checks, which
-can take several minutes. A one-token chat request must succeed during
-startup. On any failure restore DeepSeek and inspect the journal.
+From the reviewed checkout run
+`just deploy-boot apollo "$(jq -r .hosts.apollo.ip fleet.json)"`.
+This installs the next generation while DeepSeek keeps serving. Before
+rebooting, run `/nix/var/nix/profiles/system/sw/bin/apollo-qwen4-check`
+on Apollo as the operator. If verification fails, fix staging or select
+the previous generation before reboot. Drain clients and verify that
+`curl -fsS http://127.0.0.1:11542/health` reports zero pending requests.
 
-```bash
-set -euo pipefail
-apollo-qwen4-check
-curl -fsS http://127.0.0.1:11542/health | jq -e '.status=="ok" and .pending==0'
-if ! sudo systemctl start apollo-qwen4 || ! curl -fsS http://127.0.0.1:18641/v1/models | jq -e 'any(.data[]; .id=="qwen4")'; then
-  sudo systemctl start apollo-ai
-  exit 1
-fi
-```
+After reboot, `systemctl is-active apollo-qwen4` must succeed and
+`curl -fsS http://127.0.0.1:18641/v1/models` must list `qwen4`.
+The unit repeats artifact verification and requires a one-token chat
+completion. Allow several minutes for the model checksum and loading.
 
-To roll back, run `sudo systemctl start apollo-ai`. Confirm Qwen4 stopped
-and poll `curl -fsS http://127.0.0.1:11542/health` until status is `ok`.
-A later Qwen4 crash also requires manual recovery. The next boot selects
-DeepSeek.
+### Roll back
+
+Run `sudo systemctl start apollo-ai`. Confirm Qwen4 stopped and poll
+`curl -fsS http://127.0.0.1:11542/health` until status is `ok`.
+Recovery is manual. Qwen4 returns on reboot. To keep DeepSeek across
+boots, select the previous system generation or revert the boot change
+and deploy the reviewed replacement.
