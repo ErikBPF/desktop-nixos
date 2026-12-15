@@ -64,6 +64,16 @@ with tempfile.TemporaryDirectory() as tmp:
     counts = observe()
     assert abs(counts.pop("window_end_seconds") - now.timestamp()) < 60
     assert counts == {"responses": 4, "denied": 1, "policy_changes": 1, "errors": 2}
+    for invalid in (False, None, True, 0, [], {}):
+        old.write_text(event(age=3800))
+        audit.write_text(event(error=invalid))
+        observe(False)
+        old.write_text(event(age=3800, error=invalid))
+        audit.write_text("")
+        observe(False)
+    old.write_text(event(age=3800))
+    audit.write_text(event(error="") + event())
+    assert observe()["policy_changes"] == 2
     audit.write_text(event(request={}))
     observe(False)
     audit.write_text("malformed private\n")

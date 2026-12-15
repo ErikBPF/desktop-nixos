@@ -26,6 +26,7 @@ result=$(
             {prior:false, responses:0, denied:0, policy_changes:0, errors:0};
             ($event.time | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $time |
             if ($event.type | IN("request", "response") | not) or
+               ($event | has("error") and (.error | type) != "string") or
                ($event.request.operation | type) != "string" or
                ($event.request.path | type) != "string" then error("unexpected event")
             elif $time < $end - 3600 then .prior = true

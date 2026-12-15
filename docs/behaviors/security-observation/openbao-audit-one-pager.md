@@ -30,3 +30,11 @@ event type and request metadata before accepting any timestamp as evidence of
 coverage. Tests reject both malformed request and response boundaries and retain
 the valid quiet-window case. A read-only sample on Discovery at 03:28 UTC
 counted 1,083 responses with no errors. It did not replace the installed units.
+
+The [follow-up review of 073b8211](https://github.com/ErikBPF/desktop-nixos/pull/639#issuecomment-7722278696)
+found that jq treated an explicit false error as absent. A policy write with
+that value reproduced the false success. The observer now rejects any present
+non-string error before filtering by time. Tests cover both the prior record
+and a current response with booleans, null, a number, an array and an object.
+An omitted error or empty string still allows a successful policy response.
+These are fixture results. The base observer was not redeployed separately.
