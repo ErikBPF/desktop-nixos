@@ -1,0 +1,188 @@
+"""Offline, report-only scans of pinned Git objects in a trusted local mirror."""
+import argparse
+import json
+import os
+import re
+import resource
+import runpy
+import shutil
+import subprocess
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+integrity = runpy.run_path(str(Path(__file__).resolve().parents[1] / "modules/services/_host-integrity-run.py"))
+SENSITIVE = re.compile(rb"secret|credential|sops|vault|openbao|password|token|(?:^|/)\.env|"
+                       rb"(?:^|/)(?:\.ssh|\.gnupg|id_rsa|id_ed25519|id_ecdsa|id_dsa|kubeconfig|\.netrc|\.npmrc)|"
+                       rb"\.(?:pem|key|pfx|p12|p8|crt|cer|der|csr|jks|kdbx|age|gpg|tfstate.*)$", re.IGNORECASE)
+CACHES = {b".git", b".cache", b"node_modules", b"graphify-out", b"worktrees", b".direnv", b".terraform"}
+LFS_HEADERS = (
+    b"version https://git-lfs.github.com/spec/v1",
+    b"version https://hawser.github.com/spec/v1",
+    b"version http://git-media.io/v/2",
+)
+
+
+def stage(args, report, directory, deadline):
+    def git(*argv, data=None):
+        return subprocess.run(
+            ["git", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.hooksPath=/dev/null",
+             "-C", args.repo, *argv], input=data, check=True, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic(),
+        ).stdout
+
+    if git("rev-parse", "--show-prefix") != b"\n":
+        raise ValueError("expected repository root")
+    storage = git("rev-parse", "--show-object-format=storage").strip()
+    width = {b"sha1": 40, b"sha256": 64}.get(storage)
+    if not width:
+        raise ValueError("unsupported object format")
+
+    def pinned(oid):
+        return len(oid) == width and re.fullmatch("[a-f0-9]+", oid)
+
+    if not pinned(args.revision) or git("cat-file", "-t", args.revision) != b"commit\n":
+        raise ValueError("expected pinned commit")
+    report["revision"] = args.revision
+    excluded = report["excluded"]
+    if args.history:
+        if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+            raise ValueError("incomplete history")
+        raw = git("log", "--format=", "--root", "-m", "--raw", "--no-abbrev", "-z",
+                  "--no-renames", "--no-ext-diff", "--no-textconv", "--diff-filter=AMT", args.revision, "--")
+        fields = iter(raw.split(b"\0")[:-1])
+        entries = ((header.split()[1], header.split()[3], name) for header, name in zip(fields, fields, strict=True))
+    else:
+        changed = None
+        if args.base and pinned(args.base):
+            try:
+                git("merge-base", "--is-ancestor", args.base, args.revision)
+            except subprocess.CalledProcessError:
+                pass  # Missing or divergent baselines require a full scan.
+            else:
+                report.update(mode="delta", base=args.base)
+                changed = set(git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
+                                  "--no-textconv", args.base, args.revision, "--").split(b"\0"))
+        tree = git("ls-tree", "-rz", args.revision).split(b"\0")[:-1]
+        entries = ((row[:6], row.partition(b"\t")[0].split()[2], row.partition(b"\t")[2]) for row in tree
+                   if changed is None or row.partition(b"\t")[2] in changed)
+
+    objects = {}
+    for mode, oid, name in entries:
+        if mode not in (b"100644", b"100755"):
+            excluded["nonregular"] += 1
+        elif SENSITIVE.search(name):
+            excluded["sensitive"] += 1
+        elif CACHES.intersection(name.lower().split(b"/")):
+            excluded["cache"] += 1
+        else:
+            objects[oid] = None
+    if not objects:
+        return
+    sizes = git("cat-file", "--batch-check=%(objectsize)", data=b"\n".join(objects) + b"\n")
+    total = 0
+    for oid, size in zip(objects, sizes.splitlines(), strict=True):
+        size = int(size)
+        if size > 32 << 20 or total + size > 256 << 20 or report["staged"] >= 20000:
+            excluded["limit"] += 1
+            continue
+        blob = git("cat-file", "blob", oid)
+        total += size
+        if blob.startswith(LFS_HEADERS):
+            excluded["lfs"] += 1
+            continue
+        if not blob:
+            excluded["empty"] += 1
+            continue
+        (directory / str(report["staged"])).write_bytes(blob)
+        report["staged"] += 1
+
+
+def scan(args, report, directory, deadline):
+    cmd = ["bwrap", "--die-with-parent", "--unshare-all", "--ro-bind", "/nix/store", "/nix/store",
+           "--dev", "/dev", "--proc", "/proc", "--size", str(512 << 20), "--tmpfs", "/tmp",
+           "--ro-bind", str(directory), "/snapshot", "--clearenv", "--setenv", "HOME", "/tmp"]
+    tool = shutil.which("gitleaks" if args.history else "clamscan")
+    if not tool:
+        raise ValueError("unavailable")
+    executable = str(Path(tool).resolve())
+    if args.history:
+        cmd += [executable, "dir", "--redact=100", "--no-banner", "--exit-code=10", "/snapshot"]
+    else:
+        db = integrity["database"](args.database)
+        report["definition_age_seconds"] = int(time.time() - db["published"])
+        options = []
+        for item in db["selected"].values():
+            target = "/db/" + Path(item["path"]).name
+            cmd += ["--ro-bind", item["path"], target]
+            options.append("--database=" + target)
+        cmd += [executable, *options, "--stdout", "--no-summary", "--alert-encrypted=yes",
+                "--alert-exceeds-max=yes", "--max-filesize=32M", "--max-scansize=128M",
+                "--max-files=1000", "--max-recursion=12", "--max-scantime=0", "/snapshot"]
+    if not report["staged"]:
+        return
+    code, output = integrity["command"](cmd, deadline, {"outputMaxBytes": 4 << 20})
+    if args.history:
+        if code not in (0, 10):
+            raise ValueError("history scan failed")
+        # Directory mode reports detection, not per-file coverage.
+        report.update(scanned=None, findings=int(code == 10))
+        return
+    seen = set()
+    for line in output.splitlines():
+        match = re.fullmatch(r"/snapshot/(\d+): (OK|.+ FOUND)", line)
+        if not match or int(match[1]) >= report["staged"] or match[1] in seen:
+            report["excluded"]["unverified"] += 1
+            continue
+        seen.add(match[1])
+        if match[2].startswith(("Heuristics.Limits.", "Heuristics.Encrypted.")):
+            report["excluded"]["limit"] += 1
+        else:
+            report["scanned"] += 1
+            report["findings"] += int(match[2] != "OK")
+    if code not in (0, 1) or (code == 1 and not report["findings"] and not report["excluded"]["limit"]):
+        raise ValueError("scan failed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", choices=["desktop-nixos", "servarr", "homelab-iac", "homelab-gitops"])
+    parser.add_argument("repo", type=Path)
+    parser.add_argument("revision")
+    parser.add_argument("--database", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--base")
+    mode.add_argument("--history", action="store_true")
+    args = parser.parse_args()
+    if not args.history and not args.database:
+        parser.error("--database required for ClamAV")
+    start = time.monotonic()
+    report = {"repository": args.name, "mode": "history" if args.history else "full", "revision": None,
+                  "definition_age_seconds": None, "staged": 0, "scanned": 0, "findings": 0, "excluded": Counter(),
+                  "outcome": "error", "last_complete": None}
+    try:
+        path = os.environ["PATH"]
+        os.environ.clear()
+        os.environ.update(PATH=path, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
+                          GIT_ALLOW_PROTOCOL="", LC_ALL="C")
+        with tempfile.TemporaryDirectory() as directory:
+            stage(args, report, Path(directory), start + 600)
+            scan(args, report, Path(directory), start + 600)
+        partial = (report["staged"] != report["scanned"] or (report["definition_age_seconds"] or 0) > 345600
+                   or any(report["excluded"][key] for key in ("lfs", "limit", "unverified")))
+        if not report["staged"] and report["mode"] == "delta" and not report["excluded"] and not partial:
+            report["outcome"] = "unchanged"
+        elif partial or not report["staged"]:
+            report["outcome"] = "partial"
+        else:
+            report.update(outcome="findings" if report["findings"] else "clean", last_complete=int(time.time()))
+    except (OSError, ValueError, RuntimeError, MemoryError, subprocess.SubprocessError):
+        pass
+    report["duration_seconds"] = round(time.monotonic() - start, 3)
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+    main()
