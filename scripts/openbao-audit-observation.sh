@@ -18,17 +18,21 @@ identities() {
 before=$(identities)
 result=$(
     "${privilege[@]}" cat "${files[@]}" | jq -nce '
+        def blank: type != "string" or test("^[[:space:]]*$");
         def change:
             (.request.operation | IN("create", "update", "delete")) and
             (.request.path | test("^sys/(policy|policies/(acl|rgp|egp))/[^/]+$"));
         (now | floor) as $end |
         reduce inputs as $event (
             {prior:false, responses:0, denied:0, policy_changes:0, errors:0};
-            ($event.time | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $time |
-            if ($event.type | IN("request", "response") | not) or
+            # jq normalizes impossible calendar dates. Check the canonical UTC second.
+            ($event.time | sub("[.][0-9]{1,9}Z$"; "Z")) as $stamp |
+            ($stamp | fromdateiso8601) as $time |
+            if ($time | todateiso8601) != $stamp or
+               ($event.type | IN("request", "response") | not) or
                ($event | has("error") and (.error | type) != "string") or
-               ($event.request.operation | type) != "string" or
-               ($event.request.path | type) != "string" then error("unexpected event")
+               ($event.request.operation | blank) or
+               ($event.request.path | blank) then error("unexpected event")
             elif $time < $end - 3600 then .prior = true
             elif $time >= $end or $event.type == "request" then .
             else

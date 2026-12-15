@@ -38,3 +38,12 @@ non-string error before filtering by time. Tests cover both the prior record
 and a current response with booleans, null, a number, an array and an object.
 An omitted error or empty string still allows a successful policy response.
 These are fixture results. The base observer was not redeployed separately.
+
+[Review of d9a42b61](https://github.com/ErikBPF/desktop-nixos/pull/639#issuecomment-7722278696)
+found that jq normalizes 31 February. An impossible prior date followed by an
+empty active segment reproduced a false quiet hour. A separate regression
+reproduced the same problem with blank operation or path metadata. The observer
+now requires a canonical UTC second after stripping optional fractional seconds
+(up to nine digits), a valid calendar round trip and nonblank request fields.
+Fixtures reject malformed timestamps and accept real leap days with and without
+fractions. No separate service update was performed.

@@ -79,6 +79,27 @@ with tempfile.TemporaryDirectory() as tmp:
     audit.write_text("malformed private\n")
     observe(False)
     audit.write_text("")
+    for invalid in (
+        "2026-02-31T00:00:00Z",
+        "2025-02-29T00:00:00.1Z",
+        "2024-02-29T00:00:60Z",
+        "2024-02-29T00:00:00.1234567890Z",
+        "2024-02-29T00:00:00Z\\n",
+        "2024-02-29T00:00:00+01:00",
+        None,
+    ):
+        old.write_text(event(time=invalid))
+        observe(False)
+    for fraction in ("", ".1", ".123456789"):
+        old.write_text(event(time=f"2024-02-29T00:00:00{fraction}Z"))
+        assert observe()["responses"] == 0
+    for field in ("operation", "path"):
+        old.write_text(
+            event(
+                age=3800, request={"operation": "read", "path": "private", field: " "}
+            )
+        )
+        observe(False)
     prior = json.loads(event(age=3800))
     old.write_text(json.dumps({"time": prior["time"]}) + "\n")
     observe(False)
