@@ -46,9 +46,17 @@ stop and review ownership. Never grant the service new permissions.
 
 Verify eight Kepler and two Discovery series in Prometheus for each of
 `homelab_observation_healthy` and `homelab_observation_timestamp_seconds`
-before enabling Grafana alerts. Roll back rules first, disable the Discovery
-timer, restore the previous Kepler package and remove only repository_daily.prom,
-repository_history.prom and discovery.prom from the respective spools.
+before enabling Grafana alerts.
+
+To roll back deployed alerts, keep publishing while GitOps replaces the
+observation rules with `deleteRules` tombstones for org 1. Follow the
+retirement procedure in `homelab-gitops/docs/alerting.md`. Verify that both
+`security-observation-unhealthy` and `security-observation-growth` are absent
+from Grafana's live rule inventory. If verification fails, keep publishing.
+
+After confirming removal, disable the Discovery timer, restore the previous
+Kepler package and remove only `repository_daily.prom`, `repository_history.prom`
+and `discovery.prom` from their respective spools.
 
 ## Evidence
 
