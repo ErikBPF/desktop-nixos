@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -140,8 +141,103 @@ def observe(root, database, state, cadence, targets=TARGETS, *, refresh=False):
     return success
 
 
+def count(value):
+    if type(value) is not int or not 0 <= value < 2**53:
+        raise ValueError
+    return value
+
+
+def metrics(report, name, cadence):
+    values = {"healthy": 0, "timestamp_seconds": 0}
+    try:
+        values["timestamp_seconds"] = count(report["finished"])
+        revision = report["revision"]
+        if not re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            raise ValueError
+        healthy = report["outcome"] == "reported" and report["remote"] == (
+            "unknown" if name == "servarr" else "fetched"
+        )
+    except (KeyError, TypeError, ValueError):
+        return values
+
+    if cadence == "daily":
+        try:
+            av = report["clamav"]
+            if not (
+                av["revision"] == revision
+                and av["repository"] == name
+                and av["mode"] == "full"
+            ):
+                raise ValueError
+            values["malware"] = count(av["findings"])
+            healthy &= (
+                av["outcome"] == "clean"
+                and not values["malware"]
+                and count(av["scanned"]) == count(av["staged"]) > 0
+                and count(av["definition_age_seconds"]) <= 345600
+            )
+        except (KeyError, TypeError, ValueError):
+            healthy = False
+
+    try:
+        leaks = report["history" if cadence == "history" else "gitleaks"]
+        # Directory mode always reports partial. Distinguish actual staging gaps.
+        remaining = count(leaks["matches"]) - count(leaks["reviewed"])
+        if not (
+            leaks["revision"] == revision
+            and leaks["repository"] == name
+            and leaks["mode"] == ("history" if cadence == "history" else "gitleaks")
+            and leaks["outcome"] == "partial"
+            and remaining >= 0
+            and count(leaks["findings"]) == int(remaining > 0)
+        ):
+            raise ValueError
+        values["unreviewed"] = remaining
+        healthy &= (
+            count(leaks["staged"]) > 0
+            and isinstance(leaks["excluded"], dict)
+            and not any(
+                leaks["excluded"].get(k) for k in ("lfs", "limit", "unverified")
+            )
+        )
+        values["healthy"] = int(healthy)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return values
+
+
+def publish(state, cadence, directory):
+    with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
+        descriptions = {
+            "healthy": "Last observation passed collection and safety checks.",
+            "timestamp_seconds": "Unix time of the last observation.",
+            "unreviewed": "Gitleaks matches outside the exact review list.",
+            "malware": "ClamAV findings in the daily snapshot.",
+        }
+        for name in TARGETS:
+            try:
+                report = json.loads((state / f"{name}-{cadence}.json").read_bytes())
+            except (OSError, ValueError, RecursionError):
+                report = {}
+            labels = f'{{source="{cadence}",repository="{name}"}}'
+            for key, value in metrics(report, name, cadence).items():
+                metric = f"homelab_observation_{key}"
+                if key in descriptions:
+                    print(f"# HELP {metric} {descriptions.pop(key)}", file=output)
+                    print(f"# TYPE {metric} gauge", file=output)
+                print(f"{metric}{labels} {value}", file=output)
+        os.fchmod(output.fileno(), 0o644)
+    os.replace(output.name, directory / f"repository_{cadence}.prom")
+
+
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1] == "--metrics":
+        _, _, state, cadence, directory = sys.argv
+        if cadence not in ("daily", "history"):
+            sys.exit("Expected daily or history")
+        publish(Path(state), cadence, Path(directory))
+        sys.exit(0)
     root, database, state, cadence, *options = sys.argv[1:]
     if options not in ([], ["--refresh-public"]):
         sys.exit("Expected --refresh-public or no option")
