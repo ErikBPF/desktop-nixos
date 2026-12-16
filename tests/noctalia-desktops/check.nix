@@ -14,6 +14,10 @@ builtins.map (
     assert shell.wallpaper.default.path == "${h.home.homeDirectory}/Pictures/Wallpapers/wallpaper.png";
     assert h.services.hypridle.enable && h.programs.hyprlock.enable && h.services.cliphist.enable;
     assert !shell.lockscreen.enabled && !shell.shell.clipboard_enabled;
+    assert (map (entry: entry.command or entry.action) shell.shell.session.actions)
+    == ["loginctl lock-session" "logout"]
+    ++ configs.${name}.lib.optional (name == "pathfinder") "systemctl suspend"
+    ++ ["reboot" "shutdown"];
     assert shell.widget.workspaces.hide_when_empty;
     assert (map (group: group.members) shell.bar.default.capsule_group)
     == [

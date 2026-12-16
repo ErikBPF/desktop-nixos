@@ -53,7 +53,9 @@ hypridle cliphist`, `noctalia config validate`, `noctalia msg status`,
 Noctalia should own notifications. QuickShell, Mako and awww must be inactive.
 Check the three groups, hidden empty workspaces, panels on Super+C/G/O/Y,
 Rofi on Super+D, clipboard on Super+Shift+C and the wallpaper on each output.
-Verify the five-minute idle lock and unlock locally, then suspend and resume.
+Verify the five-minute idle lock and unlock locally. Challenger and Endeavour
+must have no Suspend action. On Pathfinder, verify that Suspend uses
+`systemctl suspend` and that the machine resumes normally.
 While locked, Hyprland's `hyprctl -j locked` should agree with a running
 Hyprlock process outside the Hypridle control group.
 
