@@ -182,6 +182,11 @@ def test_metrics_are_bounded_and_fail_closed(tmp_path):
         publish(tmp_path, "daily", tmp_path)
         return (tmp_path / "repository_daily.prom").read_text()
 
+    av = receipt.pop("clamav")
+    missing = export()
+    assert f"healthy{labels} 0\n" in missing
+    assert f"unreviewed{labels} 2\n" in missing
+    receipt["clamav"] = av
     data = export()
     receipt["clamav"]["repository"] = "desktop-nixos"
     assert f"healthy{labels} 0\n" in export()

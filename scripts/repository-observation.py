@@ -157,29 +157,44 @@ def metrics(report, name, cadence):
         healthy = report["outcome"] == "reported" and report["remote"] == (
             "unknown" if name == "servarr" else "fetched"
         )
-        if cadence == "daily":
+    except (KeyError, TypeError, ValueError):
+        return values
+
+    if cadence == "daily":
+        try:
             av = report["clamav"]
-            values["malware"] = count(av["findings"])
-            healthy &= (
+            if not (
                 av["revision"] == revision
                 and av["repository"] == name
                 and av["mode"] == "full"
-                and av["outcome"] == "clean"
+            ):
+                raise ValueError
+            values["malware"] = count(av["findings"])
+            healthy &= (
+                av["outcome"] == "clean"
                 and not values["malware"]
                 and count(av["scanned"]) == count(av["staged"]) > 0
                 and count(av["definition_age_seconds"]) <= 345600
             )
+        except (KeyError, TypeError, ValueError):
+            healthy = False
+
+    try:
         leaks = report["history" if cadence == "history" else "gitleaks"]
         # Directory mode always reports partial. Distinguish actual staging gaps.
         remaining = count(leaks["matches"]) - count(leaks["reviewed"])
-        values["unreviewed"] = count(remaining)
-        healthy &= (
+        if not (
             leaks["revision"] == revision
             and leaks["repository"] == name
             and leaks["mode"] == ("history" if cadence == "history" else "gitleaks")
             and leaks["outcome"] == "partial"
+            and remaining >= 0
             and count(leaks["findings"]) == int(remaining > 0)
-            and count(leaks["staged"]) > 0
+        ):
+            raise ValueError
+        values["unreviewed"] = remaining
+        healthy &= (
+            count(leaks["staged"]) > 0
             and isinstance(leaks["excluded"], dict)
             and not any(
                 leaks["excluded"].get(k) for k in ("lfs", "limit", "unverified")

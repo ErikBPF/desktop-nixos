@@ -67,3 +67,8 @@ rendering of existing reports produced ten healthy results. The deployed
 Discovery directory was root-owned, so review removed the initial user switch
 and both capability grants. Live publishing and notification delivery remain
 unverified.
+
+Review of eee20cf exposed a missing daily Gitleaks count when the ClamAV
+result was absent. The regression fixture failed before the fix. Independent
+validation now keeps two unreviewed matches visible with health zero. All 26
+repository tests passed after the change.
