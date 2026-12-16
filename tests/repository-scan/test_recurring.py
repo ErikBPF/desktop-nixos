@@ -143,3 +143,67 @@ def test_public_refresh_scans_only_the_fetched_main(tmp_path):
         json.loads((tmp_path / "homelab-iac-history.json").read_text())["remote"]
         == "fetched"
     )
+
+
+def test_metrics_are_bounded_and_fail_closed(tmp_path):
+    publish = runpy.run_path(str(SCRIPT))["publish"]
+    receipt = {
+        "outcome": "reported",
+        "remote": "unknown",
+        "finished": 123,
+        "revision": "a" * 40,
+        "clamav": {
+            "repository": "servarr",
+            "mode": "full",
+            "outcome": "clean",
+            "findings": 0,
+            "staged": 3,
+            "scanned": 3,
+            "definition_age_seconds": 12,
+            "revision": "a" * 40,
+        },
+        "gitleaks": {
+            "repository": "servarr",
+            "mode": "gitleaks",
+            "outcome": "partial",
+            "matches": 13,
+            "reviewed": 11,
+            "staged": 3,
+            "excluded": {},
+            "revision": "a" * 40,
+            "findings": 1,
+        },
+    }
+    path = tmp_path / "servarr-daily.json"
+    labels = '{source="daily",repository="servarr"}'
+
+    def export():
+        path.write_text(json.dumps(receipt))
+        publish(tmp_path, "daily", tmp_path)
+        return (tmp_path / "repository_daily.prom").read_text()
+
+    data = export()
+    receipt["clamav"]["repository"] = "desktop-nixos"
+    assert f"healthy{labels} 0\n" in export()
+    receipt["clamav"]["repository"] = "servarr"
+    assert "private" not in data
+    assert f"healthy{labels} 1\n" in data
+    assert f"unreviewed{labels} 2\n" in data
+    assert 'healthy{source="daily",repository="desktop-nixos"} 0\n' in data
+    receipt["clamav"].update(outcome="findings", findings=1)
+    assert f"malware{labels} 1\n" in export()
+    assert f"healthy{labels} 0\n" in export()
+    receipt["clamav"].update(outcome="clean", findings=0)
+    receipt["gitleaks"]["reviewed"] = "private\nfake_metric 1"
+    assert "private" not in export()
+    assert f"healthy{labels} 0\n" in export()
+    receipt["gitleaks"]["reviewed"] = 11
+    receipt["remote"] = "failed"
+    assert f"healthy{labels} 0\n" in export()
+    receipt.update(remote="fetched", history=receipt["gitleaks"])
+    receipt["history"].update(repository="desktop-nixos", mode="history")
+    (tmp_path / "desktop-nixos-history.json").write_text(json.dumps(receipt))
+    publish(tmp_path, "history", tmp_path)
+    history = (tmp_path / "repository_history.prom").read_text()
+    assert 'healthy{source="history",repository="desktop-nixos"} 1\n' in history
+    assert "malware" not in history

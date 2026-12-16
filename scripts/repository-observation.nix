@@ -33,6 +33,7 @@
     UMask=0077
     Environment=PATH=${path} GIT_ALLOW_PROTOCOL= GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
     ExecStart=${pkgs.python3}/bin/python3 -IB ${runner}/scripts/repository-observation.py %h/Documents/erik /fast/apps/clamav %h/.local/state/repository-observation %i --refresh-public
+    ExecStopPost=${pkgs.python3}/bin/python3 -IB ${runner}/scripts/repository-observation.py --metrics %h/.local/state/repository-observation %i /var/lib/node-exporter-textfile
     Nice=15
     IOSchedulingClass=idle
     NoNewPrivileges=yes
