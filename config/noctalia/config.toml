@@ -1,0 +1,113 @@
+[shell]
+setup_wizard_enabled = false
+clipboard_enabled = false
+
+[lockscreen]
+enabled = false
+
+[theme]
+source = "builtin"
+builtin = "Tokyo-Night"
+mode = "dark"
+
+[bar.default]
+position = "top"
+thickness = 32
+margin_edge = 0
+margin_ends = 0
+padding = 4
+background_opacity = 0.0
+shadow = false
+compositor_blur = false
+capsule_thickness = 0.75
+font_family = "JetBrainsMono Nerd Font"
+font_scale = 0.90
+start = ["group:desktop"]
+center = ["group:time"]
+end = ["group:system"]
+
+[[bar.default.capsule_group]]
+id = "desktop"
+members = ["workspaces", "media"]
+fill = "#1a1b26"
+foreground = "#a9b1d6"
+opacity = 0.8
+padding = 7
+radius = 8
+widget_spacing = 3
+
+[[bar.default.capsule_group]]
+id = "time"
+members = ["clock"]
+fill = "#1a1b26"
+foreground = "#a9b1d6"
+opacity = 0.8
+padding = 7
+radius = 8
+widget_spacing = 8
+
+[[bar.default.capsule_group]]
+id = "system"
+members = ["cpu", "ram", "disk", "battery", "mic", "volume", "tray", "session"]
+fill = "#1a1b26"
+foreground = "#a9b1d6"
+opacity = 0.8
+padding = 7
+radius = 8
+widget_spacing = 8
+
+[widget.workspaces]
+show_labels = true
+label_source = "id"
+hide_when_empty = true
+active_pill_size = 1.1
+inactive_pill_size = 1.1
+focused_color = "#bb9af7"
+occupied_color = "#444b6a"
+empty_color = "#303344"
+
+[widget.media]
+hide_artist = true
+hide_when_no_media = true
+art_size = 14
+max_length = 160
+
+[widget.clock]
+format = "{:%d/%m/%Y - %H:%M}"
+
+[widget.cpu]
+type = "sysmon"
+visualization = "none"
+stat = "cpu_usage"
+icon_color = "#2ac3de"
+
+[widget.ram]
+type = "sysmon"
+visualization = "none"
+stat = "ram_pct"
+icon_color = "#bb9af7"
+
+[widget.disk]
+type = "sysmon"
+visualization = "none"
+stat = "disk_used_pct"
+path = "/"
+icon_color = "#b4f9f8"
+
+[widget.battery]
+show_label = true
+icon_color = "#9ece6a"
+
+[widget.mic]
+type = "volume"
+device = "input"
+show_label = false
+hide_when_inactive = false
+icon_color = "#9ece6a"
+
+[widget.volume]
+show_label = false
+icon_color = "#0db9d7"
+
+[widget.session]
+icon_color = "#f7768e"

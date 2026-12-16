@@ -37,6 +37,7 @@ jobs:
               - 'just/**'
               - 'justfile'
               - '.github/workflows/**'
+              - 'config/noctalia/**'
               # tests/repository-hygiene scans these.
               - 'docs/**'
               - 'config/themes/wallpapers/**'
@@ -168,6 +169,8 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
+      - name: Noctalia desktop configuration
+        run: nix eval --json .#nixosConfigurations --apply "$(cat tests/noctalia-desktops/check.nix)"
       - name: Test toolchain
         run: |
           python=$(nix build --no-link --print-out-paths --impure --expr 'let f = builtins.getFlake (toString ./.); in f.inputs.nixpkgs.legacyPackages.x86_64-linux.python3.withPackages (p: [p.pytest p.tomlkit])')

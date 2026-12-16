@@ -369,10 +369,10 @@
               {_args = ["SUPER + SHIFT + ESCAPE" (mkLuaInline "hl.dsp.exit()")];}
               {_args = ["SUPER + CTRL + ESCAPE" (mkLuaInline ''hl.dsp.exec_cmd("reboot")'')];}
               {_args = ["SUPER + SHIFT + CTRL + ESCAPE" (mkLuaInline ''hl.dsp.exec_cmd("systemctl poweroff")'')];}
-              {_args = ["SUPER + C" (mkLuaInline ''hl.dsp.exec_cmd("~/.config/quickshell/scripts/qs_manager.sh toggle calendar")'')];}
-              {_args = ["SUPER + G" (mkLuaInline ''hl.dsp.exec_cmd("~/.config/quickshell/scripts/qs_manager.sh toggle music")'')];}
-              {_args = ["SUPER + O" (mkLuaInline ''hl.dsp.exec_cmd("~/.config/quickshell/scripts/qs_manager.sh toggle battery")'')];}
-              {_args = ["SUPER + Y" (mkLuaInline ''hl.dsp.exec_cmd("~/.config/quickshell/scripts/qs_manager.sh toggle wallpaper")'')];}
+              {_args = ["SUPER + C" (mkLuaInline ''hl.dsp.exec_cmd("noctalia msg panel-toggle control-center calendar")'')];}
+              {_args = ["SUPER + G" (mkLuaInline ''hl.dsp.exec_cmd("noctalia msg panel-toggle control-center media")'')];}
+              {_args = ["SUPER + O" (mkLuaInline ''hl.dsp.exec_cmd("noctalia msg panel-toggle control-center power")'')];}
+              {_args = ["SUPER + Y" (mkLuaInline ''hl.dsp.exec_cmd("noctalia msg panel-toggle wallpaper")'')];}
               {_args = ["SUPER + h" (mkLuaInline ''hl.dsp.focus({ direction = "l" })'')];}
               {_args = ["SUPER + l" (mkLuaInline ''hl.dsp.focus({ direction = "r" })'')];}
               {_args = ["SUPER + k" (mkLuaInline ''hl.dsp.focus({ direction = "u" })'')];}

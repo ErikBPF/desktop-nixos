@@ -9,7 +9,7 @@ in {
   # (modules/theme.nix is still the SSOT: change the scheme there, everything
   # follows). autoEnable = false makes this opt-in per target, so the modules
   # that already derive cleanly from `colorScheme.palette` by hand
-  # (hyprland/rofi/mako/hyprlock/quickshell) and the per-app named themes
+  # (hyprland/rofi/hyprlock) and the per-app named themes
   # (yazi flavor, ghostty, btop, vscode) stay exactly as they are. Stylix only
   # takes over the sprawl it removes: GTK, Qt, cursor, fonts, console.
   flake.modules.nixos.stylix = {pkgs, ...}: {

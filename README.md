@@ -35,7 +35,7 @@ it — change an IP once in `meta.nix`, regenerate, and consumers follow.
 
 ## Stack
 
-- **Window manager:** Hyprland + Quickshell bar + SDDM
+- **Window manager:** Hyprland + [Noctalia shell](docs/behaviors/noctalia-desktops/test-contract.md) + SDDM
 - **Shell:** Zsh (vi-mode, zsh-abbr) + Starship + Atuin
 - **Secrets:** sops-nix (age encryption)
 - **Disk layout:** disko (LUKS+btrfs on desktops/laptop, RAID1 on discovery, ZFS on kepler)
@@ -66,7 +66,7 @@ modules/
     server.nix                   # headless hosts: orchestration
   security/                      # apparmor, audit, fail2ban, pam, sudo, …
   networking/                    # firewall, openssh, resolved, tailscale
-  desktop/                       # hyprland, sddm, quickshell, rofi, …
+  desktop/                       # hyprland, sddm, noctalia, rofi, …
   services/                      # sops, first-boot, distributed-builds, nix-cache, …
   shell/ terminal/ dev/ …
 secrets/sops/secrets.yaml        # age-encrypted: passwords, SSH keys, Tailscale authkeys
