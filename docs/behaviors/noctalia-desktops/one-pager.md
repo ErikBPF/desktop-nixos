@@ -33,3 +33,11 @@ switch and Endeavour's local-only activation. The [rollout and recovery
 procedure](test-contract.md) incorporates both. Keep Pathfinder's first
 switch attended and coordinated with merging to avoid repeating the pilot's
 orphaned lock or reverting to an older shell at the next scheduled update.
+
+## CI registration
+
+The [first contracts run](https://github.com/ErikBPF/desktop-nixos/actions/runs/49864604200/job/153658367943)
+rejected the unregistered test directory. The failure reproduced locally.
+The contracts job now evaluates the three desktops and also runs when only
+the Noctalia TOML changes. The repository hygiene suite and the new Nix
+command passed locally.
