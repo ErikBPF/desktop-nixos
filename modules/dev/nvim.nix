@@ -24,7 +24,7 @@
         shfmt # bash fmt
         stylua # lua fmt
         taplo # toml fmt/lsp
-        qt6.qtdeclarative # qmlls (quickshell)
+        qt6.qtdeclarative # qmlls
       ];
 
       globals.mapleader = " ";
@@ -150,7 +150,7 @@
             dockerls.enable = true;
             docker_compose_language_service.enable = true; # servarr
             protols.enable = true; # protobuf
-            qmlls.enable = true; # quickshell
+            qmlls.enable = true;
           };
         };
       };

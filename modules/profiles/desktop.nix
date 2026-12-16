@@ -22,6 +22,7 @@ in {
       m.nixos.stylix
       m.nixos.nix-index
       m.nixos.hyprland
+      m.nixos.noctalia
       m.nixos.sddm
       m.nixos.fonts
       m.nixos.xdg-portal
@@ -41,11 +42,9 @@ in {
       m.home.hyprland
       m.home.hypridle
       m.home.hyprlock
-      m.home.quickshell
-      m.home.mako
+      m.home.noctalia
       m.home.easyeffects
       m.home.rofi
-      m.home.wlogout
       m.home.stylix
       m.home.udiskie
       m.home.mime

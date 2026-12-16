@@ -14,7 +14,6 @@
           patches = (old.patches or []) ++ [./packages/patches/btop-gpu-empty-deque.patch];
         });
 
-        quickshell = inputs.quickshell.packages.${final.stdenv.hostPlatform.system}.default;
         claude-code = inputs.claude-code-nix.packages.${final.stdenv.hostPlatform.system}.default;
 
         # opencodereview — Alibaba's `ocr` review CLI (not in nixpkgs). The

@@ -30,7 +30,7 @@
       type = lib.types.path;
       readOnly = true;
       default = self + "/config";
-      description = "Path to non-nix assets (wallpapers, keyboard, quickshell QML)";
+      description = "Path to non-nix assets (wallpapers, keyboard, Noctalia settings)";
     };
 
     # Fleet addressing SSOT (RFC 2026-06-29 P1). Define each host once here;

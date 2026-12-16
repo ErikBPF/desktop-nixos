@@ -1,10 +1,15 @@
 _: {
-  flake.modules.home.hypridle = _: {
+  flake.modules.home.hypridle = {
+    config,
+    pkgs,
+    ...
+  }: {
     services.hypridle = {
       enable = true;
       settings = {
         general = {
-          lock_cmd = "pidof hyprlock || hyprlock";
+          # Keep an active locker alive when Home Manager restarts Hypridle.
+          lock_cmd = "pidof hyprlock || ${pkgs.systemd}/bin/systemd-run --user --unit=hyprlock --collect --service-type=exec ${config.programs.hyprlock.package}/bin/hyprlock";
           before_sleep_cmd = "loginctl lock-session";
           after_sleep_cmd = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
         };
@@ -16,7 +21,7 @@ _: {
           {
             timeout = 330;
             on-timeout = "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'";
-            on-resume = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })' && brightnessctl -r && sleep 1 && ~/.config/quickshell/scripts/qs_manager.sh refresh";
+            on-resume = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
           }
         ];
       };

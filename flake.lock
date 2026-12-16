@@ -4700,26 +4700,6 @@
         "url": "https://github.com/quickshell-mirror/quickshell"
       }
     },
-    "quickshell_3": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1792651682,
-        "narHash": "sha256-TiCGqLMpNIy7FERewgfKVluPsLVF96uc6x6xwZnMjdQ=",
-        "ref": "refs/heads/master",
-        "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
-        "revCount": 879,
-        "type": "git",
-        "url": "https://github.com/quickshell-mirror/quickshell"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://github.com/quickshell-mirror/quickshell"
-      }
-    },
     "root": {
       "inputs": {
         "buzz-flake": "buzz-flake",
@@ -4752,7 +4732,6 @@
         "opencode-tui": "opencode-tui_3",
         "pi": "pi",
         "ponytail": "ponytail_3",
-        "quickshell": "quickshell_3",
         "sops-nix": "sops-nix_3",
         "stylix": "stylix_3"
       }

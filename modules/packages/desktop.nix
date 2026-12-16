@@ -18,11 +18,9 @@ _: {
     environment.systemPackages = with pkgs; [
       # --- Hyprland Desktop ---
       hyprland
-      quickshell
       hyprshot
       hyprpicker
       hyprsunset
-      awww
       brightnessctl
       pamixer
       playerctl

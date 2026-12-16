@@ -5,7 +5,8 @@ HYPRLAND = Path("modules/desktop/hyprland.nix").read_text()
 
 
 def test_default_apps_are_batched_by_monitor():
-    assert 'hl.exec_cmd("systemctl --user restart quickshell")' not in HYPRLAND
+    assert "quickshell" not in HYPRLAND
+    assert 'hl.exec_cmd("systemctl --user restart noctalia")' not in HYPRLAND
     assert 'browser .. " --restore-last-session", { workspace = 1 }' in HYPRLAND
     assert '"sleep 2; " .. teamsApp, { workspace = 10 }' in HYPRLAND
     assert '"sleep 2; discord", { workspace = 10 }' in HYPRLAND
