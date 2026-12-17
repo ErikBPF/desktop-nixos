@@ -5,6 +5,11 @@ _: {
       wants = ["vault-agent.service"];
     };
 
+    # Remove the persisted Strata probe file left by the retired timer.
+    systemd.tmpfiles.rules = [
+      "R /var/lib/node-exporter-textfile/strata_chat.prom"
+    ];
+
     environment.etc."alloy/discovery-apps.alloy".text = ''
       prometheus.scrape "adguard" {
         targets = [{
@@ -85,48 +90,5 @@ _: {
         scrape_interval = "30s"
       }
     '';
-
-    # Flash Next exposes JSON at /metrics, not Prometheus text. Probe its /health
-    # endpoint and publish a textfile metric through the fleet's existing
-    # prometheus.exporter.unix textfile collector instead of scraping JSON.
-    systemd.services.strata-flash-next-health-probe = {
-      description = "Export Orion Strata Flash Next health as textfile metrics";
-      serviceConfig = {
-        Type = "oneshot";
-        NoNewPrivileges = true;
-        PrivateTmp = true;
-        ProtectHome = true;
-        ExecStart = pkgs.writeShellScript "strata-flash-next-health-probe" ''
-          set -eu
-          healthy=0
-          if body=$(${pkgs.curl}/bin/curl -fsS -m 10 http://100.72.85.73:8080/health) &&
-            ${pkgs.jq}/bin/jq -e 'type == "object" and .status == "ok" and .service == "strata" and .loaded == true' <<< "$body" >/dev/null 2>&1; then
-            healthy=1
-          fi
-          probed_at=$(${pkgs.coreutils}/bin/date +%s)
-          d=/var/lib/node-exporter-textfile
-          tmp=$(${pkgs.coreutils}/bin/mktemp "$d/.strata_chat.XXXXXX")
-          trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
-          {
-            echo "# HELP strata_chat_health 1 when Orion Strata Flash Next reports ok with a loaded model, 0 otherwise."
-            echo "# TYPE strata_chat_health gauge"
-            echo "strata_chat_health $healthy"
-            echo "# HELP strata_chat_health_probe_timestamp_seconds Unix timestamp of the latest Strata health probe."
-            echo "# TYPE strata_chat_health_probe_timestamp_seconds gauge"
-            echo "strata_chat_health_probe_timestamp_seconds $probed_at"
-          } > "$tmp"
-          ${pkgs.coreutils}/bin/chmod 0644 "$tmp"
-          ${pkgs.coreutils}/bin/mv "$tmp" "$d/strata_chat.prom"
-        '';
-      };
-    };
-
-    systemd.timers.strata-flash-next-health-probe = {
-      wantedBy = ["timers.target"];
-      timerConfig = {
-        OnBootSec = "2m";
-        OnUnitActiveSec = "30s";
-      };
-    };
   };
 }

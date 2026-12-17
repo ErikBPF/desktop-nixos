@@ -40,13 +40,22 @@ def test_discovery_alloy_replaces_remote_federation_scrapes():
     assert "nvidia-gpu" not in config
 
 
-def test_discovery_exports_strata_flash_next_health():
+def test_discovery_no_longer_exports_removed_strata_health():
     config = (ROOT / "modules/hosts/discovery/monitoring.nix").read_text()
 
-    assert "strata-flash-next-health-probe" in config
-    assert "http://100.72.85.73:8080/health" in config
-    assert "strata_chat_health" in config
-    assert "/var/lib/node-exporter-textfile" in config
+    assert "strata-flash-next-health-probe" not in config
+    assert "http://100.72.85.73:8080/health" not in config
+    assert "strata_chat_health" not in config
+    assert 'R /var/lib/node-exporter-textfile/strata_chat.prom' in config
+
+
+def test_orion_retirement_recipe_stops_running_strata():
+    recipes = (ROOT / "just/orion.just").read_text()
+
+    assert "retire-orion-strata:" in recipes
+    assert "restart-orion-flash-next:" not in recipes
+    assert "systemctl --user stop strata-flash-next.service" in recipes
+    assert "podman stop --ignore strata-flash-next" in recipes
 
 
 def test_kepler_alloy_scrapes_its_local_postgres_exporter():
