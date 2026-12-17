@@ -239,3 +239,33 @@ def test_snapshot_review_is_scoped_to_exact_repo_blob_and_span():
         assert not reviewed(repo, "0" * 64, span)
         assert not reviewed(repo, blob, "other " + span.split(" ", 1)[1])
         assert not reviewed(repo, blob, span + "0")
+
+
+def test_historical_review_never_applies_to_snapshots(tmp_path):
+    import hashlib
+    import runpy
+
+    scanner = runpy.run_path(str(SCRIPT))
+    matches = scanner.get("HISTORY_SPANS", set())
+    assert ("desktop-nixos", "0bb76adb25d3ef2b4ed717601fb0fa3c8de5ead10ee60a083d176f56b4afe59d",
+            "discord-client-id 107 10 107 53") in matches
+    blob = b"historical test fixture"
+    (tmp_path / "0").write_bytes(blob)
+    span = "generic-api-key 1 1 1 5"
+    matches.add(("servarr", hashlib.sha256(blob).hexdigest(), span))
+    report = {"staged": 1, "repository": "servarr", "mode": "history"}
+
+    def check(expected, location=span):
+        scanner["summarize_matches"](report, tmp_path, 10, f"/snapshot/0 {location}\n")
+        assert (report["matches"], report["reviewed"], report["findings"]) == (1, expected, 1 - expected)
+
+    check(1)
+    check(0, span.replace("5", "6"))
+    check(0, span.replace("generic-api-key", "other"))
+    report["mode"] = "gitleaks"
+    check(0)
+    report.update(mode="history", repository="homelab-iac")
+    check(0)
+    report["repository"] = "servarr"
+    (tmp_path / "0").write_bytes(blob + b"!")
+    check(0)

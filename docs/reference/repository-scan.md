@@ -54,6 +54,10 @@ to the identical blob and span in history too. It never transfers to an
 edited version of the file. This local classification leaves CI, ClamAV and
 all scanned bytes unchanged.
 
+[Historical review](../behaviors/security-observation/history-review.md) adds
+credit only in history mode. A reviewed historical blob returning to a daily
+snapshot is still evaluated under the snapshot rules.
+
 Inspect outcome and findings separately. A complete ClamAV scan can have
 findings. Only complete results populate last_complete (Unix seconds).
 An unchanged delta supplies no new scan timestamp. Keep prior complete

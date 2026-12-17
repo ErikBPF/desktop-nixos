@@ -134,6 +134,87 @@ REVIEWED_SPANS = {
 }
 
 
+# Earlier blob versions reviewed separately. A return to the current tree
+# must still surface in snapshot reports, even for these exact bytes.
+HISTORY_SPANS = {
+    ("desktop-nixos", "11708ec8f2d118955aac756bf0ab28f755200e4ce3ce34b6197872770b97e41e", "discord-client-id 105 10 105 53"),
+    ("desktop-nixos", "6b82bb76432ab2c96a4cfc0a60c2c39ab2f7e9b742ed9db609e58bda89d3990e", "discord-client-id 105 10 105 53"),
+    ("desktop-nixos", "887d538cf2f3da199bb8b1489b69a039e543d4ef8a845c7e07008af4c0d4c37e", "discord-client-id 105 10 105 53"),
+    ("desktop-nixos", "994ae84aea96fa36b1e1cfad240b629860559ce7d6d058451ad4ca36284cca31", "discord-client-id 105 10 105 53"),
+    ("desktop-nixos", "1ce41d44ca9d28dc3698c56878343e3a9f7203152b44e12ac4c8d6b255cc0591", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "3d03079bc0d5cf82dd7a1783f8100a4f762f0fa876559bf47a1a46c11e320675", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "402323bba635fd374f90635ac2b6d4492c491be5f85cd6e4b356e1cbb8b018a6", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "6589e1baaa4e29aae22f0e5c6cc9bf2d85810431f9b2a6bdafa284e085955f13", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "a3cbac269d5754064480ae79304e41c6c15f15ef36e81bd5dbb8326be30c8850", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "dee39072f3e40a3a60babca6de2148163518fe958ece8c664b46308e0da72893", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "e9827ebfab9054b214cab6c18dd99a664a5db925d66091b18d9c78faaf5b0e46", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "f989c5afd2a33b28e145da8ce46c6ce7ec1fef7732358667f269ad01a2769014", "discord-client-id 106 10 106 53"),
+    ("desktop-nixos", "0bb76adb25d3ef2b4ed717601fb0fa3c8de5ead10ee60a083d176f56b4afe59d", "discord-client-id 107 10 107 53"),
+    ("desktop-nixos", "99e3b2bb072f30ef10c8838f348419437e6656a83cdceb2b3b821fdbf391e490", "discord-client-id 107 10 107 53"),
+    ("desktop-nixos", "79c2a7d52c245186d58c0c4c1eefdae1a5f56e7939e3b8dad49bf73e16a28a55", "discord-client-id 114 10 114 53"),
+    ("desktop-nixos", "ed64e82df3ab79e8e580371b603a1dfacc8e3f69195d85295fcb59873fa3e428", "discord-client-id 115 10 115 53"),
+    ("desktop-nixos", "a471e075730b0aa012226bcbffe19bd52a2dcdec47d33e9759137dfacaca83a4", "discord-client-id 88 8 88 68"),
+    ("desktop-nixos", "a9f6757d97bc7914814ec2d49e5409bdf7132628552f47ff472cc3363393d5a0", "discord-client-id 89 10 89 53"),
+    ("desktop-nixos", "c3870ab785b1d31471baa699b89bb22a1debd0f2608030953d4ccae4adad5861", "discord-client-id 94 10 94 53"),
+    ("desktop-nixos", "4524b63bf1fb0589ceffe7b49dead41e79a519b95d9b7716ead6193be0ef2ddd", "discord-client-id 99 10 99 53"),
+    ("desktop-nixos", "65d898e33be8fd4d9c03265ca854eb0451a6d2ad5aff8811e68c89cc10d0d1bc", "generic-api-key 13 2 13 76"),
+    ("desktop-nixos", "da655c0648fbb33355f61d4d68d39b34db0e04d5977c38a6d68bc05cd7e85326", "generic-api-key 13 2 13 76"),
+    ("desktop-nixos", "882320e812fdf07856b7781bb04ce9fb7f384d571870efd6e8bf6b041c789dfd", "generic-api-key 15 10 15 55"),
+    ("desktop-nixos", "d1dd6976773b275e0c7ca58e49a7c66390fac8ba4083be9145273c1f53de7eea", "generic-api-key 15 10 15 55"),
+    ("desktop-nixos", "774d2028f04351db0af030a108e866fbf3d06d49607105a97f8e3e1f60b553b9", "generic-api-key 18 10 18 55"),
+    ("desktop-nixos", "1d3ea83cdba75e9d5e7d5a296d5f5e4f2a23eb30172af849714f7b7e8e4db68c", "generic-api-key 52 45 52 85"),
+    ("desktop-nixos", "f1af9523ca06763040bbbba8cc124309c32f7a6ec0995f8d566ef1f871f306d9", "generic-api-key 52 45 52 85"),
+    ("desktop-nixos", "4b8aeceb248e70a145d705205b0d8a2bdfb960e9966216501e6d5928a7f1932f", "generic-api-key 55 45 55 85"),
+    ("desktop-nixos", "fb1f73f7abc11aa747955684112016ff49b134dced07faead5ffbc1a2545d41f", "generic-api-key 55 45 55 85"),
+    ("desktop-nixos", "27c95569aaa8f0019d48f65e519c90677e318bcc50e6b894d9eed98d0816334b", "generic-api-key 56 45 56 85"),
+    ("desktop-nixos", "3973e01fc936e2867b4dc8c0b87c00cac67784d83d7b4081c8a5b5bc7074d792", "generic-api-key 56 45 56 85"),
+    ("desktop-nixos", "a54e05612fb10ce6f134c2bb50d53b885ae9e2405d5e8a7edd133c13d449e339", "generic-api-key 56 45 56 85"),
+    ("desktop-nixos", "f5e2edcae9c72147b7bb9552e6651a16a73dd67e5c9c7dfa47d0299098033e9c", "generic-api-key 585 11 585 77"),
+    ("desktop-nixos", "c54c0ea1600ed53e963db4e0dc51e2ae800527127f59f54c38a99871421c3f62", "private-key 326 15 328 39"),
+    ("desktop-nixos", "2245d933de35707e10e1ff12d5b720e8111c373b8c063fef2dcdce9458c41197", "private-key 328 15 330 39"),
+    ("desktop-nixos", "6f3710ffb52cc84e2d610630dc4336d3a1b487ac75d377e10e965a211acb1227", "private-key 345 15 347 39"),
+    ("desktop-nixos", "d17f9a1a385c92269226191ece44b71c13855bca1ab348c5a76443b22bd29eab", "private-key 345 15 347 39"),
+    ("desktop-nixos", "e85cc129839144d6020aff66a1033b85080f3de5fa84f46b52a24102c8dc4a70", "private-key 345 15 347 39"),
+    ("desktop-nixos", "1964f34dfd7078afdc14e4c049df62aef3229e5a370f3a210933b8a06dec498b", "private-key 351 15 353 39"),
+    ("desktop-nixos", "3b2d624f66e25d8ee1639c11e31703d51663c8c7d0137b1b1654c7ae1de1d6a8", "private-key 351 15 353 39"),
+    ("desktop-nixos", "aa7c4f4eac185477d8cca4e2a3a0ed405a32a20297926ca19f0622094d672eae", "private-key 351 15 353 39"),
+    ("desktop-nixos", "e9b9e8adf1f8bbc895edd27fa8cdae6cee2f54851dc014ffaeaea9b8b62f99f0", "private-key 351 15 353 39"),
+    ("desktop-nixos", "347711fdb143d34ff1ccbe34cf1afe463f8b6d6228967e82e241370ba01610ec", "private-key 386 15 388 39"),
+    ("desktop-nixos", "5be860d829188cfaabeb04abd26a21cbd2bd4390c3ec92334e6803436a7483fc", "private-key 387 15 389 39"),
+    ("desktop-nixos", "c4622def4f34a550854465550071c768a91b5bce7bf992a8cbecd5b5ef38b4a8", "private-key 387 15 389 39"),
+    ("desktop-nixos", "bf6eb249388c95425abc9c3df50097fb4491493617a2ccab45aa12b6d1777ced", "private-key 394 15 396 39"),
+    ("desktop-nixos", "8a49f9c2c12a07450e07cb57b8821739b6194246fe5fb6a1445777ed13f76edc", "private-key 399 15 401 39"),
+    ("desktop-nixos", "c7a375addb1ca5deac99f6c51486b632cb82b2319817d0d5365f71401f290811", "private-key 399 15 401 39"),
+    ("homelab-iac", "00f3d0dc1a9cd0f65d4ad9f6343cd3aeb1849ec86f760265f025a6703757cced", "generic-api-key 178 43 178 94"),
+    ("homelab-iac", "5d4a31f2d72354df8606a7c2d7eb9175813069b176ed5e710ec0d6eb871324a8", "generic-api-key 178 43 178 94"),
+    ("homelab-iac", "22377da3c1844cc4948278d3fb4278beb7f44fba0444edd6de5f3ad727f4c513", "generic-api-key 7 5 7 72"),
+    ("homelab-iac", "2619c7627b9a4a3ed38d804e660aa32eddb8ce8e6323a232d24605efd7a509b3", "generic-api-key 7 5 7 72"),
+    ("homelab-iac", "3a363f503b1a22efdcf0e445f939b2b5f51eb7347eff70be95571ac66bb5ed65", "generic-api-key 7 5 7 72"),
+    ("servarr", "1842dabdbc25607789b07ed4148d135d1a1d409fbc5af07d92d8513c04e31361", "curl-auth-user 68 29 68 66"),
+    ("servarr", "42b52661e2170c3aa01ef50dfceb27941a635aa5c657251c9605305277dee8b5", "curl-auth-user 68 29 68 66"),
+    ("servarr", "620d56a8e8e801ed5f8319538323d1cd02810612015eff7e40d14622514ad6df", "curl-auth-user 68 29 68 66"),
+    ("servarr", "c979579c7cf687c15f870bc976aec93f1305d7cc034837072f4a241e68c5dd7a", "curl-auth-user 68 29 68 66"),
+    ("servarr", "cf9cd082965b5ddfef1c54c3dff7e9321d9b23327a064bb01d7ab9d5fe7c720f", "curl-auth-user 68 29 68 66"),
+    ("servarr", "d587b1b8f2f84d2504e31b723db17e60031eab3e35bca7c301e9634e591120fe", "curl-auth-user 68 29 68 66"),
+    ("servarr", "120d30f530bf84976efe2ce211291d8bfbbe0be402d86ced982c8ff7e4f2ae5b", "curl-auth-user 69 29 69 66"),
+    ("servarr", "d413b83aab3fb9ba38e849ec1acadc1f7f807bba797b5e150f3d12e5edb174ed", "curl-auth-user 69 29 69 66"),
+    ("servarr", "21e1fdaa99b7ee01d100f2a3d02639e8051b393db080942642469aa72a0f5400", "curl-auth-user 82 29 82 66"),
+    ("servarr", "49d0ce31dd3d0d748f8fb16cf56270d10a68a47938a11183dd73c1a4cf8138d4", "curl-auth-user 82 29 82 66"),
+    ("servarr", "5522dd2ee9960fce5717ad751fa7214bbb7e3776f7cea9ec279a66164fc08308", "curl-auth-user 82 29 82 66"),
+    ("servarr", "59e1abf55d5a07220e1bbfabe9c6f40f91c70b924f80f94ae90be6f726bf88ce", "curl-auth-user 82 29 82 66"),
+    ("servarr", "c811597ebb0533f96df1eb77b2bc04cbaef3082c82a79267b882997acefa7736", "curl-auth-user 82 29 82 66"),
+    ("servarr", "d8d2ac7851d89f23a956580a422c3e4cd6ce9ebc7ad2cf97c3113e09117e4236", "curl-auth-user 82 29 82 66"),
+    ("servarr", "f552c9545864bdc3e506111f877344acfdc9ece8d7d620368477b88750ce6bf8", "curl-auth-user 82 29 82 66"),
+    ("servarr", "1af2f11d8a0b8b5722359d0e74e8e839d64e8c7ea6de33c0e75378cd9b92cc41", "discord-client-id 79 10 79 49"),
+    ("servarr", "deef6217833d37e5d014df1d072244a6f7cc6895d1ba5fe732c4aba6bf58cc98", "discord-client-id 79 10 79 49"),
+    ("servarr", "034069c4a3defe126535767d558291aa838e2727128fbcf8608dcbc89f1b7bc5", "discord-client-id 87 10 87 49"),
+    ("servarr", "2937ff045df44ac745eaf87837643cc48404bf50f655be8ca9aa33fa1c800c73", "discord-client-id 87 10 87 49"),
+    ("servarr", "e2c1e9af2feb9be72602c8547c3d05696d9a5fb16064b42e0679ad5350ea3707", "discord-client-id 87 10 87 49"),
+    ("servarr", "169cf88b28ac7a1b58448ba5a434a656a1a80541a114aa5cf29437956146d436", "private-key 1129 682 1129 798"),
+    ("servarr", "169cf88b28ac7a1b58448ba5a434a656a1a80541a114aa5cf29437956146d436", "private-key 1129 800 1129 900"),
+}
+
+
 def reviewed_match(repository, digest, span):
     if repository == "servarr" and digest in COSMO_LINES:
         line = COSMO_LINES[digest]
@@ -154,7 +235,10 @@ def summarize_matches(report, directory, code, output):
         index, span = match.groups()
         if index not in digests:
             digests[index] = hashlib.sha256((directory / index).read_bytes()).hexdigest()
-        if not reviewed_match(report["repository"], digests[index], span):
+        key = (report["repository"], digests[index], span)
+        if report.get("mode") == "history" and key in HISTORY_SPANS:
+            continue
+        if not reviewed_match(*key):
             unreviewed.append(f"{digests[index]} {span}")
     # One order-independent aggregate for the private receipt. No matched text.
     identity = hashlib.sha256("\n".join(sorted(unreviewed)).encode()).hexdigest()
