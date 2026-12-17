@@ -32,9 +32,9 @@ class ComputeFolders(unittest.TestCase):
                 self.assertEqual(remote["path"], f"/fast/compute/erik/{label}/")
                 self.assertEqual(local["path"], f"/home/erik/{label}/")
                 self.assertEqual(remote["devices"], ["endeavour"])
-                self.assertEqual(set(local["devices"]), {"discovery", "pathfinder", "orion", "kepler"})
+                self.assertEqual(set(local["devices"]), {"discovery", "pathfinder", "kepler"})
         self.assertNotIn("kepler", self.hosts["endeavour"]["folders"]["xbwsp-zwvsr"]["devices"])
-        self.assertEqual(self.hosts["kepler"]["folders"]["tofu-state"]["devices"], ["discovery", "orion"])
+        self.assertEqual(self.hosts["kepler"]["folders"]["tofu-state"]["devices"], ["discovery"])
 
     def test_pool_creation_and_daemon_are_mount_guarded(self):
         host = self.hosts["kepler"]

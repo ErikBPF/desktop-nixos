@@ -21,7 +21,6 @@ in {
       m.nixos.systemd-boot-counting
       m.nixos.orion-hardware
       m.nixos.orion-networking
-      m.nixos.orion-syncthing
       # desktop-ish concerns orion needs without the full profile-desktop:
       # qwerty-fr layout, steam-hardware udev (jovian), rootless podman,
       # udisks2/gvfs for removable media on the HTPC
@@ -52,6 +51,20 @@ in {
       m.nixos.sccache-cache
       m.nixos.orion-wazuh-agent
     ];
+
+    # Retire only the managed ignore symlinks left by the removed module.
+    system.activationScripts.retireSyncthingIgnoreLinks = {
+      deps = ["users"];
+      text = ''
+        ${pkgs.util-linux}/bin/runuser -u ${config.username} -- \
+          ${pkgs.coreutils}/bin/env PATH=${pkgs.coreutils}/bin \
+          ${pkgs.bash}/bin/bash ${../../../scripts/retire-syncthing-stignore.sh} \
+          "/home/${config.username}/Downloads/.stignore" stignore \
+          "/home/${config.username}/Documents/.stignore" syncthing-orion-ignore \
+          "/home/${config.username}/.kube/.stignore" stignore \
+          "/home/${config.username}/tofu-state-backup/.stignore" stignore-sync-all
+      '';
+    };
 
     # Fleet default (modules/services/logrotate.nix) caps the journal at 50M,
     # which rotated away the 03:00 nix-cache-builder failure before it could be

@@ -41,7 +41,7 @@ diagnose-apollo-worklab:
     printf '%s\n' "${failed:-none}"
     test -z "$failed"
     echo ':: critical units'
-    sudo -n systemctl is-active alloy.service syncthing.service
+    sudo -n systemctl is-active alloy.service
     echo ':: work sessions'
     systemctl --user is-active \
       herdr-session-homelab.service herdr-session-dataplatform.service

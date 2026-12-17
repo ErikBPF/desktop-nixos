@@ -224,7 +224,7 @@ verify-orion-esp:
       test -f /home/erik/Documents/erik/desktop-nixos/flake.nix
       test -f /home/erik/Documents/erik/ha-agent/kaggle/out-qwen9b/gguf/model.safetensors-00002-of-00004.safetensors
       echo ":: core services"
-      systemctl is-active home-manager-erik syncthing apparmor nix-serve
+      systemctl is-active home-manager-erik apparmor nix-serve
       curl --fail --silent --show-error http://127.0.0.1:5000/nix-cache-info
       tailscale status --peers=false
       echo ":: failed units"

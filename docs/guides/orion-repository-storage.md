@@ -4,6 +4,9 @@
 [homelab proposal](https://github.com/ErikBPF/homelab/blob/main/docs/proposals/2026-09-07-orion-apollo-development-stability.md).
 Staging on 2026-09-07 passed checksum comparisons for all 21 personal repos;
 nine missing Git repositories were initialized and all 28 sister links matched.
+Syncthing was retired from Orion and Apollo on 2026-12-17; the selected
+repositories remain local bind mounts under `/projects/workspaces/erik`, and
+the Syncthing cutover steps below are historical.
 
 The 21 personal repositories listed in `modules/hosts/orion/workspace-storage.nix`
 live under `/projects/workspaces/erik`. Bind mounts retain their existing
@@ -61,28 +64,8 @@ original files.
 
 ## Retained legacy directories
 
-Orion Documents adds `modules/common/stignore-orion-retained` to the shared
-ignore rules. Its 41 exact rooted exclusions cover 923 directory deletions
-blocked by ignored local files on 2026-09-07. Each root was verified as globally
-deleted and locally present before exclusion. Files remain in place, including
-local Git history and artifacts; these paths no longer receive or send changes.
-Five exclusions are narrow subdirectories inside otherwise active work repos.
-The homelab/dataplatform umbrellas and other sister repo paths remain in scope.
-Apollo and Orion's other folders keep their existing filters.
-
-Use `/path` without a trailing slash to match the directory itself and its
-children. Never use `(?d)` to silence these errors: it permits removal of ignored
-files. See [Syncthing's ignore semantics](https://docs.syncthing.net/users/ignoring.html).
-Before adding or removing an exclusion, inspect both the live global index and
-retained local files. Reintroducing a globally deleted path can resume deletion;
-copy/reconcile any wanted files outside that tombstoned path first.
-
-Deploy with the verification and `just switch-orion` sequence above. Changes to
-any declared ignore file restart Syncthing after tmpfiles installs its symlink.
-This is necessary because Syncthing caches rules by modification time, while Nix
-store files have a fixed timestamp; a scan alone can retain the previous rules.
-The existing index survives the restart. Request a Documents scan through the
-authenticated local API if needed, without resetting the index.
-Require an unpaused, idle folder with no pending items or errors; compare retained
-file metadata before/after and verify an active repo probe in both directions
-with Apollo, including deletion of the probe.
+Orion Documents previously added `modules/common/stignore-orion-retained` to
+the shared ignore rules. Its 41 exact rooted exclusions covered 923 directory
+deletions blocked by ignored local files on 2026-09-07. Files remain in place,
+including local Git history and artifacts. Syncthing and its ignore rules are
+retired on Orion and Apollo.

@@ -46,12 +46,10 @@
   };
 
   # Per-host topology. `devices` are the peers this host connects to;
-  # `shareWith` (defaults to `devices`) are the peers folders sync with —
-  # orion also knows kepler for the future /fast/models folder but does not
-  # share the user folders with it.
+  # `shareWith` (defaults to `devices`) are the peers folders sync with.
   hosts = {
     pathfinder = {
-      devices = ["discovery" "endeavour" "orion"];
+      devices = ["discovery" "endeavour"];
       folderPaths = {
         "ndykv-cjhly" = "/home/${u}/Downloads/";
         "ykxhp-khmz2" = "/home/${u}/Documents/";
@@ -61,39 +59,20 @@
     # Endeavour keeps the Syncthing identity the retired laptop used, so the
     # device-ID key is endeavour_id.
     endeavour = {
-      devices = ["discovery" "pathfinder" "orion" "kepler"];
-      shareWith = ["discovery" "pathfinder" "orion"];
+      devices = ["discovery" "pathfinder" "kepler"];
+      shareWith = ["discovery" "pathfinder"];
       folderPaths = {
         "ndykv-cjhly" = {
           path = "/home/${u}/Downloads/";
-          devices = ["discovery" "pathfinder" "orion" "kepler"];
+          devices = ["discovery" "pathfinder" "kepler"];
           syncAll = false;
         };
         "ykxhp-khmz2" = {
           path = "/home/${u}/Documents/";
-          devices = ["discovery" "pathfinder" "orion" "kepler"];
+          devices = ["discovery" "pathfinder" "kepler"];
           syncAll = false;
         };
         "xbwsp-zwvsr" = "/home/${u}/.kube/";
-      };
-    };
-    orion = {
-      devices = ["discovery" "endeavour" "pathfinder" "kepler" "apollo"];
-      shareWith = ["discovery" "endeavour" "pathfinder"];
-      folderPaths = {
-        "ndykv-cjhly" = "/home/${u}/Downloads/";
-        "ykxhp-khmz2" = {
-          path = "/home/${u}/Documents/";
-          syncAll = false;
-          devices = ["discovery" "endeavour" "pathfinder" "apollo"];
-          ignoreFile = ../common/stignore-orion-retained;
-        };
-        "xbwsp-zwvsr" = "/home/${u}/.kube/";
-        "tofu-state" = {
-          path = "/home/${u}/tofu-state-backup/";
-          devices = ["discovery" "kepler"];
-          versioning = stateVersioning;
-        };
       };
     };
     # discovery holds the fleet backup copies under ~/backup (note: kube,
@@ -101,24 +80,24 @@
     discovery = {
       # kepler is in `devices` (connection) but NOT `shareWith`: only the
       # tofu-state folder reaches it, the user backup folders do not.
-      devices = ["endeavour" "pathfinder" "orion" "kepler"];
-      shareWith = ["endeavour" "pathfinder" "orion"];
+      devices = ["endeavour" "pathfinder" "kepler"];
+      shareWith = ["endeavour" "pathfinder"];
       folderPaths = {
         "ndykv-cjhly" = "/home/${u}/backup/Downloads/";
         "ykxhp-khmz2" = "/home/${u}/backup/Documents/";
         "xbwsp-zwvsr" = "/home/${u}/backup/kube/";
         # OpenTofu state mirror (ciphertext) — discovery is the source of
-        # truth; orion + kepler hold off-host copies. Populated by the
+        # truth; kepler holds the off-host copy. Populated by the
         # seaweedfs-tfstate-mirror container (servarr).
         "tofu-state" = {
           path = "/home/${u}/tofu-state-export/";
-          devices = ["orion" "kepler"];
+          devices = ["kepler"];
         };
       };
     };
     # Independent user copies on Kepler's local SSD pool.
     kepler = {
-      devices = ["discovery" "orion" "endeavour"];
+      devices = ["discovery" "endeavour"];
       storageMount = "/fast";
       folderPaths = {
         "ndykv-cjhly" = {
@@ -133,20 +112,9 @@
         };
         "tofu-state" = {
           path = "/home/${u}/tofu-state-backup/";
-          devices = ["discovery" "orion"];
+          devices = ["discovery"];
           versioning = stateVersioning;
         };
-      };
-    };
-    # Keep repository working files on home; connect only to Orion.
-    apollo = {
-      devices = ["orion"];
-      folderPaths."ykxhp-khmz2" = {
-        path = "/home/${u}/Documents/";
-        devices = ["orion"];
-        syncAll = false;
-        ignoreFile = ../common/stignore-apollo-repositories;
-        versioning = stateVersioning;
       };
     };
   };
@@ -213,13 +181,10 @@
         # NixOS syncthing module uses the JSON API format, not XML:
         # XML rawListenAddresses → JSON API listenAddresses.
         options.listenAddresses = ["tcp://0.0.0.0:22000" "tcp://[::]:22000"];
-        devices = lib.genAttrs devices (peer:
-          {
-            id = deviceIDs."${peer}_id";
-            addresses = ["tcp://${peer}:22000" "dynamic"];
-          }
-          # One connection avoids index-handler churn during Apollo's first join.
-          // lib.optionalAttrs (name == "apollo") {numConnections = 1;});
+        devices = lib.genAttrs devices (peer: {
+          id = deviceIDs."${peer}_id";
+          addresses = ["tcp://${peer}:22000" "dynamic"];
+        });
         folders = lib.mapAttrs (id: f:
           {
             label = folderLabels.${id};

@@ -28,7 +28,7 @@ Feature: Apollo native work lab and host control plane
   Scenario: Diagnose the complete work lab without exposing secrets
     When the operator runs the Apollo work-lab diagnosis
     Then it reports host capacity and failed critical units
-    And it reports Herdr, Syncthing, and Orion cache health
+    And it reports Herdr and Orion cache health
     And it does not print credentials, private keys, tokens, or kubeconfig data
 
   Scenario: Use the canonical Orion cache path
@@ -42,26 +42,14 @@ Feature: Apollo native work lab and host control plane
     Then sudo does not prompt for a password
     And default coding-agent aliases do not bypass approval or sandbox controls
 
-  Scenario: Keep one writer for synchronized work
-    Given project folders have converged on Apollo
-    When Apollo becomes the remote-primary work host
-    Then Apollo is the only active writer for those synchronized folders
-    And Gemini is no longer a synchronization peer for those folders
-    And Endeavour retains a receive-only versioned mirror
-
-  Scenario: Refuse a seed that would fill temporary storage
-    Given Apollo still uses the 240 GB system RAID1 for work folders
-    When the selected folders cannot be seeded while leaving 20 percent free
-    Then the writer remains unchanged
-    And the cutover waits for a smaller folder set or the workload SSDs
-
-  Scenario: Keep mutable agent credentials local
-    When project folders synchronize between Apollo and Endeavour
-    Then Codex, Claude Code, and OpenCode mutable state is not synchronized
-    And credentials are not copied as project data
+  Scenario: Keep synchronized folders off Apollo and Orion
+    Given Syncthing is retired from Apollo and Orion
+    When Apollo and Orion configurations are evaluated
+    Then neither host declares the Syncthing module
+    And their working folders remain local to the host
 
   Scenario: Drop Gemini with its retired cluster
     Given Apollo has passed live cutover acceptance
     And Gemini's development container and its k3s cluster were retired on 2026-09-07
     Then no recipe, unit, or container definition targets Gemini
-    And Gemini does not run the primary Syncthing or Herdr duties
+    And Gemini does not run the primary Herdr duties
