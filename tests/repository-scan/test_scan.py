@@ -224,3 +224,18 @@ def test_review_never_hides_neighboring_findings(tmp_path, monkeypatch):
     for code, output in [(10, ""), (0, known), (10, "malformed"), (10, known.replace("/0", "/1"))]:
         with pytest.raises(ValueError):
             summarize(report, tmp_path, code, output)
+
+
+def test_snapshot_review_is_scoped_to_exact_repo_blob_and_span():
+    import runpy
+
+    scanner = runpy.run_path(str(SCRIPT))
+    reviewed = scanner["reviewed_match"]
+    digest = "4bd23d11c25a3f1e1b6a8fbbd7991183476b8f6b5613dc1ab57d0eea6324f570"
+    assert reviewed("desktop-nixos", digest, "discord-client-id 106 10 106 53")
+    for (repo, blob), span in scanner["REVIEWED_SPANS"].items():
+        assert reviewed(repo, blob, span)
+        assert not reviewed("homelab-gitops", blob, span)
+        assert not reviewed(repo, "0" * 64, span)
+        assert not reviewed(repo, blob, "other " + span.split(" ", 1)[1])
+        assert not reviewed(repo, blob, span + "0")
