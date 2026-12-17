@@ -57,3 +57,11 @@ Verify offline boot and a real outage on each client before removing any SDK or 
 A second review found that Git could hide untracked work. With `status.showUntrackedFiles=no`, both the source warning and destination dirty report failed in a disposable test. Both commands now explicitly include untracked files in status without naming them. The regression passed and preparation still copied only commits.
 
 Review also reproduced a nested repository masking the fallback worktree that contains it. The wrappers now check every enclosing checkout before contacting a service. The innermost repository still determines routing for ordinary worktrees.
+
+### Fallback clone verification · December 16
+
+Endeavour's first two fallback clones passed `desktop-workspaces check-local` but failed `git fsck --connectivity-only`. Git 2.56.1 left a dangling `refs/remotes/origin/HEAD` when preparation removed its temporary remote. The disposable preparation test reproduced the failure. Clearing the remote's default branch before removing the remote passed the test for both an ordinary branch and a detached checkout.
+
+Preparation still skips existing destinations. Both newly created Endeavour clones passed connectivity checks after clearing only the dangling symbolic references. Their source commits matched and their worktrees stayed clean. These checks do not establish that dependencies are cached for offline builds.
+
+Disposable copies of both clones accepted a file edit and a commit with Git network transports disabled. Both laptop dry builds passed. The broader workspace and GitHub routing suites hit a full Orion store, then passed with one local test build job (57 tests and 87 subtests). No laptop switched generations for this repair.

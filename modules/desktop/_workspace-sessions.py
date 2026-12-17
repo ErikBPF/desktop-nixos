@@ -98,6 +98,8 @@ def seed_checkout(source, target):
         # Git guesses a branch when a detached HEAD coincides with its tip.
         if detached:
             git("-C", tmp, "checkout", "--detach", "HEAD")
+        # Git 2.56 can leave a dangling origin/HEAD after removing the remote.
+        git("-C", tmp, "remote", "set-head", "origin", "--delete")
         git("-C", tmp, "remote", "remove", "origin")
         if checkout_head(Path(tmp)) != head:
             raise ValueError(f"Source revision changed during preparation: {source}")
