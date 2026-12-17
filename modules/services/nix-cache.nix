@@ -15,8 +15,16 @@
     # The signing private key is managed by sops-nix.
     sops.secrets.nix_cache_signing_key = {
       sopsFile = self + "/secrets/sops/secrets.yaml";
+      owner = "root";
+      group = "root";
       mode = "0400";
     };
+
+    # The trustless ssh-ng builder forwards store operations to the root system
+    # daemon, which signs locally-built paths with this key. Outputs returned to
+    # clients then carry the `orion` signature and remain valid inputs for later
+    # remote builds even after GC removes the path from this host's store.
+    nix.settings.secret-key-files = [config.sops.secrets.nix_cache_signing_key.path];
 
     services.nix-serve = {
       enable = true;

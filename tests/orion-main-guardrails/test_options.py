@@ -34,6 +34,10 @@ OPTIONS = """c: {
       package = c.services.nix-serve.package.outPath;
       wantedBy = c.systemd.services.nix-serve.wantedBy;
     };
+    signing = {
+      inherit (c.sops.secrets.nix_cache_signing_key) path owner group mode;
+      secretKeyFiles = c.nix.settings.secret-key-files or [];
+    };
     wol = {
       inherit (c.systemd.services.orion-wol) enable wantedBy after serviceConfig;
     };
@@ -94,7 +98,7 @@ class OrionMainGuardrailsOptions(unittest.TestCase):
         ))
         preserved = self.options["preserved"]
         for name, value in self.baseline["preserved"].items():
-            if name in {"cacheBuildScript", "cacheServing"}:
+            if name in {"cacheBuildScript", "cacheServing", "signing"}:
                 # Reshaped deliberately (per-host warm; nix-serve-ng unit
                 # instead of services.nix-serve); both are asserted explicitly
                 # below instead of against the old baseline.
@@ -128,6 +132,13 @@ class OrionMainGuardrailsOptions(unittest.TestCase):
         self.assertEqual(serving["port"], 5000)
         self.assertIn("nix-serve-ng", serving["package"])
         self.assertIn("nix_cache_signing_key", serving["secretKeyFile"])
+
+    def test_ssh_serve_builds_sign_local_outputs(self):
+        signing = self.options["preserved"]["signing"]
+        self.assertEqual(signing["owner"], "root")
+        self.assertEqual(signing["group"], "root")
+        self.assertEqual(signing["mode"], "0400")
+        self.assertIn(signing["path"], signing["secretKeyFiles"])
 
     def test_cache_build_has_native_resource_and_cancellation_bounds(self):
         builder = self.options["builder"]
