@@ -64,7 +64,6 @@ def test_apollo_diagnosis_checks_every_daily_health_boundary_without_secrets() -
         "systemctl --failed",
         'test -z "$failed"',
         "alloy.service",
-        "syncthing.service",
         "herdr-session-homelab.service",
         "herdr-session-dataplatform.service",
         "http://orion:5000/nix-cache-info",
@@ -188,21 +187,14 @@ def test_apollo_agent_defaults_do_not_bypass_approval() -> None:
         assert command not in apollo
 
 
-def test_apollo_syncthing_shares_selected_documents_with_orion() -> None:
+def test_apollo_and_orion_no_longer_ship_syncthing() -> None:
     topology = read("modules/services/syncthing-fleet.nix")
-    apollo = topology.split("    apollo = {", 1)[1].split("\n    };", 1)[0]
-    assert 'devices = ["orion"]' in apollo
-    assert 'path = "/home/${u}/Documents/"' in apollo
-    assert "stignore-apollo-repositories" in apollo
-    assert "versioning = stateVersioning" in apollo
+    assert "    apollo = {" not in topology
+    assert "    orion = {" not in topology
+    for host in ("apollo", "orion"):
+        config = read(f"modules/hosts/{host}/default.nix")
+        assert f"m.nixos.{host}-syncthing" not in config
+    assert not (ROOT / "modules/common/stignore-apollo-repositories").exists()
+    assert not (ROOT / "modules/common/stignore-orion-retained").exists()
     # Syncthing resolves includes relative to Documents, including /nix/store.
     assert "#include ${stignore}" not in topology
-    patterns = read("modules/common/stignore-apollo-repositories").splitlines()
-    assert patterns[-1] == "*"
-    for denied in (
-        "**/.env.*", "**/*.secrets.json", "**/worktrees", "**/.local",
-        "**/.codex", "**/.terragrunt-cache", "**/.devenv", "**/.storage",
-        "**/graphify-out", "**/.env-*",
-    ):
-        assert patterns.index(denied) < patterns.index("!/erik/homelab")
-    assert "!/nstech/dataplatform" in patterns

@@ -16,11 +16,12 @@ there is no blanket conflict ignore rule hiding future incidents.
 ## Capture and archive
 
 Use an isolated checkout outside Documents. Record the API folder paths and paused
-states on Apollo, Orion and Endeavour. Read API credentials only in memory. Pause all
-configured folders on these three hosts through the local authenticated API before
-cleanup; stop if another process is writing the conflict copies. Record current Git
-HEADs, canonical index hashes and non-conflict refs for affected checkouts, plus copies
-of any current working files that differ across hosts. Keep that evidence outside sync.
+states on the synchronized hosts (discovery, endeavour, kepler and pathfinder).
+Read API credentials only in memory. Pause all configured folders on every peer
+through the local authenticated API before cleanup; stop if another process is
+writing the conflict copies. Record current Git HEADs, canonical index hashes and
+non-conflict refs for affected checkouts, plus copies of any current working files
+that differ across hosts. Keep that evidence outside sync.
 
 The helper previews by default. `--apply` creates a new mode-0700 archive, copies and
 hash-verifies every selected regular conflict file, writes a metadata/hash manifest,
@@ -42,8 +43,8 @@ sudo python3 scripts/archive-syncthing-conflicts.py --archive "$ARCHIVE" \
 For a remote host, set `HOST`, `REMOTE_PYTHON` to its verified existing Nix-store
 Python interpreter, and `ARCHIVE` to a new path under
 `/var/lib/syncthing-conflict-recovery/`. Stream the reviewed source without editing
-remote code. Apollo has only Documents; Orion also includes Downloads, `.kube` and
-`/home/erik/tofu-state-backup` (append those three roots to its invocation):
+remote code. Append the host's configured folder roots (for example Downloads and
+`.kube`) to the invocation:
 
 ```sh
 ssh -p 2222 "erik@$HOST" "sudo '$REMOTE_PYTHON' - --archive '$ARCHIVE' /home/erik/Documents" \
@@ -62,13 +63,9 @@ blind restoration of old `.git` metadata can destroy newer history.
 
 Run the archive tests, ignore activation tests, lint/format/docs checks and affected
 host dry builds. Review activation previews. Merge source before deployment.
-Orion uses `just switch-orion`; Endeavour uses `just switch endeavour`. For Apollo,
-follow [targeted activation](apollo-repository-sync.md#targeted-apollo-activation):
-stage with `just deploy-rs-boot apollo`, install its generated Documents ignore link,
-and restart only Syncthing to load the filter. Preserve the existing updater override;
-no first-join reset, full live switch, VM restart or reboot belongs to this cleanup.
-Recheck pauses after any updater execution and keep folders paused until all three
-archives and current-file backups are verified.
+Endeavour uses `just switch endeavour`; other hosts use `just deploy-rs <host>`.
+Recheck pauses after any updater execution and keep folders paused until every
+archive and current-file backup is verified.
 
 Resume each folder to its captured paused state and request native scans; never use
 Override/Revert or reset the index. Verify loaded exclusions, no folder errors or needs,

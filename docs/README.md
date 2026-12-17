@@ -81,7 +81,6 @@ developer-tool changes and preserved runtime boundaries.
 | [`guides/obsidian.md`](guides/obsidian.md) | Obsidian + sync configuration for the desktop hosts. |
 | [`guides/install.md`](guides/install.md) | Host bootstrap walkthrough (nixos-anywhere / ISO paths). |
 | [`guides/yazi.md`](guides/yazi.md) | Nautilus/Yazi desktop workflow: launch shortcuts, GUI→Yazi keymap bridge, and path persistence. |
-| [`guides/apollo-repository-sync.md`](guides/apollo-repository-sync.md) | Selected Documents repo sync with Orion; guarded initial join. |
 | [`guides/syncthing-conflict-recovery.md`](guides/syncthing-conflict-recovery.md) | Verified conflict archives, Git preservation and runtime scope. |
 | [`guides/umbrella-sessions.md`](guides/umbrella-sessions.md) | `l1/l2` on Orion; `w1/w2` on Apollo. |
 | [`guides/orion-retirement-staging.md`](guides/orion-retirement-staging.md) | Encrypted Kepler archives, checksums and Gemini retirement. |

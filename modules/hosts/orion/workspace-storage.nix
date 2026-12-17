@@ -1,5 +1,5 @@
 # Selected personal repositories; Documents entry paths remain stable for
-# umbrella sessions and the existing Syncthing working-file share.
+# umbrella sessions.
 {lib, ...}: let
   repos = [
     "homelab"
@@ -32,6 +32,5 @@ in {
       fsType = "none";
       options = ["bind" "x-systemd.requires-mounts-for=/projects"];
     });
-    systemd.services.syncthing.unitConfig.RequiresMountsFor = map target repos;
   };
 }

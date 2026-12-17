@@ -2,7 +2,7 @@
 # (written by the seaweedfs-tfstate-mirror container) is one copy on discovery's
 # primary SSD; this snapshots it with restic onto a separate physical disk
 # (vault / sdb) for point-in-time history + integrity. Off-host redundancy is
-# handled separately by Syncthing replicating the same dir to orion + kepler.
+# handled separately by Syncthing replicating the same dir to kepler.
 {self, ...}: {
   flake.modules.nixos.restic-tofu-state = {
     config,

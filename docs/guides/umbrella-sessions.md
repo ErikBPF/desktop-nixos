@@ -93,11 +93,11 @@ current-window selection. See the [tmux manual](https://github.com/tmux/tmux/blo
 
 ## Git and Syncthing
 
-Keep Git history local to each clone. Syncthing may mirror unfinished files,
-with Orion writing personal sets and Apollo writing work sets. Do not open a
-secondary as a writer just because its files look synchronized: first stop the
-old writer, check convergence, preserve local dirty/staged/untracked work and
-unpublished refs, reconcile the Git base, then take over deliberately.
+Keep Git history local to each clone. Orion and Apollo working sets are local
+to their hosts because Syncthing is retired from both. Do not open a secondary
+as a writer just because its files copied from elsewhere: first preserve local
+dirty/staged/untracked work and unpublished refs, reconcile the Git base, then
+take over deliberately.
 
 Recovery mirrors outside active clones are the safer initial shape. Live
 single-writer worktree synchronization is also possible, but requires that

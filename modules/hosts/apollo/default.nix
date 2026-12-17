@@ -73,7 +73,6 @@ in {
       m.nixos.nix-index
       m.nixos.hermes-client
       m.nixos.opencode-client
-      m.nixos.apollo-syncthing
       m.nixos.kepler-nfs
       m.nixos.systemd-boot-counting
       m.nixos.apollo-hardware
@@ -86,6 +85,17 @@ in {
       m.nixos.power-desktop
       m.nixos.btrfs-snapshots
     ];
+
+    # Retire only the managed ignore symlink left by the removed module.
+    system.activationScripts.retireSyncthingIgnoreLinks = {
+      deps = ["users"];
+      text = ''
+        ${pkgs.util-linux}/bin/runuser -u ${config.username} -- \
+          ${pkgs.coreutils}/bin/env PATH=${pkgs.coreutils}/bin \
+          ${pkgs.bash}/bin/bash ${../../../scripts/retire-syncthing-stignore.sh} \
+          "/home/${config.username}/Documents/.stignore" syncthing-apollo-ignore
+      '';
+    };
 
     services.btrfs.autoScrub.enable = true;
     environment.systemPackages = [pkgs.stern pkgs.nvd];
