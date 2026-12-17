@@ -48,7 +48,11 @@ in the Orion benchmark. Delimiter-only controls reproduced both firmware hits.
 Changing the image name in a disposable copy removed the benchmark hit.
 Only these exact SHA-256 digests, rules and spans qualify for review credit
 under the Servarr label. Changed bytes or positions require fresh review.
-This local classification leaves CI, ClamAV and all scanned bytes unchanged.
+The [snapshot review](../behaviors/security-observation/snapshot-review.md)
+records eight further exact matches from December 17. Review credit applies
+to the identical blob and span in history too. It never transfers to an
+edited version of the file. This local classification leaves CI, ClamAV and
+all scanned bytes unchanged.
 
 Inspect outcome and findings separately. A complete ClamAV scan can have
 findings. Only complete results populate last_complete (Unix seconds).

@@ -111,15 +111,34 @@ COSMO_LINES = {
 }
 
 
+# Review credit applies only to these exact committed bytes and coordinates.
+REVIEWED_SPANS = {
+    # Podman image reference in the Orion benchmark
+    ("servarr", "4e8a02160f38c889e847654f75daf38fc8c9ab43bce5122f17e245d53b0e5a31"): "generic-api-key 6 35 6 70",
+    # Discord allowed user IDs
+    ("desktop-nixos", "4bd23d11c25a3f1e1b6a8fbbd7991183476b8f6b5613dc1ab57d0eea6324f570"): "discord-client-id 106 10 106 53",
+    # Kepler migration prerequisites in prose
+    ("desktop-nixos", "ef799497290401739014dcb288104faec4f9ae8b4f9861816d91724949624ea0"): "generic-api-key 56 45 56 85",
+    # Synthetic PEM delimiters around a non-key test string
+    ("desktop-nixos", "6b17ae85e0218e1a7dbcf9047e74e6ab31dcef4422098dbe4748d5a04c5fa8fc"): "private-key 399 15 401 39",
+    # Provider signing key fingerprint
+    ("homelab-iac", "8b398e60a893d03181beb48adfbc0302964a72ca5e2f2a38c7838e15b41ab268"): "generic-api-key 7 5 7 72",
+    # Authentik signing key object UUID
+    ("homelab-iac", "5be529950c34ad26f330d94eba4dfb12de10ccd17a1435a4f36c06892bbc3888"): "generic-api-key 36 4 36 70",
+    # Contract fixture for the same public UUID
+    ("homelab-iac", "c899dbf2f599ec136919038bb3bb5e0de8b308ef2aa5b29f824c4e02c523c402"): "generic-api-key 219 43 219 94",
+    # Discord allowed user IDs
+    ("servarr", "1f89701a5dcf935f8358b702e6c49eda09af4ba58d5737428e6d3f99eae5f494"): "discord-client-id 84 10 84 49",
+    # Guide with a placeholder authorization header
+    ("servarr", "d3716883db9fc21ab356c3100b7f2a40a1a68d80d5025921c369f57df47932ca"): "curl-auth-header 198 2 203 41",
+}
+
+
 def reviewed_match(repository, digest, span):
-    if repository != "servarr":
-        return False
-    if digest in COSMO_LINES:
+    if repository == "servarr" and digest in COSMO_LINES:
         line = COSMO_LINES[digest]
         return span in (f"private-key {line} 682 {line} 798", f"private-key {line} 800 {line} 900")
-    # The benchmark's client image tag is a Podman image reference.
-    return (digest == "4e8a02160f38c889e847654f75daf38fc8c9ab43bce5122f17e245d53b0e5a31"
-            and span == "generic-api-key 6 35 6 70")
+    return REVIEWED_SPANS.get((repository, digest)) == span
 
 
 def summarize_matches(report, directory, code, output):
