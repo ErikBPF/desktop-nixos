@@ -258,7 +258,7 @@ def compare_matches(path, receipt, name, cadence):
             "digest": old["digest"],
             "unreviewed": before,
         }
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    except (FileNotFoundError, ValueError, TypeError, KeyError, RecursionError):
         changed = 0
     receipt["change_timestamp_seconds"] = changed
 
@@ -268,7 +268,8 @@ def compare_matches(path, receipt, name, cadence):
         current = metrics(receipt, name, cadence)["unreviewed"]
         digest = result["unreviewed_set"]
         if (
-            receipt["remote"] != ("unknown" if name == "servarr" else "fetched")
+            receipt["outcome"] != "reported"
+            or receipt["remote"] != ("unknown" if name == "servarr" else "fetched")
             or not re.fullmatch("[0-9a-f]{64}", digest)
             or not complete_stage(result)
         ):

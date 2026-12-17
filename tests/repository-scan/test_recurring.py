@@ -302,3 +302,59 @@ def test_public_fetch_respects_shared_deadline(tmp_path):
         assert not fetch(tmp_path, "desktop-nixos", receipt)
         assert receipt == {"last_fetch_error": "git", "fetch_attempts": 1}
         sleep.assert_not_called()
+
+
+def test_receipt_io_error_preserves_prior_file(tmp_path):
+    run = runpy.run_path(str(SCRIPT))["observe"]
+    path = tmp_path / "servarr-history.json"
+    path.write_text('{"baseline": "previous"}')
+    revision = "a" * 40
+    result = json.dumps(
+        {"revision": revision, "findings": 0, "matches": 0, "outcome": "partial"}
+    )
+    with (
+        patch.object(Path, "read_bytes", side_effect=PermissionError()),
+        patch("subprocess.check_output", side_effect=[revision, result]),
+    ):
+        success = run(tmp_path, tmp_path, tmp_path, "history", ["servarr"])
+    assert path.read_text() == '{"baseline": "previous"}'
+    assert not success
+
+
+def test_daily_comparison_waits_for_clamav_recovery(tmp_path):
+    observer = runpy.run_path(str(SCRIPT))
+    name = "servarr"
+    revision = "a" * 40
+    path = tmp_path / "servarr-daily.json"
+    av = json.dumps({"revision": revision, "findings": 0, "outcome": "clean"})
+
+    def sample(digest, scanner, now):
+        leaks = {
+            "repository": name,
+            "mode": "gitleaks",
+            "revision": revision,
+            "findings": 1,
+            "matches": 2,
+            "reviewed": 0,
+            "outcome": "partial",
+            "staged": 2,
+            "excluded": {},
+            "unreviewed_set": digest,
+        }
+        with (
+            patch(
+                "subprocess.check_output",
+                side_effect=[revision, scanner, json.dumps(leaks)],
+            ),
+            patch("time.time", return_value=now),
+        ):
+            success = observer["observe"](tmp_path, tmp_path, tmp_path, "daily", [name])
+        assert success == (scanner == av)
+        return json.loads(path.read_text())
+
+    first = sample("a" * 64, av, 100)
+    failed = sample("b" * 64, OSError(), 200)
+    assert observer["metrics"](failed, name, "daily")["unreviewed"] == 2
+    assert failed["baseline"] == first["baseline"]
+    assert failed["change_timestamp_seconds"] == 0
+    assert sample("b" * 64, av, 300)["change_timestamp_seconds"] == 300

@@ -47,3 +47,12 @@ the previous package rooted. Reverting the GitOps expression restores
 count-only monitoring. Restoring the earlier package then stops emitting
 the change timestamp. Neither rollback requires removing a rule UID or
 changing the collectors on Discovery.
+
+## Review of 6e7be325
+
+Both new regression cases failed before repair. A transient read error
+could replace the previous receipt. Only a missing file now permits
+initialization after an I/O error. Other I/O failures skip publication of
+that receipt and fail the service. A failed ClamAV run retains valid
+Gitleaks counts while preserving the comparison baseline. The next
+successful run records the replacement at recovery time.
