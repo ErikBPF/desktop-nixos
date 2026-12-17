@@ -127,7 +127,7 @@ def summarize_matches(report, directory, code, output):
     if code != (10 if matches else 0):
         raise ValueError("inconsistent Gitleaks result")
     digests = {}
-    reviewed = 0
+    unreviewed = []
     for row in matches:
         match = re.fullmatch(r"/snapshot/([0-9]+) ([^ ]+ [0-9]+ [0-9]+ [0-9]+ [0-9]+)", row)
         if not match or int(match[1]) >= report["staged"]:
@@ -135,8 +135,12 @@ def summarize_matches(report, directory, code, output):
         index, span = match.groups()
         if index not in digests:
             digests[index] = hashlib.sha256((directory / index).read_bytes()).hexdigest()
-        reviewed += reviewed_match(report["repository"], digests[index], span)
-    report.update(scanned=None, matches=len(matches), reviewed=reviewed, findings=int(len(matches) > reviewed))
+        if not reviewed_match(report["repository"], digests[index], span):
+            unreviewed.append(f"{digests[index]} {span}")
+    # One order-independent aggregate for the private receipt. No matched text.
+    identity = hashlib.sha256("\n".join(sorted(unreviewed)).encode()).hexdigest()
+    report.update(scanned=None, matches=len(matches), reviewed=len(matches) - len(unreviewed),
+                  findings=int(bool(unreviewed)), unreviewed_set=identity)
 
 
 def scan(args, report, directory, deadline):

@@ -70,6 +70,12 @@ checking out files. Keep the state directory and its Git configuration trusted.
 Only the account running this service should have write access. Treat the
 cached Git object stores as sensitive even though their upstreams are public.
 
+A Git fetch returning nonzero can retry twice after five and fifteen seconds.
+All attempts share the 150-second fetch budget. Local launch failures,
+initialization failures and timeouts stop immediately. Check `remote` for the
+final result. Optional `fetch_attempts` and `last_fetch_error` retain the attempt
+count and last failure category even on recovery. Git stderr stays discarded.
+
 Every scanner invocation remains offline and pins one commit. A receipt with
 `remote: fetched` records the main revision fetched during that run. On
 failure the service still scans the pre-fetched local checkout if available,
@@ -78,6 +84,15 @@ all targets. Private Servarr uses only its local `origin/main` and reports
 `remote: unknown`. It requires separate operator verification. No personal
 GitHub credential is passed to the fetcher. Without the flag all targets
 use pre-fetched refs under the supplied checkout root.
+
+The private Gitleaks result includes one order-independent SHA-256 digest
+of the unreviewed set, built from whole-blob digests, rule IDs and spans.
+Each cadence retains its last comparable baseline through scanner errors,
+failed public fetches and staging gaps. Only counts and numeric status or
+timing data go to Alloy. The first comparable run establishes the baseline.
+An increase or a different digest at the same positive count sets
+`homelab_observation_change_timestamp_seconds`. An edit elsewhere in a matched
+file can trigger review. Net decreases can conceal substitutions.
 
 The daily job scans full snapshots with ClamAV and Gitleaks at 06:30 UTC.
 It reads existing ClamAV definitions from `/fast/apps/clamav`. The Sunday

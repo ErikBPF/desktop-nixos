@@ -37,7 +37,7 @@ def scan(name, repo, revision, database, mode):
     return result
 
 
-def fetch_public(repo, name):
+def fetch_public(repo, name, receipt):
     # No operator Git configuration, hooks, SSH agent or credential helpers.
     env = {
         "PATH": os.environ["PATH"],
@@ -48,33 +48,61 @@ def fetch_public(repo, name):
         "GIT_ALLOW_PROTOCOL": "https",
         "GIT_SSL_CAINFO": "/etc/ssl/certs/ca-certificates.crt",
     }
-    for command in (
-        ["init", "--template=", repo],
-        [
-            "-C",
-            repo,
-            "-c",
-            "http.followRedirects=false",
-            "-c",
-            "credential.helper=",
-            "-c",
-            "http.extraHeader=",
-            "fetch",
-            "--no-tags",
-            "--no-recurse-submodules",
-            f"https://github.com/ErikBPF/{name}.git",
-            "+refs/heads/main:refs/remotes/origin/main",
-        ],
-    ):
+
+    def git(command, timeout):
         subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", *command],
             check=True,
-            timeout=150,
+            timeout=timeout,
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+
+    try:
+        git(["init", "--template=", repo], 150)
+    except (OSError, subprocess.SubprocessError):
+        receipt["last_fetch_error"] = "init"
+        return False
+    command = [
+        "-C",
+        repo,
+        "-c",
+        "http.followRedirects=false",
+        "-c",
+        "credential.helper=",
+        "-c",
+        "http.extraHeader=",
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        f"https://github.com/ErikBPF/{name}.git",
+        "+refs/heads/main:refs/remotes/origin/main",
+    ]
+    # Retries share the original fetch budget. Never persist Git diagnostics.
+    deadline = time.monotonic() + 150
+    for attempt, delay in enumerate((0, 5, 15), 1):
+        if delay:
+            if deadline - time.monotonic() <= delay:
+                break
+            time.sleep(delay)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        receipt["fetch_attempts"] = attempt
+        try:
+            git(command, remaining)
+            return True
+        except subprocess.CalledProcessError:
+            receipt["last_fetch_error"] = "git"
+        except subprocess.TimeoutExpired:
+            receipt["last_fetch_error"] = "timeout"
+            break
+        except OSError:
+            receipt["last_fetch_error"] = "local"
+            break
+    return False
 
 
 def observe(root, database, state, cadence, targets=TARGETS, *, refresh=False):
@@ -86,9 +114,7 @@ def observe(root, database, state, cadence, targets=TARGETS, *, refresh=False):
         receipt = {"started": int(time.time()), "outcome": "error", "remote": "unknown"}
         if refresh and name in ("desktop-nixos", "homelab-iac", "homelab-gitops"):
             mirror = state / "public" / cadence / name
-            try:
-                fetch_public(mirror, name)
-            except (OSError, subprocess.SubprocessError):
+            if not fetch_public(mirror, name, receipt):
                 receipt["remote"] = "failed"
                 success = False
             else:
@@ -134,7 +160,9 @@ def observe(root, database, state, cadence, targets=TARGETS, *, refresh=False):
                     receipt["outcome"] = "error"
         receipt["finished"] = int(time.time())
         try:
-            write(state / f"{name}-{cadence}.json", receipt)
+            path = state / f"{name}-{cadence}.json"
+            compare_matches(path, receipt, name, cadence)
+            write(path, receipt)
         except OSError:
             success = False
         success &= receipt["outcome"] == "reported"
@@ -145,6 +173,14 @@ def count(value):
     if type(value) is not int or not 0 <= value < 2**53:
         raise ValueError
     return value
+
+
+def complete_stage(leaks):
+    return (
+        count(leaks["staged"]) > 0
+        and isinstance(leaks["excluded"], dict)
+        and not any(leaks["excluded"].get(k) for k in ("lfs", "limit", "unverified"))
+    )
 
 
 def metrics(report, name, cadence):
@@ -193,17 +229,62 @@ def metrics(report, name, cadence):
         ):
             raise ValueError
         values["unreviewed"] = remaining
-        healthy &= (
-            count(leaks["staged"]) > 0
-            and isinstance(leaks["excluded"], dict)
-            and not any(
-                leaks["excluded"].get(k) for k in ("lfs", "limit", "unverified")
-            )
+        values["change_timestamp_seconds"] = count(
+            report.get("change_timestamp_seconds", 0)
         )
+        healthy &= complete_stage(leaks)
         values["healthy"] = int(healthy)
     except (KeyError, TypeError, ValueError):
         pass
     return values
+
+
+def compare_matches(path, receipt, name, cadence):
+    mode = "history" if cadence == "history" else "gitleaks"
+    try:
+        previous = json.loads(path.read_bytes())
+        old = previous["baseline"]
+        if (
+            old["repository"] != name
+            or old["mode"] != mode
+            or not re.fullmatch("[0-9a-f]{64}", old["digest"])
+        ):
+            raise ValueError
+        before = count(old["unreviewed"])
+        changed = count(previous["change_timestamp_seconds"])
+        receipt["baseline"] = {
+            "repository": name,
+            "mode": mode,
+            "digest": old["digest"],
+            "unreviewed": before,
+        }
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        changed = 0
+    receipt["change_timestamp_seconds"] = changed
+
+    # Keep the last comparable result through failures or public fetch fallback.
+    try:
+        result = receipt[mode]
+        current = metrics(receipt, name, cadence)["unreviewed"]
+        digest = result["unreviewed_set"]
+        if (
+            receipt["remote"] != ("unknown" if name == "servarr" else "fetched")
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or not complete_stage(result)
+        ):
+            return
+    except (ValueError, TypeError, KeyError):
+        return
+    if not current:
+        receipt["change_timestamp_seconds"] = 0
+    elif "baseline" in receipt and current >= before and digest != old["digest"]:
+        receipt["change_timestamp_seconds"] = receipt["finished"]
+    receipt["baseline"] = {
+        "repository": name,
+        "mode": mode,
+        "digest": digest,
+        "unreviewed": current,
+    }
 
 
 def publish(state, cadence, directory):
@@ -212,6 +293,7 @@ def publish(state, cadence, directory):
             "healthy": "Last observation passed collection and safety checks.",
             "timestamp_seconds": "Unix time of the last observation.",
             "unreviewed": "Gitleaks matches outside the exact review list.",
+            "change_timestamp_seconds": "Last observed Gitleaks increase or equal-count replacement.",
             "malware": "ClamAV findings in the daily snapshot.",
         }
         for name in TARGETS:
