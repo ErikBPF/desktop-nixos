@@ -212,3 +212,149 @@ def test_metrics_are_bounded_and_fail_closed(tmp_path):
     history = (tmp_path / "repository_history.prom").read_text()
     assert 'healthy{source="history",repository="desktop-nixos"} 1\n' in history
     assert "malware" not in history
+
+
+def test_public_fetch_retries_git_exit_and_keeps_errors_private(tmp_path):
+    import subprocess
+
+    fetch = runpy.run_path(str(SCRIPT))["fetch_public"]
+    failure = subprocess.CalledProcessError(128, "private-command")
+    for attempts, outcome in [([failure, None], True), ([failure] * 3, False)]:
+        receipt = {}
+        with (
+            patch("subprocess.run", side_effect=[None, *attempts]) as commands,
+            patch("time.sleep") as sleep,
+        ):
+            assert fetch(tmp_path, "homelab-iac", receipt) is outcome
+        assert receipt == {"fetch_attempts": len(attempts), "last_fetch_error": "git"}
+        assert commands.call_count == len(attempts) + 1
+        assert sleep.call_count == len(attempts) - 1
+        for call in commands.call_args_list[1:]:
+            assert "fetch" in call.args[0]
+            assert call.kwargs["stderr"] == subprocess.DEVNULL
+            assert 0 < call.kwargs["timeout"] <= 150
+
+
+def test_equal_count_replacement_keeps_identity_private(tmp_path):
+    observe = runpy.run_path(str(SCRIPT))
+    summarize = runpy.run_path(str(SCRIPT.with_name("repository-scan.py")))[
+        "summarize_matches"
+    ]
+    name = "servarr"
+    revision = "a" * 40
+    path = tmp_path / f"{name}-history.json"
+
+    def sample(blob, order):
+        (tmp_path / "0").write_bytes(blob)
+        (tmp_path / "1").write_bytes(b"other")
+        report = {
+            "repository": name,
+            "revision": revision,
+            "mode": "history",
+            "staged": 2,
+            "outcome": "partial",
+            "excluded": {},
+        }
+        summarize(
+            report,
+            tmp_path,
+            10,
+            "".join(f"/snapshot/{i} generic-api-key 1 1 1 6\n" for i in order),
+        )
+        with patch(
+            "subprocess.check_output", side_effect=[revision, json.dumps(report)]
+        ):
+            assert observe["observe"](tmp_path, tmp_path, tmp_path, "history", [name])
+        receipt = json.loads(path.read_text())
+        observe["publish"](tmp_path, "history", tmp_path)
+        rendered = (tmp_path / "repository_history.prom").read_text()
+        assert "synthetic" not in rendered and "synthetic" not in path.read_text()
+        assert report.get("unreviewed_set", "missing") not in rendered
+        return observe["metrics"](receipt, name, "history")
+
+    first = sample(b"synthetic", "01")
+    assert first.get("change_timestamp_seconds") == 0
+    assert sample(b"synthetic", "10")["change_timestamp_seconds"] == 0
+    with patch("subprocess.check_output", side_effect=OSError()):
+        assert not observe["observe"](tmp_path, tmp_path, tmp_path, "history", [name])
+    replaced = sample(b"synthetic replacement", "10")
+    assert replaced["unreviewed"] == 2
+    assert replaced["change_timestamp_seconds"] == replaced["timestamp_seconds"] > 0
+    assert (
+        sample(b"synthetic replacement", "01")["change_timestamp_seconds"]
+        == replaced["timestamp_seconds"]
+    )
+
+
+def test_public_fetch_respects_shared_deadline(tmp_path):
+    import subprocess
+
+    fetch = runpy.run_path(str(SCRIPT))["fetch_public"]
+    receipt = {}
+    with (
+        patch(
+            "subprocess.run",
+            side_effect=[None, subprocess.CalledProcessError(1, "git")],
+        ),
+        patch("time.monotonic", side_effect=[0, 0, 149]),
+        patch("time.sleep") as sleep,
+    ):
+        assert not fetch(tmp_path, "desktop-nixos", receipt)
+        assert receipt == {"last_fetch_error": "git", "fetch_attempts": 1}
+        sleep.assert_not_called()
+
+
+def test_receipt_io_error_preserves_prior_file(tmp_path):
+    run = runpy.run_path(str(SCRIPT))["observe"]
+    path = tmp_path / "servarr-history.json"
+    path.write_text('{"baseline": "previous"}')
+    revision = "a" * 40
+    result = json.dumps(
+        {"revision": revision, "findings": 0, "matches": 0, "outcome": "partial"}
+    )
+    with (
+        patch.object(Path, "read_bytes", side_effect=PermissionError()),
+        patch("subprocess.check_output", side_effect=[revision, result]),
+    ):
+        success = run(tmp_path, tmp_path, tmp_path, "history", ["servarr"])
+    assert path.read_text() == '{"baseline": "previous"}'
+    assert not success
+
+
+def test_daily_comparison_waits_for_clamav_recovery(tmp_path):
+    observer = runpy.run_path(str(SCRIPT))
+    name = "servarr"
+    revision = "a" * 40
+    path = tmp_path / "servarr-daily.json"
+    av = json.dumps({"revision": revision, "findings": 0, "outcome": "clean"})
+
+    def sample(digest, scanner, now):
+        leaks = {
+            "repository": name,
+            "mode": "gitleaks",
+            "revision": revision,
+            "findings": 1,
+            "matches": 2,
+            "reviewed": 0,
+            "outcome": "partial",
+            "staged": 2,
+            "excluded": {},
+            "unreviewed_set": digest,
+        }
+        with (
+            patch(
+                "subprocess.check_output",
+                side_effect=[revision, scanner, json.dumps(leaks)],
+            ),
+            patch("time.time", return_value=now),
+        ):
+            success = observer["observe"](tmp_path, tmp_path, tmp_path, "daily", [name])
+        assert success == (scanner == av)
+        return json.loads(path.read_text())
+
+    first = sample("a" * 64, av, 100)
+    failed = sample("b" * 64, OSError(), 200)
+    assert observer["metrics"](failed, name, "daily")["unreviewed"] == 2
+    assert failed["baseline"] == first["baseline"]
+    assert failed["change_timestamp_seconds"] == 0
+    assert sample("b" * 64, av, 300)["change_timestamp_seconds"] == 300
