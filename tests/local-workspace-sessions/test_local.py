@@ -165,6 +165,7 @@ class LocalPreparation(unittest.TestCase):
             self.assertIn(self.git("-C", source, "rev-parse", "HEAD")[:8], status)
             self.assertEqual((target / "file").read_text(), "committed")
             self.assertEqual(self.git("-C", target, "remote"), "")
+            self.git("-C", target, "fsck", "--connectivity-only")
             self.assertFalse((target / ".git/objects/info/alternates").exists())
         (self.targets[0] / "file").write_text("local edits")
         self.sources[0].rename(self.home / "unavailable")
