@@ -132,6 +132,8 @@ def test_github_provider_token_is_resolved_from_openbao():
     assert "auth/approle/login" in module
     assert "role_id=\"$VAULT_ROLE_ID\" secret_id=\"$VAULT_SECRET_ID\"" in module
     assert "-mount=secret iac/github" in module
+    assert "-mount=secret iac/dockerhub" in module
+    assert 'DOCKERHUB_TOKEN missing from OpenBao secret/iac/dockerhub' in module
 
 
 def test_pinned_source_gets_local_git_metadata_for_terragrunt():
