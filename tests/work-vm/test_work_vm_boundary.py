@@ -29,8 +29,14 @@ def test_endeavour_owns_the_ubuntu_work_vm_definition():
     assert "flake.modules.nixos.endeavour-ubuntu-work" in module
     assert 'environment.etc."libvirt/qemu/ubuntu-work.xml"' in module
     assert "$VIRSH define /etc/libvirt/qemu/ubuntu-work.xml" in module
-    assert "$VIRSH autostart --disable ubuntu-work" in module
-    assert "$VIRSH start ubuntu-work" not in module.split("systemd.services.ubuntu-work-vm", 1)[1]
+    assert "$VIRSH autostart ubuntu-work" in module
+    assert "$VIRSH autostart --disable ubuntu-work" not in module
+    assert 'accessAddress = "192.168.4.1";' in module
+    service = module.split("systemd.services.ubuntu-work-vm", 1)[1]
+    assert "$IP addr replace ${accessAddress}/32 dev virbr0" in service
+    assert "$IP route replace ${address}/32 dev virbr0 src ${accessAddress}" in service
+    assert 'if ! $VIRSH domstate ubuntu-work 2>/dev/null | grep -q "running"; then' in service
+    assert "$VIRSH start ubuntu-work" in service
     assert "$VIRSH destroy ubuntu-work" not in module
     assert "nstech-tools.iso 0600 root root" in module
 
@@ -74,7 +80,6 @@ def test_ubuntu_work_vm_has_stable_ssh_and_viewer_entrypoints():
     assert "HostName 192.168.122.74" in module
     assert "ubuntu-work-view" in module
     assert "--reconnect --auto-resize=always --attach ubuntu-work" in module
-    assert "$VIRSH start ubuntu-work" not in module.split("systemd.services.ubuntu-work-vm", 1)[1]
 
 
 def test_ubuntu_work_browser_opens_from_endeavour():
@@ -130,12 +135,20 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     assert 'size = "1920 1080";' in remote_browser_rule
 
 
-def test_ubuntu_work_spice_carries_audio_mic_and_recovery_channel():
+def test_endeavour_shortcut_opens_vm_browser():
+    endeavour = read("modules/hosts/endeavour/default.nix")
+
+    assert '"SUPER + SHIFT + B"' in endeavour
+    assert 'hl.dsp.exec_cmd("ubuntu-work-browser")' in endeavour
+
+
+def test_ubuntu_work_vm_is_headless_with_guest_agent():
     domain = read("modules/hosts/endeavour/ubuntu-work-domain.xml")
 
-    assert "<sound model='ich9'/>" in domain
-    assert "<audio id='1' type='spice'/>" in domain
-    assert "name='com.redhat.spice.0'" in domain
+    for element in ["<graphics", "<video", "<sound", "<audio", "<input", "<redirdev", "spicevmc"]:
+        assert element not in domain
+    assert "<serial type='pty'/>" in domain
+    assert "<console type='pty'/>" in domain
     assert "name='org.qemu.guest_agent.0'" in domain
 
 

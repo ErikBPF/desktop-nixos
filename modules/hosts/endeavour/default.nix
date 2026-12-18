@@ -50,7 +50,7 @@ in {
       m.nixos.harbor-reader
     ];
 
-    home-manager.users.${flakeConfig.username} = {
+    home-manager.users.${flakeConfig.username} = {lib, ...}: {
       imports = [
         inputs.nix-colors.homeManagerModules.default
         m.home.profile-desktop
@@ -79,6 +79,16 @@ in {
           extra_headers = {"x-opencode-session" = "{ocr_session_key}";};
         };
       };
+
+      # Open the work browser through the VM's xpra bridge.
+      wayland.windowManager.hyprland.settings.bind = [
+        {
+          _args = [
+            "SUPER + SHIFT + B"
+            (lib.generators.mkLuaInline ''hl.dsp.exec_cmd("ubuntu-work-browser")'')
+          ];
+        }
+      ];
     };
 
     # Only the read-only AppRole credentials are bootstrap material. The token

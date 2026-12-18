@@ -1,6 +1,7 @@
 _: {
   flake.modules.nixos.endeavour-ubuntu-work = {pkgs, ...}: let
     address = "192.168.122.74";
+    accessAddress = "192.168.4.1";
     mac = "52:54:00:3d:d6:e9";
     viewer = pkgs.writeShellApplication {
       name = "ubuntu-work-view";
@@ -70,7 +71,9 @@ _: {
       "z /var/lib/libvirt/images/nstech-tools.iso 0600 root root - -"
     ];
 
-    # Define persistent state without interrupting a running work VM.
+    # Define persistent state, autostart the VM, and give the host a source
+    # address allowed through the guest WARP policy without interrupting a
+    # running work VM.
     systemd.services.ubuntu-work-vm = {
       description = "Define Ubuntu work VM";
       wantedBy = ["multi-user.target"];
@@ -83,12 +86,18 @@ _: {
       };
       script = ''
         VIRSH="${pkgs.libvirt}/bin/virsh"
+        IP="${pkgs.iproute2}/bin/ip"
         DHCP_HOST="<host mac='${mac}' name='ubuntu-work' ip='${address}'/>"
         if ! $VIRSH net-update default modify ip-dhcp-host "$DHCP_HOST" --live --config 2>/dev/null; then
           $VIRSH net-update default add-last ip-dhcp-host "$DHCP_HOST" --live --config
         fi
+        $IP addr replace ${accessAddress}/32 dev virbr0
+        $IP route replace ${address}/32 dev virbr0 src ${accessAddress}
         $VIRSH define /etc/libvirt/qemu/ubuntu-work.xml
-        $VIRSH autostart --disable ubuntu-work
+        $VIRSH autostart ubuntu-work
+        if ! $VIRSH domstate ubuntu-work 2>/dev/null | grep -q "running"; then
+          $VIRSH start ubuntu-work
+        fi
       '';
     };
   };
