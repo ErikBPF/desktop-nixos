@@ -54,11 +54,11 @@ _: {
           exit 1
         fi
 
+        # Brave 1.100.62 ignores --force-webrtc-ip-handling-policy; both are
+        # passed so the policy is enforced across Chromium spellings.
         exec brave \
           --user-data-dir="$HOME/.config/BraveSoftware/${workProfile}" \
           --proxy-server="socks5://127.0.0.1:1080" \
-          # Brave 1.100.62 ignores --force-webrtc-ip-handling-policy; both are
-          # passed so the policy is enforced across Chromium spellings.
           --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
           --webrtc-ip-handling-policy=disable_non_proxied_udp \
           --no-first-run \
