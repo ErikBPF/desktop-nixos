@@ -97,16 +97,9 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     assert "exec virt-viewer" not in module.split('name = "ubuntu-work-browser";', 1)[1].split("browserDesktop", 1)[0]
     assert 'desktopName = "Work Browser";' in module
     assert 'class = "^(virt-viewer)$";' in hyprland
-    assert r'title = ".* on 192\\.168\\.122\\.74$";' in hyprland
     assert 'workspace = "8 silent";' in hyprland
-    assert 'workspace = "9 silent";' in hyprland
-    remote_browser_rule = re.search(
-        r'class = "\^\(Brave-browser\)\$";.*?\n {12}\}',
-        hyprland,
-        re.DOTALL,
-    ).group(0)
-    assert "float = true;" in remote_browser_rule
-    assert 'size = "1920 1080";' in remote_browser_rule
+    assert r'title = ".* on 192\\.168\\.122\\.74$";' not in hyprland
+    assert 'workspace = "9 silent";' not in hyprland
 
 
 def test_endeavour_autostarts_vm_socks_tunnel():
@@ -154,30 +147,14 @@ def test_ubuntu_work_guest_uses_a_locked_nix_package_profile():
     lock = json.loads(lock_path.read_text())
 
     assert "pkgs.buildEnv" in profile
-    for package in ["openssh", "tmux", "git", "curl", "jq", "ripgrep", "rsync", "sqlite", "netcat-openbsd", "xpra"]:
+    for package in ["openssh", "tmux", "git", "curl", "jq", "ripgrep", "rsync", "sqlite", "netcat-openbsd"]:
         assert package in profile
     assert "xclip" not in profile
+    assert "xpra" not in profile.lower()
+    assert "Xvfb" not in profile
     assert 'exec /usr/bin/brave-browser-stable "$@"' in profile
-    assert 'writeShellScriptBin "work-browser-xpra"' in profile
+    assert 'writeShellScriptBin "work-browser"' in profile
     assert "pkill -TERM" not in profile
-    assert "--ozone-platform=x11" in profile
-    assert "--user-data-dir=$HOME/.config/BraveSoftware/Brave-Browser-Xpra" in profile
-    assert "GTK_THEME=Yaru:dark" in profile
-    assert "--force-dark-mode" in profile
-    assert "ubuntu-work-xpra-display" not in profile
-    assert 'writeShellScriptBin "work-Xvfb"' in profile
-    assert 'exec /usr/bin/Xvfb "$@"' in profile
-    assert 'writeShellScriptBin "work-pulseaudio"' in profile
-    assert "module-null-sink sink_name=Xpra-Microphone" in profile
-    assert "module-null-sink sink_name=Xpra-Speaker" in profile
-    assert "module-remap-source source_name=Xpra-Mic-Input" in profile
-    assert profile.index('# Xpra 6.4 classifies Pulse devices using "input"') < profile.index(
-        "exec ${pkgs.pulseaudio}"
-    )
-    assert 'socket="/run/user/$UID/xpra/\'\'${DISPLAY#:}/pulse/native"' in profile
-    assert "PULSE_SINK=Xpra-Speaker" in profile
-    assert "PULSE_SOURCE=Xpra-Mic-Input" in profile
-    assert "--window-size=1920,1080" in profile
     assert "${pkgs.brave}" not in profile
     for apt_owned in ["microsoft-edge", "cloudflare-warp", "ampagent", "ds-agent"]:
         assert apt_owned not in profile
@@ -264,7 +241,8 @@ def test_brave_migration_copies_requested_browser_state_and_enables_dark_mode():
     assert "/etc/brave/policies/managed/90-user-extensions.json" in migration
     assert 'rsync --archive "$incoming/Extensions/" "$profile/Extensions/"' not in migration
     assert 'find "$profile" -maxdepth 1 -name History-journal -delete' in migration
-    assert "for browser_dir in Brave-Browser Brave-Browser-Xpra; do" in migration
+    assert "browser_dir=Brave-Browser" in migration
+    assert "Brave-Browser-Xpra" not in migration
     assert 'profile="$HOME/.config/BraveSoftware/$browser_dir/Default"' in migration
     assert "bookmark_bar" in migration
     assert "always_show_bookmark_bar_on_ntp" in migration

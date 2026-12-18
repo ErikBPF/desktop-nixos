@@ -491,15 +491,6 @@
               workspace = "8 silent";
             }
             {
-              match = {
-                class = "^(Brave-browser)$";
-                title = ".* on 192\\.168\\.122\\.74$";
-              };
-              workspace = "9 silent";
-              float = true;
-              size = "1920 1080";
-            }
-            {
               match.class = "^(org.pulseaudio.pavucontrol|blueberry.py)$";
               float = true;
             }
