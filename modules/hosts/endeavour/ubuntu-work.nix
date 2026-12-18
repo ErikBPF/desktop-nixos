@@ -31,7 +31,7 @@ _: {
         conflict_pid=""
         for _ in $(seq 1 50); do
           main_pid="$(systemctl --user show --property=MainPID --value "$SOCKS_UNIT" 2>/dev/null || true)"
-          listener="$(ss -lntpH 'sport = :1080' 2>/dev/null || true)"
+          listener="$(ss -lntpH 'src 127.0.0.1 and sport = :1080' 2>/dev/null || true)"
           listener_pid=""
           if [[ "$listener" =~ pid=([0-9]+) ]]; then
             listener_pid="''${BASH_REMATCH[1]}"
@@ -57,6 +57,7 @@ _: {
         exec brave \
           --user-data-dir="$HOME/.config/BraveSoftware/${workProfile}" \
           --proxy-server="socks5://127.0.0.1:1080" \
+          --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
           --no-first-run \
           --no-default-browser-check \
           "$@"
