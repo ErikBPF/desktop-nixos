@@ -100,7 +100,7 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     assert "pkgs.systemd" in module
     assert '--user-data-dir="$HOME/.config/BraveSoftware/${workProfile}"' in module
     assert '--proxy-server="socks5://127.0.0.1:1080"' in module
-    assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in module
+    assert "--webrtc-ip-handling-policy=disable_non_proxied_udp" in module
     assert "127.0.0.1:1080" in module
     assert "SOCKS_UNIT=ubuntu-work-socks" in module
     assert "systemctl --user show --property=MainPID --value \"$SOCKS_UNIT\"" in module
