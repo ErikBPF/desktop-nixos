@@ -484,13 +484,6 @@
               suppress_event = "maximize";
             }
             {
-              match = {
-                class = "^(virt-viewer)$";
-                title = "^ubuntu-work.*$";
-              };
-              workspace = "8 silent";
-            }
-            {
               match.class = "^(org.pulseaudio.pavucontrol|blueberry.py)$";
               float = true;
             }

@@ -4,29 +4,55 @@ _: {
     accessAddress = "192.168.4.1";
     workProfile = "Brave-Browser-VM-Socks";
     mac = "52:54:00:3d:d6:e9";
-    viewer = pkgs.writeShellApplication {
-      name = "ubuntu-work-view";
-      runtimeInputs = [pkgs.virt-viewer];
+    console = pkgs.writeShellApplication {
+      name = "ubuntu-work-console";
+      runtimeInputs = [pkgs.libvirt];
       text = ''
-        exec virt-viewer --connect qemu:///system --reconnect --auto-resize=always --attach ubuntu-work
+        exec virsh --connect qemu:///system console ubuntu-work
       '';
     };
     browser = pkgs.writeShellApplication {
       name = "ubuntu-work-browser";
-      runtimeInputs = [pkgs.coreutils pkgs.libvirt pkgs.brave];
+      runtimeInputs = [pkgs.coreutils pkgs.iproute2 pkgs.libvirt pkgs.brave pkgs.systemd];
       text = ''
         VIRSH=virsh
-        if [[ "$($VIRSH --connect qemu:///system domstate ubuntu-work 2>/dev/null || true)" != "running" ]]; then
-          $VIRSH --connect qemu:///system start ubuntu-work
-        fi
+        state="$($VIRSH --connect qemu:///system domstate ubuntu-work)"
+        case "$state" in
+          running) ;;
+          "shut off") $VIRSH --connect qemu:///system start ubuntu-work ;;
+          *)
+            echo "ubuntu-work-browser: ubuntu-work is $state; expected running or shut off" >&2
+            exit 1
+            ;;
+        esac
 
+        SOCKS_UNIT=ubuntu-work-socks
+        ready=0
+        conflict_pid=""
         for _ in $(seq 1 50); do
-          if (exec 3<>/dev/tcp/127.0.0.1/1080) 2>/dev/null; then
-            exec 3>&-
+          main_pid="$(systemctl --user show --property=MainPID --value "$SOCKS_UNIT" 2>/dev/null || true)"
+          listener="$(ss -lntpH 'sport = :1080' 2>/dev/null || true)"
+          listener_pid=""
+          if [[ "$listener" =~ pid=([0-9]+) ]]; then
+            listener_pid="''${BASH_REMATCH[1]}"
+          fi
+          if [[ "$main_pid" =~ ^[1-9][0-9]*$ && "$listener_pid" == "$main_pid" ]]; then
+            ready=1
             break
+          fi
+          if [[ -n "$listener_pid" && "$listener_pid" != "$main_pid" ]]; then
+            conflict_pid="$listener_pid"
           fi
           sleep 0.2
         done
+        if (( ready == 0 )); then
+          if [[ -n "$conflict_pid" ]]; then
+            echo "ubuntu-work-browser: 127.0.0.1:1080 is owned by pid $conflict_pid, not $SOCKS_UNIT" >&2
+          else
+            echo "ubuntu-work-browser: $SOCKS_UNIT did not bind 127.0.0.1:1080" >&2
+          fi
+          exit 1
+        fi
 
         exec brave \
           --user-data-dir="$HOME/.config/BraveSoftware/${workProfile}" \
@@ -48,7 +74,7 @@ _: {
       source = ./ubuntu-work-domain.xml;
       mode = "0600";
     };
-    environment.systemPackages = [viewer browser browserDesktop];
+    environment.systemPackages = [console browser browserDesktop];
     programs.ssh.extraConfig = ''
       Host ubuntu-work
         HostName 192.168.122.74
@@ -84,9 +110,18 @@ _: {
         $IP route replace ${address}/32 dev virbr0 src ${accessAddress}
         $VIRSH define /etc/libvirt/qemu/ubuntu-work.xml
         $VIRSH autostart ubuntu-work
-        if ! $VIRSH domstate ubuntu-work 2>/dev/null | grep -q "running"; then
-          $VIRSH start ubuntu-work
-        fi
+        VM_STATE="$($VIRSH domstate ubuntu-work)"
+        case "$VM_STATE" in
+          "shut off")
+            $VIRSH start ubuntu-work
+            ;;
+          running|paused|"in shutdown"|pmsuspended)
+            ;;
+          *)
+            echo "ubuntu-work-vm: unexpected VM state: $VM_STATE" >&2
+            exit 1
+            ;;
+        esac
       '';
     };
   };

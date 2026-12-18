@@ -35,8 +35,12 @@ def test_endeavour_owns_the_ubuntu_work_vm_definition():
     service = module.split("systemd.services.ubuntu-work-vm", 1)[1]
     assert "$IP addr replace ${accessAddress}/32 dev virbr0" in service
     assert "$IP route replace ${address}/32 dev virbr0 src ${accessAddress}" in service
-    assert 'if ! $VIRSH domstate ubuntu-work 2>/dev/null | grep -q "running"; then' in service
+    assert 'VM_STATE="$($VIRSH domstate ubuntu-work)"' in service
+    assert 'case "$VM_STATE" in' in service
+    assert '"shut off")' in service
+    assert 'running|paused|"in shutdown"|pmsuspended)' in service
     assert "$VIRSH start ubuntu-work" in service
+    assert "2>/dev/null | grep -q" not in service
     assert "$VIRSH destroy ubuntu-work" not in module
     assert "nstech-tools.iso 0600 root root" in module
 
@@ -70,7 +74,7 @@ def test_ubuntu_work_vm_is_sized_as_an_always_available_browser():
     assert "<suspend-to-disk enabled='no'/>" in domain
 
 
-def test_ubuntu_work_vm_has_stable_ssh_and_viewer_entrypoints():
+def test_ubuntu_work_vm_has_stable_ssh_and_console_entrypoints():
     module = read("modules/hosts/endeavour/ubuntu-work.nix")
 
     assert "192.168.122.74" in module
@@ -78,8 +82,10 @@ def test_ubuntu_work_vm_has_stable_ssh_and_viewer_entrypoints():
     assert "$VIRSH net-update default add-last ip-dhcp-host" in module
     assert "Host ubuntu-work" in module
     assert "HostName 192.168.122.74" in module
-    assert "ubuntu-work-view" in module
-    assert "--reconnect --auto-resize=always --attach ubuntu-work" in module
+    assert 'name = "ubuntu-work-console";' in module
+    assert "virsh --connect qemu:///system console ubuntu-work" in module
+    assert "ubuntu-work-view" not in module
+    assert "virt-viewer" not in module
 
 
 def test_ubuntu_work_browser_opens_from_endeavour():
@@ -90,15 +96,23 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     assert 'workProfile = "Brave-Browser-VM-Socks";' in module
     assert "start ubuntu-work" in module
     assert "pkgs.brave" in module
+    assert "pkgs.iproute2" in module
+    assert "pkgs.systemd" in module
     assert '--user-data-dir="$HOME/.config/BraveSoftware/${workProfile}"' in module
     assert '--proxy-server="socks5://127.0.0.1:1080"' in module
-    assert "127.0.0.1/1080" in module
+    assert "127.0.0.1:1080" in module
+    assert "SOCKS_UNIT=ubuntu-work-socks" in module
+    assert "systemctl --user show --property=MainPID --value \"$SOCKS_UNIT\"" in module
+    assert "ss -lntpH 'sport = :1080'" in module
+    assert "if (( ready == 0 )); then" in module
+    assert "is owned by pid" in module
+    assert "did not bind 127.0.0.1:1080" in module
+    assert "expected running or shut off" in module
     assert "xpra seamless" not in module
-    assert "exec virt-viewer" not in module.split('name = "ubuntu-work-browser";', 1)[1].split("browserDesktop", 1)[0]
+    assert "virt-viewer" not in module
+    assert "virt-viewer" not in hyprland
     assert 'desktopName = "Work Browser";' in module
-    assert 'class = "^(virt-viewer)$";' in hyprland
-    assert 'workspace = "8 silent";' in hyprland
-    assert r'title = ".* on 192\\.168\\.122\\.74$";' not in hyprland
+    assert 'workspace = "8 silent";' not in hyprland
     assert 'workspace = "9 silent";' not in hyprland
 
 
@@ -214,13 +228,15 @@ def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():
     assert "erik@192.168.122.74 'warp-cli --accept-tos connect'" in justfile
 
 
-def test_ubuntu_work_viewer_has_a_direct_just_entrypoint():
+def test_ubuntu_work_console_has_a_direct_just_entrypoint():
     justfile = read("justfile")
 
     assert "ubuntu-work-define:" in justfile
     assert "virsh --connect qemu:///system define modules/hosts/endeavour/ubuntu-work-domain.xml" in justfile
-    assert "ubuntu-work-view:" in justfile
-    assert "virt-viewer --connect qemu:///system --reconnect --auto-resize=always --attach ubuntu-work" in justfile
+    assert "ubuntu-work-console:" in justfile
+    assert "virsh --connect qemu:///system console ubuntu-work" in justfile
+    assert "ubuntu-work-view:" not in justfile
+    assert "virt-viewer --connect" not in justfile
 
 
 def test_brave_migration_copies_requested_browser_state_and_enables_dark_mode():
