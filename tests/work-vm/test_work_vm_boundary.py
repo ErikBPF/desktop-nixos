@@ -201,6 +201,8 @@ def test_ubuntu_work_guest_profile_has_one_deploy_entrypoint():
     assert "systemctl reload ssh" in deploy
     assert '"$HOME/.nix-profile/bin/work-browser" --version' in deploy
     assert '"$HOME/.nix-profile/bin/brave" --version' not in deploy
+    assert "apt-get purge -y" in deploy
+    assert "xpra.sources" in deploy
     assert "curl |" not in deploy
     assert "scripts/deploy-ubuntu-work-profile.sh" in justfile
 
