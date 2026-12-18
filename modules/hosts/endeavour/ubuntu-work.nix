@@ -2,6 +2,7 @@ _: {
   flake.modules.nixos.endeavour-ubuntu-work = {pkgs, ...}: let
     address = "192.168.122.74";
     accessAddress = "192.168.4.1";
+    workProfile = "Brave-Browser-VM-Socks";
     mac = "52:54:00:3d:d6:e9";
     viewer = pkgs.writeShellApplication {
       name = "ubuntu-work-view";
@@ -12,39 +13,27 @@ _: {
     };
     browser = pkgs.writeShellApplication {
       name = "ubuntu-work-browser";
-      runtimeInputs = [pkgs.coreutils pkgs.libvirt pkgs.openssh pkgs.xpra];
+      runtimeInputs = [pkgs.coreutils pkgs.libvirt pkgs.brave];
       text = ''
         VIRSH=virsh
         if [[ "$($VIRSH --connect qemu:///system domstate ubuntu-work 2>/dev/null || true)" != "running" ]]; then
           $VIRSH --connect qemu:///system start ubuntu-work
         fi
 
-        ssh -o BatchMode=yes erik@${address} \
-          /home/erik/.nix-profile/bin/xpra _audio_query >/dev/null
+        for _ in $(seq 1 50); do
+          if (exec 3<>/dev/tcp/127.0.0.1/1080) 2>/dev/null; then
+            exec 3>&-
+            break
+          fi
+          sleep 0.2
+        done
 
-        XPRA_SOCKET_TIMEOUT=30 \
-          XPRA_SSH_AGENT_AUTH=0 \
-          exec xpra seamless ssh://erik@${address}/ \
-          --ssh=paramiko:agent=no \
-          --remote-xpra=/home/erik/.nix-profile/bin/xpra \
-          --start-child=/home/erik/.nix-profile/bin/work-browser-xpra \
-          --exit-with-children=yes \
-          --exit-with-client=yes \
-        --resize-display=off:6640x1920 \
-          --desktop-scaling=no \
-          --clipboard=yes \
-          --clipboard-direction=both \
-          --keyboard-layout=qwerty-fr \
-          --keyboard-variant=qwerty-fr \
-          --xvfb=/home/erik/.nix-profile/bin/work-Xvfb \
-          --speaker=on \
-          --speaker-codec=opus \
-          --microphone=on \
-          --microphone-codec=opus \
-          --pulseaudio-command=/home/erik/.nix-profile/bin/work-pulseaudio \
-          --printing=no \
-          --webcam=no \
-          --splash=no
+        exec brave \
+          --user-data-dir="$HOME/.config/BraveSoftware/${workProfile}" \
+          --proxy-server="socks5://127.0.0.1:1080" \
+          --no-first-run \
+          --no-default-browser-check \
+          "$@"
       '';
     };
     browserDesktop = pkgs.makeDesktopItem {

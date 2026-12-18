@@ -87,39 +87,13 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     hyprland = read("modules/desktop/hyprland.nix")
 
     assert 'name = "ubuntu-work-browser";' in module
+    assert 'workProfile = "Brave-Browser-VM-Socks";' in module
     assert "start ubuntu-work" in module
-    assert "erik@${address}" in module
-    assert "pkgs.xpra" in module
-    assert "xpra seamless ssh://erik@${address}/" in module
-    assert "--ssh=paramiko:agent=no" in module
-    assert "XPRA_SOCKET_TIMEOUT=30" in module
-    assert "XPRA_SSH_AGENT_AUTH=0" in module
-    assert "--remote-xpra=/home/erik/.nix-profile/bin/xpra" in module
-    assert "--start-child=/home/erik/.nix-profile/bin/work-browser-xpra" in module
-    assert "--exit-with-children=yes" in module
-    assert "--exit-with-client=yes" in module
-    assert "--resize-display=off:6640x1920" in module
-    assert "--desktop-scaling=no" in module
-    assert "xpra seamless :100" not in module
-    assert "ssh://erik@${address}/100" not in module
-    assert "xpra attach" not in module
-    assert "xpra list" not in module
-    assert "XPRA_CLIPBOARD_CLASS" not in module
-    assert "XPRA_CLIPBOARD_CONVERT_TIMEOUT" not in module
-    assert "--clipboard=yes" in module
-    assert "--clipboard-direction=both" in module
-    assert "--keyboard-layout=qwerty-fr" in module
-    assert "--keyboard-variant=qwerty-fr" in module
-    assert "--xvfb=/home/erik/.nix-profile/bin/work-Xvfb" in module
-    assert "xpra _audio_query >/dev/null" in module
-    assert "--speaker-codec=opus" in module
-    assert "--microphone-codec=opus" in module
-    assert "--pulseaudio-command=/home/erik/.nix-profile/bin/work-pulseaudio" in module
-    assert "--printing=no" in module
-    assert "--webcam=no" in module
-    assert "--splash=no" in module
-    assert "ubuntu-work-clipboard-push" not in module
-    assert "systemd.user.services.ubuntu-work-clipboard" not in module
+    assert "pkgs.brave" in module
+    assert '--user-data-dir="$HOME/.config/BraveSoftware/${workProfile}"' in module
+    assert '--proxy-server="socks5://127.0.0.1:1080"' in module
+    assert "127.0.0.1/1080" in module
+    assert "xpra seamless" not in module
     assert "exec virt-viewer" not in module.split('name = "ubuntu-work-browser";', 1)[1].split("browserDesktop", 1)[0]
     assert 'desktopName = "Work Browser";' in module
     assert 'class = "^(virt-viewer)$";' in hyprland
@@ -133,6 +107,15 @@ def test_ubuntu_work_browser_opens_from_endeavour():
     ).group(0)
     assert "float = true;" in remote_browser_rule
     assert 'size = "1920 1080";' in remote_browser_rule
+
+
+def test_endeavour_autostarts_vm_socks_tunnel():
+    endeavour = read("modules/hosts/endeavour/default.nix")
+
+    assert "systemd.user.services.ubuntu-work-socks" in endeavour
+    assert "ssh -N -D 127.0.0.1:1080" in endeavour
+    assert 'Restart = "always";' in endeavour
+    assert 'Install.WantedBy = ["default.target"];' in endeavour
 
 
 def test_endeavour_shortcut_opens_vm_browser():

@@ -50,7 +50,11 @@ in {
       m.nixos.harbor-reader
     ];
 
-    home-manager.users.${flakeConfig.username} = {lib, ...}: {
+    home-manager.users.${flakeConfig.username} = {
+      lib,
+      pkgs,
+      ...
+    }: {
       imports = [
         inputs.nix-colors.homeManagerModules.default
         m.home.profile-desktop
@@ -80,7 +84,7 @@ in {
         };
       };
 
-      # Open the work browser through the VM's xpra bridge.
+      # Open the work browser on the host with traffic redirected through the VM.
       wayland.windowManager.hyprland.settings.bind = [
         {
           _args = [
@@ -89,6 +93,19 @@ in {
           ];
         }
       ];
+
+      systemd.user.services.ubuntu-work-socks = {
+        Unit = {
+          Description = "SOCKS5 tunnel to the Ubuntu work VM";
+          After = ["graphical-session.target"];
+        };
+        Service = {
+          ExecStart = "${pkgs.openssh}/bin/ssh -N -D 127.0.0.1:1080 -o ExitOnForwardFailure=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o BatchMode=yes ubuntu-work";
+          Restart = "always";
+          RestartSec = 2;
+        };
+        Install.WantedBy = ["default.target"];
+      };
     };
 
     # Only the read-only AppRole credentials are bootstrap material. The token
