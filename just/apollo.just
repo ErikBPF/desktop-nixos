@@ -10,8 +10,8 @@ ubuntu-work-warp-connect:
 ubuntu-work-define:
     virsh --connect qemu:///system define modules/hosts/endeavour/ubuntu-work-domain.xml
 
-ubuntu-work-view:
-    virt-viewer --connect qemu:///system --reconnect --auto-resize=always --attach ubuntu-work
+ubuntu-work-console:
+    virsh --connect qemu:///system console ubuntu-work
 
 # Read-only verification of Apollo's root pool and data array.
 apollo-disk-inventory:

@@ -25,6 +25,12 @@ rsync --archive -e "ssh -o BatchMode=yes -o ConnectTimeout=10" \
 
 ssh "${ssh_options[@]}" "$target" '
   set -e
+  for package in xpra xpra-audio xpra-client xpra-client-gtk3 xpra-codecs xpra-codecs-extras xpra-common xpra-html5 xpra-server xpra-x11; do
+    if dpkg-query -W "$package" >/dev/null 2>&1; then
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y "$package"
+    fi
+  done
+  sudo rm -f /etc/apt/sources.list.d/xpra.sources /usr/share/keyrings/xpra.asc
   install -d -m 0700 "$HOME/.config/nix"
   install -m 0600 "$HOME/.config/ubuntu-work-profile/nix.conf" "$HOME/.config/nix/nix.conf"
   cd "$HOME/.config/ubuntu-work-profile"

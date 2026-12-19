@@ -119,8 +119,8 @@ Provider routing and L1/L2/L3 dispatch boundaries remain separate controls.
 The repository's direct-launch `opencode.json` uses the same coding authority.
 
 `modules/dev/opencode.nix` packages every local MCP server as a Nix derivation
-(`graphify`, `nix` via the `opencode-flake` default, and `donsetch` from its
-release tarball). Nothing is resolved through `npx` at server start, so a
+(`graphify`, `nix` from nixpkgs, and `donsetch` from its release tarball).
+Nothing is resolved through `npx` at server start, so a
 backend restart does not depend on the npm registry. Native file tools replace
 the former unversioned filesystem MCP. The isolated trial's independent MCP
 refresh work is not overwritten by normal-user activation.
