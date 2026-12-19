@@ -67,21 +67,20 @@ ssh "${ssh_options[@]}" "$target" '
   sudo test ! -e /etc/brave/policies/managed/90-user-extensions.json ||
     sudo cp -a /etc/brave/policies/managed/90-user-extensions.json "$backup/"
   test "$("$HOME/.nix-profile/bin/sqlite3" "$incoming/History" "PRAGMA quick_check")" = ok
-  for browser_dir in Brave-Browser Brave-Browser-Xpra; do
-    profile="$HOME/.config/BraveSoftware/$browser_dir/Default"
-    install -d -m 0700 "$profile" "$backup/$browser_dir"
-    cp -a "$profile/Preferences" "$profile/Bookmarks" "$profile/History" "$backup/$browser_dir/" 2>/dev/null || true
-    if test -s "$profile/Preferences"; then
-      jq -s ".[0] * .[1]" "$profile/Preferences" "$incoming/portable-settings.json" >"$incoming/Preferences.new"
-    else
-      cp "$incoming/portable-settings.json" "$incoming/Preferences.new"
-    fi
-    jq empty "$incoming/Preferences.new" >/dev/null
-    install -m 0600 "$incoming/Preferences.new" "$profile/Preferences"
-    install -m 0600 "$incoming/Bookmarks" "$profile/Bookmarks"
-    find "$profile" -maxdepth 1 -name History-journal -delete
-    install -m 0600 "$incoming/History" "$profile/History"
-  done
+  browser_dir=Brave-Browser
+  profile="$HOME/.config/BraveSoftware/$browser_dir/Default"
+  install -d -m 0700 "$profile" "$backup/$browser_dir"
+  cp -a "$profile/Preferences" "$profile/Bookmarks" "$profile/History" "$backup/$browser_dir/" 2>/dev/null || true
+  if test -s "$profile/Preferences"; then
+    jq -s ".[0] * .[1]" "$profile/Preferences" "$incoming/portable-settings.json" >"$incoming/Preferences.new"
+  else
+    cp "$incoming/portable-settings.json" "$incoming/Preferences.new"
+  fi
+  jq empty "$incoming/Preferences.new" >/dev/null
+  install -m 0600 "$incoming/Preferences.new" "$profile/Preferences"
+  install -m 0600 "$incoming/Bookmarks" "$profile/Bookmarks"
+  find "$profile" -maxdepth 1 -name History-journal -delete
+  install -m 0600 "$incoming/History" "$profile/History"
   sudo install -d -m 0755 /etc/brave/policies/managed
   sudo install -m 0644 "$incoming/extensions-policy.json" /etc/brave/policies/managed/90-user-extensions.json
   gsettings set org.gnome.desktop.interface color-scheme prefer-dark
