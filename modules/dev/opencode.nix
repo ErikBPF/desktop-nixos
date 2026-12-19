@@ -163,6 +163,9 @@
     programs.opencode-profile = {
       enable = true;
       tui.enable = false;
+      # Prefer the cached nixpkgs mcp-nixos; the flake-pinned 2.4.3 package
+      # rebuilds and fails its store-layout test on current CI runners.
+      mcpNixos.enable = false;
       # Native ordered V2 rules below replace the profile's V1 yolo defaults.
       permissions.enable = false;
       # v1 rtk plugin; the v2 plugin lane below installs its own shim plugin.
@@ -438,6 +441,12 @@
           description = "RFC, ADR, test-contract, seed-integrity review (spicyphus per-slice architect role). Use for grounded grill of behavior.md, test-contract drafting, and seed-vs-impl diff review. Prefers review over implementation.";
           mode = "subagent";
         };
+      };
+
+      mcp.nix = {
+        type = "local";
+        command = ["${pkgs.mcp-nixos}/bin/mcp-nixos"];
+        enabled = true;
       };
 
       mcp.donsetch = {
