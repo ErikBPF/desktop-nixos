@@ -129,48 +129,5 @@ _: {
     };
 
     fileSystems."/var/log".neededForBoot = true;
-
-    # Single-disk AI model store. Operator decision 2026-09-18: the second
-    # 4 TB disk will never be added, so the two-disk mdadm RAID1 mirror
-    # (created live 2026-09-05, see proposal
-    # 2026-09-05-apollo-vm-ram-and-raid1-pool) is retired and the surviving
-    # disk is used directly as one plain ext4 volume at /mnt/data.
-    #
-    # The live filesystem was converted in place, not recreated: the old
-    # degraded mirror carried 1.1 TiB of models, so only the GPT boundary
-    # moved. md's data offset of 264192 sectors on the old /dev/sdb1 put the
-    # ext4 superblock at absolute sector 266240, and the single partition now
-    # starts exactly there, leaving the filesystem byte-identical.
-    # `apollo-ai-storage` in ./default.nix asserts this mountpoint exists.
-    #
-    # There is no redundancy. The volume holds re-downloadable model weights
-    # and experiment scratch only; do not treat it as a backup target.
-    # A reinstall formats this partition empty.
-    disko.devices.disk = {
-      ssd3 = {
-        type = "disk";
-        device = "/dev/disk/by-id/ata-Samsung_SSD_870_EVO_4TB_S6PJNS0YA01548X";
-        content = {
-          type = "gpt";
-          partitions.data = {
-            size = "100%";
-            type = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
-            content = {
-              type = "filesystem";
-              format = "ext4";
-              mountpoint = "/mnt/data";
-              # A missing or dirty model disk must never block boot. Without
-              # nofail, a failed /mnt/data mount fails local-fs.target, which
-              # drops the host into emergency mode with no sshd (observed
-              # 2026-09-18 when the retired array device disappeared).
-              mountOptions = [
-                "nofail"
-                "x-systemd.device-timeout=30s"
-              ];
-            };
-          };
-        };
-      };
-    };
   };
 }

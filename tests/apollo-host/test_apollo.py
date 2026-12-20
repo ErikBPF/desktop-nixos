@@ -29,17 +29,18 @@ def test_apollo_uses_the_observed_os_disks() -> None:
     assert hardware.count('"raid1"') == 2
 
 
-def test_apollo_keeps_its_data_pool_and_bounds_build_concurrency() -> None:
+def test_apollo_retires_the_data_disk_and_bounds_build_concurrency() -> None:
     hardware = read("modules/hosts/apollo/hardware.nix")
     host = read("modules/hosts/apollo/default.nix")
-    assert 'mountpoint = "/mnt/data";' in hardware
+    assert 'mountpoint = "/mnt/data";' not in hardware
     assert 'mountpoint = "/mnt/microvms";' not in hardware
     assert "/var/lib/microvms" not in host
     assert "microvms.target" not in host
     assert 'max-jobs = lib.mkForce 6;' in host
     assert 'cores = lib.mkForce 2;' in host
     assert 'AssertPathIsMountPoint = "/mnt/data";' in host
-    assert "/mnt/data/ai/cache" in host
+    storage = host.split("systemd.services.apollo-ai-storage = {")[1].split("serviceConfig =")[0]
+    assert "wantedBy" not in storage
     assert "/mnt/microvms" not in host
 
 

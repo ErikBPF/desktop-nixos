@@ -99,21 +99,12 @@ temperature and current-boot Xid faults. The configured GPU sum is now 300 W;
 that is not PSU sizing — size cabling and the PSU against the actual board
 limit, CPU and startup transients (the two cards' stock sum is 360 W).
 
-## AI trial storage
+## AI storage
 
-Apollo declares `apollo-ai-storage.service` to create private operator-owned
-`/mnt/data/ai/{models,cache}` directories (0700). The service requires the
-existing data-array mount and asserts that `/mnt/data` is a mount point before
-creating anything, so a missing or degraded mirror fails loudly instead of
-filling the root pool. Future inference units must independently require the
-mirror before using it.
-
-Initial operational cache budget is 256 GiB, checked before downloads; it is
-not an enforced filesystem quota. Set per-trial `HF_HOME`, `XDG_CACHE_HOME`,
-`TORCH_HOME` and `CUDA_CACHE_PATH` beneath the cache directory. Do not redirect
-all operator applications globally. Start trials with `MemoryMax=64G`,
-`MemorySwapMax=0` and `CPUQuota=400%`; these limits reserve no host capacity,
-and Nix still permits six build jobs with two cores each.
+The two system SSDs mirror the Qwen4 artifacts under `/var/lib/basalt`.
+The Samsung data disk was decommissioned. Only the dormant DeepSeek
+configuration requires its original filesystem. Starting DeepSeek stops
+Qwen4 and cannot restore service without that disk.
 
 ## Primary references
 
@@ -126,18 +117,18 @@ and Nix still permits six build jobs with two cores each.
 
 Apollo boots Qwen4. The `apollo-qwen4.service` runs the Qwen4
 NVFP4 HA benchmark profile on both GPUs with the existing 150 W policy.
-Starting either service stops the other, interrupting active inference.
-Qwen4 listens only on `127.0.0.1:18641` with alias `qwen4` and 8192 tokens
-of context. Local clients can access it without a key. The DeepSeek route
-on port 11542 is unavailable while Qwen4 runs. No LiteLLM alias changes.
+Basalt serves `qwen4` locally on port 18641 with 8192 tokens of context.
+The PQNLD sidecar on loopback port 18642 reads exact token scores from
+that same model. Only Discovery can use the Tailscale proxy on port 18643.
+LiteLLM uses `/v1/chat/completions` for tools and text and
+`/pqnld/v1/chat/completions` for classification.
 
 ### Prepare the pinned artifacts
 
 Before deploying the new generation, stage the validated build once as
-the operator on Apollo. Reserve 36 GB on the data volume. The directory name identifies the
+the operator on Apollo. Reserve 50 GiB free on the system mirror. The directory name identifies the
 scoring build. Obtain that exact build from the benchmark owner if the local
-trial is absent. The existing model directory contains a different pack
-with the same filename. The verifier checks the engine, Python sources,
+trial is absent. The verifier checks the engine, Python sources,
 CUDA libraries and Jesdga model against the benchmark digests.
 
 ```bash
@@ -145,35 +136,34 @@ set -euo pipefail
 umask 077
 trial="$HOME/basalt-trial-1213"
 src="$trial/tune/src/pqnld-6c9e40bab"
-dest=/mnt/data/ai/basalt/qwen4-6c9e40bab
-test "$(findmnt -n -o UUID /mnt/data)" = f87b86ad-82ab-4187-bc84-66ea618e0c3a
+dest=/var/lib/basalt/qwen4-6c9e40bab
+test "$(findmnt -n -o FSTYPE -T /var/lib)" = btrfs
+test "$(df -B1 --output=avail /var/lib | tail -1)" -ge $((50*1024**3))
+sudo install -d -m 0700 -o "$USER" -g users /var/lib/basalt
 mkdir "$dest"
 mkdir "$dest/bin" "$dest/lib"
 tar -C "$src" --exclude=__pycache__ -cf - serve tools data uv.lock | tar -C "$dest" -xf -
 cp "$src/bin/basalt" "$dest/bin/"
 cp "$trial"/cuda/nvidia/cu13/lib/{libcudart,libcublas,libcublasLt}.so.13 "$dest/lib/"
-cp "$trial/Qwen4-35B-A3B-NVFP4.basalt" "$dest/"
+cd "$dest"
+model=Qwen4-35B-A3B-NVFP4.basalt
+curl -fsSL --retry 3 -C - -o "$model.part" \
+  "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/fde27ca96fb02865c677d689a453ae23e826ddfb/$model"
+echo "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0  $model.part" | sha256sum -c -
+mv -n "$model.part" "$model"
 ```
 
-### Boot during a maintenance window
+### Activate and verify
 
-From the reviewed checkout run
-`just deploy-boot apollo "$(jq -r .hosts.apollo.ip fleet.json)"`.
-This installs the next generation while DeepSeek keeps serving. Before
-rebooting, run `/nix/var/nix/profiles/system/sw/bin/apollo-qwen4-check`
-on Apollo as the operator. If verification fails, fix staging or select
-the previous generation before reboot. Drain clients and verify that
-`curl -fsS http://127.0.0.1:11542/health` reports zero pending requests.
+Run `just dry apollo` and `just deploy-preview apollo 192.168.10.174`.
+Review the activation, then run `just deploy apollo 192.168.10.174`.
+On Apollo check `systemctl is-active apollo-qwen4 apollo-pqnld nginx`.
+The service checks pinned files and runs a one-token completion before
+PQNLD starts. Allow several minutes. Check `curl -fsS 127.0.0.1:18641/v1/models`
+for `qwen4` and `curl -fsS 127.0.0.1:18642/v1/capabilities` for exact IDs.
 
-After reboot, `systemctl is-active apollo-qwen4` must succeed and
-`curl -fsS http://127.0.0.1:18641/v1/models` must list `qwen4`.
-The unit repeats artifact verification and requires a one-token chat
-completion. Allow several minutes for the model checksum and loading.
-
-### Roll back
-
-Run `sudo systemctl start apollo-ai`. Confirm Qwen4 stopped and poll
-`curl -fsS http://127.0.0.1:11542/health` until status is `ok`.
-Recovery is manual. Qwen4 returns on reboot. To keep DeepSeek across
-boots, select the previous system generation or revert the boot change
-and deploy the reviewed replacement.
+From Discovery send synthetic chat, tool and typed classification requests
+through the proxy and then through LiteLLM before changing the HA harness.
+Check that another tailnet host receives HTTP 403. To recover, revert the
+harness configuration only after testing its previous routes. Leave the
+model files in place while repairing the host configuration.

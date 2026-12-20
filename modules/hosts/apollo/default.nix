@@ -34,6 +34,9 @@ in {
       [[ -x $vendored ]] && bin=$vendored
       exec "$bin" --root /mnt/data/ai/cache/podman-root --runroot /run/apollo-ftw-containers "$@"
     '';
+    apolloAiVolumeCheck = pkgs.writeShellScript "apollo-ai-volume-check" ''
+      [[ $(${pkgs.util-linux}/bin/findmnt -n -o UUID --mountpoint /mnt/data) == f87b86ad-82ab-4187-bc84-66ea618e0c3a ]]
+    '';
     apolloAiPreflight = pkgs.writeShellScript "apollo-ai-preflight" ''
       set -euo pipefail
       export PATH=/run/current-system/sw/bin:/run/wrappers/bin:/usr/bin:/bin
@@ -44,9 +47,7 @@ in {
       -A apollo-qwen-litellm -i lo -j ACCEPT
       -A apollo-qwen-litellm -s ${config.flake.fleet.hosts.discovery.tailscaleIp}/32 -i tailscale0 -p tcp -m multiport --dports 11542 -j ACCEPT
       -A apollo-qwen-litellm -j REJECT --reject-with icmp-port-unreachable' ]]
-      # ext4 UUID of the 4 TB model volume (serial S6PJNS0YA01548X).
-      # Device names reorder across boots; check the filesystem UUID instead.
-      [[ $(findmnt -n -o UUID /mnt/data) == f87b86ad-82ab-4187-bc84-66ea618e0c3a ]]
+      ${apolloAiVolumeCheck}
       gpu_uuids=$(nvidia-smi --query-gpu=uuid --format=csv,noheader)
       [[ $gpu_uuids == *GPU-af808452-3544-e84a-b33a-fc5588ede436* ]]
       [[ $gpu_uuids == *GPU-818843e6-ce30-5d98-a4b4-8d8580aaa049* ]]
@@ -100,10 +101,9 @@ in {
     services.btrfs.autoScrub.enable = true;
     environment.systemPackages = [pkgs.stern pkgs.nvd];
     # Operator-owned trial storage; never create it on root if the mirror is absent.
-    # Future inference units must require the same mount before accessing it.
+    # Only a manual DeepSeek recovery with the original volume may start this.
     systemd.services.apollo-ai-storage = {
-      description = "Prepare private AI model and cache directories on the mirror";
-      wantedBy = ["multi-user.target"];
+      description = "Prepare the legacy DeepSeek volume";
       unitConfig = {
         RequiresMountsFor = "/mnt/data";
         AssertPathIsMountPoint = "/mnt/data";
@@ -111,6 +111,7 @@ in {
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        ExecStartPre = "${apolloAiVolumeCheck}";
         ExecStart = "${pkgs.coreutils}/bin/install -d -m 0700 -o ${config.username} -g users /mnt/data/ai /mnt/data/ai/models /mnt/data/ai/cache";
       };
     };
