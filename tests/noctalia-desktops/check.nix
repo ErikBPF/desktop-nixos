@@ -14,6 +14,7 @@ builtins.map (
     assert shell.wallpaper.default.path == "${h.home.homeDirectory}/Pictures/Wallpapers/wallpaper.png";
     assert h.services.hypridle.enable && h.programs.hyprlock.enable && h.services.cliphist.enable;
     assert !shell.lockscreen.enabled && !shell.shell.clipboard_enabled;
+    assert !shell.audio.enable_sounds;
     assert (map (entry: entry.command or entry.action) shell.shell.session.actions)
     == ["loginctl lock-session" "logout"]
     ++ configs.${name}.lib.optional (name == "pathfinder") "systemctl suspend"
