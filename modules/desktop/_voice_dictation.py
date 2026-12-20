@@ -89,14 +89,15 @@ def rewrite(transcript, context, hint=''):
     while start < len(transcript):
         part = transcript[start:start + 1800].encode()[:1800].decode(errors='ignore')
         if start + len(part) < len(transcript):
-            boundary = part.rfind('. ') + 1 or max(part.rfind(' '), part.rfind('\n'))
+            boundary = part.rfind('. ') + 1 or max(part.rfind(' '), part.rfind('\n'), part.rfind('\t'))
             if boundary < 0:
                 raise RuntimeError('Unbroken text too long for safe editing')
             part = part[:boundary + 1]
-        if part.strip():
-            parts.append(rewrite_part(part.strip(), None, hint))
+        # Keep the original separator, especially before shell flags.
+        body = part.strip()
+        parts.append(part.replace(body, rewrite_part(body, None, hint), 1) if body else part)
         start += len(part)
-    return '\n\n'.join(parts)
+    return ''.join(parts)
 
 
 def rewrite_part(transcript, context, hint):

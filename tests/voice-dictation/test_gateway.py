@@ -68,7 +68,11 @@ class Gateway(unittest.TestCase):
             self.assertLessEqual(len(text.encode()), 2048)
             return {'choices': [{'finish_reason': 'stop', 'message': {'content': text}}]}
         with patch.object(voice, 'gateway', side_effect=echo):
-            self.assertEqual(voice.rewrite(original, None).split(), original.split())
+            self.assertEqual(voice.rewrite(original, None), original)
+            command = 'pytest ' + 'tests/test_gateway.py ' * 100 + '--maxfail=1'
+            self.assertEqual(voice.rewrite(command, None), command)
+            multiline = ('x' * 1799 + '  \n\t  ') * 3 + 'fim'
+            self.assertEqual(voice.rewrite(multiline, None), multiline)
 
     def test_context_includes_late_correction_in_one_request(self):
         original = 'Include the deadline. ' * 100 + 'Actually, omit the deadline.'

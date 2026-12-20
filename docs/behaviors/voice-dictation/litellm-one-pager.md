@@ -1,6 +1,6 @@
 # Endeavour contextual dictation on Apollo
 
-**Stage / revision** Review and validation / 8 · 2026-12-20 · Local candidate, deployment pending
+**Stage / revision** Review and validation / 9 · 2026-12-20 · Local candidate, deployment pending
 
 > check our local voice transcript on endeavour and lets migrate flow to use qwen4 on apollo. Also porpose improvements on flow
 
@@ -95,6 +95,12 @@ regression left the second WAV behind for temporary cleanup. The caller now
 tracks every closed WAV. After a simulated third-part storage failure, both
 completed files and failure sidecars were archived without a clipboard write.
 Cancellation saved nothing. All 82 voice tests passed.
+
+Review of `c72d6df2` confirmed the archive repair and flagged a whitespace
+change during polishing. Exact comparison exposed inserted line breaks that
+word comparison had missed. The worker now preserves separators around each
+edited body. All 82 tests passed with exact checks for Portuguese prose,
+a single-line command and mixed whitespace.
 
 ## Historical record
 
