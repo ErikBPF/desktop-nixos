@@ -202,7 +202,7 @@ class FailureBoundaries(unittest.TestCase):
                 with self.subTest(boundary=boundary, error=type(error)), tempfile.TemporaryDirectory() as directory:
                     audio = Path(directory) / 'capture.wav'
                     audio.write_bytes(b'private')
-                    with patch.object(voice, 'capture', return_value=[audio], side_effect=error if boundary == 'capture' else None), patch.object(voice, 'transcribe_with_metadata', return_value=('text', 'test-model', False), side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
+                    with patch.object(voice, 'capture', side_effect=error if boundary == 'capture' else lambda path, paths: paths.append(path)), patch.object(voice, 'transcribe_with_metadata', return_value=('text', 'test-model', False), side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
                         with self.assertRaises(type(error)): voice.dictate('context', Path(directory))
                     self.assertFalse(audio.exists())
                     self.assertFalse(any('wl-copy' in c.args[0] for c in commands.call_args_list))
@@ -249,7 +249,7 @@ class Capture(unittest.TestCase):
                 for path in paths:
                     path.touch()
                 results = [('first', voice.ASR_MODEL, False), voice.NoSpeech(), final]
-                with patch.object(voice, 'capture', return_value=paths), \
+                with patch.object(voice, 'capture', side_effect=lambda audio, saved: saved.extend(paths)), \
                         patch.object(voice, 'transcribe_with_metadata', side_effect=results), \
                         patch.object(voice, 'run') as run, patch.object(voice, 'notify'):
                     if isinstance(final, Exception):
@@ -274,9 +274,40 @@ class Capture(unittest.TestCase):
                     patch.object(voice, 'wait_for_stop', side_effect=feed), \
                     patch.object(voice.shutil, 'disk_usage', return_value=MagicMock(free=67 * 1024**2)), \
                     patch.object(voice, 'notify') as notify:
-                paths = voice.capture(Path(directory) / 'capture.wav')
+                paths = []
+                voice.capture(Path(directory) / 'capture.wav', paths)
                 self.assertIn('space', str(notify.call_args_list).lower())
                 self.assertEqual(sum(path.stat().st_size - 44 for path in paths), 60 * 32000 + 100)
+
+    def test_late_capture_failure_archives_all_closed_parts_unless_cancelled(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                corpus = root / 'corpus'
+                process = MagicMock()
+                process.poll.return_value = None
+                def feed(proc, write):
+                    write(bytes(120 * 32000))
+                    if cancel:
+                        raise voice.Cancelled()
+                    write(bytes(60 * 32000))
+                space = [MagicMock(free=100 * 1024**2)] * 3 + [MagicMock(free=0)]
+                with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                        patch.object(voice.subprocess, 'Popen', return_value=process), \
+                        patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                        patch.object(voice.shutil, 'disk_usage', side_effect=space), \
+                        patch.object(voice, 'notify'), patch.object(voice, 'run') as run:
+                    with self.assertRaises(voice.Cancelled if cancel else RuntimeError):
+                        voice.dictate('plain', root)
+                run.assert_not_called()
+                self.assertFalse(list(root.glob('*.wav')))
+                if cancel:
+                    self.assertFalse(corpus.exists())
+                else:
+                    self.assertEqual(len(list(corpus.glob('*.wav'))), 2)
+                    records = [json.loads(path.read_text()) for path in corpus.glob('*.json')]
+                    self.assertEqual(sorted(r['part'] for r in records), [1, 2])
+                    self.assertTrue(all(r['status'] == 'failed' for r in records))
 
     def test_recorder_death_fails_promptly_reaps_and_preserves_clipboard(self):
         process = MagicMock()

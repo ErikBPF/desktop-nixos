@@ -285,10 +285,9 @@ def wait_for_stop(process, write):
             write(block)
 
 
-def capture(audio):
+def capture(audio, paths):
     # Keep each upload and local inference bounded without limiting the recording.
     pending = bytearray()
-    paths = []
     reserve = 64 * 1024**2
     # Budget a full part plus headers and the recorder's final pipe buffer.
     part_budget = 2 * 1024**2
@@ -346,7 +345,6 @@ def capture(audio):
         raise RuntimeError('Recording is empty or truncated')
     if pending:
         save(len(pending))
-    return paths
 
 
 def open_corpus_directory():
@@ -470,7 +468,7 @@ def dictate(mode, directory, runtime=None):
         if not context or len(context) > 12000:
             raise RuntimeError('Copy 1–12000 characters of context first')
     audio = directory / 'capture.wav'
-    paths = [audio]
+    paths = []
     raw = (runtime or directory) / 'last-raw'
     staged = directory / 'pending-raw'
     raw_ready = False
@@ -482,7 +480,7 @@ def dictate(mode, directory, runtime=None):
     parts = []
     cancelled = False
     try:
-        paths = capture(audio)
+        capture(audio, paths)
         notify('Processing', 'Clipboard changes only when the result is ready.')
         start = time.monotonic()
         for path in paths:
@@ -532,9 +530,12 @@ def dictate(mode, directory, runtime=None):
         raise
     finally:
         staged.unlink(missing_ok=True)
+        if not paths:
+            # Keep failure metadata without archiving a partial first WAV.
+            audio.unlink(missing_ok=True)
         if not cancelled:
             try:
-                for index, path in enumerate(paths):
+                for index, path in enumerate(paths or [audio]):
                     metadata = record.copy()
                     if index < len(parts):
                         metadata.update(parts[index])

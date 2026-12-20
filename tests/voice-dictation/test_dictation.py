@@ -29,10 +29,10 @@ class Dictation(unittest.TestCase):
             def run(args, **kwargs):
                 calls.append((args, kwargs))
                 return clipboard if args[0] == 'wl-paste' else ''
-            def capture(path):
+            def capture(path, paths):
                 calls.append((['capture', str(path)], {}))
                 path.write_bytes(b'private audio')
-                return [path]
+                paths.append(path)
             def transcribe(_audio):
                 if failure:
                     raise RuntimeError('transcription failed')
@@ -117,7 +117,7 @@ class Dictation(unittest.TestCase):
 
     def test_cancellation_during_rewrite_does_not_copy(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture', return_value=[pathlib.Path(directory, 'capture.wav')]), patch.object(voice, 'transcribe_with_metadata', return_value=('dictation', 'test-model', False)), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
+            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), patch.object(voice, 'transcribe_with_metadata', return_value=('dictation', 'test-model', False)), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
                 with self.assertRaises(voice.Cancelled):
                     voice.dictate('context', pathlib.Path(directory))
             self.assertFalse(any('wl-copy' in call.args[0] for call in run.call_args_list))
@@ -177,13 +177,14 @@ class Corpus(unittest.TestCase):
     def setUp(self):
         voice.STOP.clear()
 
-    def make_wav(self, path):
+    def make_wav(self, path, paths=None):
         with wave.open(str(path), 'wb') as recording:
             recording.setnchannels(1)
             recording.setsampwidth(2)
             recording.setframerate(16000)
             recording.writeframes(b'\x00\x00' * 16000)
-        return [path]
+        if paths is not None:
+            paths.append(path)
 
     def run_dictation(self, corpus, mode='plain', run=None, transcribe=None, rewrite='reescrito', archive_fails=False, env=None):
         def default_run(args, **kwargs):
@@ -484,7 +485,7 @@ class Polish(unittest.TestCase):
             runtime = pathlib.Path(directory, 'voice-dictation')
             runtime.mkdir()
             with patch.object(voice, 'run', return_value='inactive') as run, \
-                    patch.object(voice, 'capture', return_value=[runtime / 'capture.wav']), \
+                    patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
                     patch.object(voice, 'transcribe_with_metadata', return_value=('um, amanhã', 'test', False)), \
                     patch.object(voice, 'rewrite', return_value='Amanhã.') as rewrite, patch.object(voice, 'notify'):
                 voice.dictate('polish', runtime)
@@ -503,7 +504,7 @@ class Polish(unittest.TestCase):
                 raw = path / 'last-raw'
                 raw.write_text('previous')
                 with patch.object(voice, 'run', return_value='clipboard') as run, \
-                        patch.object(voice, 'capture', return_value=[path / 'capture.wav']), \
+                        patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
                         patch.object(voice, 'transcribe_with_metadata', return_value=('new', 'test', False)), \
                         patch.object(voice.os, 'fchmod', side_effect=failure if isinstance(failure, OSError) else None), \
                         patch.object(voice, 'rewrite', side_effect=failure), patch.object(voice, 'notify'):
@@ -517,7 +518,7 @@ class Polish(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory)
             with patch.object(voice, 'run', return_value='clipboard') as run, \
-                    patch.object(voice, 'capture', return_value=[path / 'capture.wav']), \
+                    patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
                     patch.object(voice, 'transcribe_with_metadata', return_value=('new', 'test', False)), \
                     patch.object(voice, 'rewrite', side_effect=RuntimeError('failed')), patch.object(voice, 'notify'):
                 with self.assertRaisesRegex(RuntimeError, 'failed'):

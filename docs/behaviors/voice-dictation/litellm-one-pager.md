@@ -1,6 +1,6 @@
 # Endeavour contextual dictation on Apollo
 
-**Stage / revision** Review and validation / 7 · 2026-12-20 · Local candidate, deployment pending
+**Stage / revision** Review and validation / 8 · 2026-12-20 · Local candidate, deployment pending
 
 > check our local voice transcript on endeavour and lets migrate flow to use qwen4 on apollo. Also porpose improvements on flow
 
@@ -88,6 +88,13 @@ early stop. The installed test now rejects optimized Python before reading
 the fixture or touching user state. Running it with `python3 -O` previously
 reached fixture lookup and now exits with the safety diagnostic.
 All 81 voice tests passed after repair.
+
+The next review at `eef3d5bf` confirmed those fixes and identified a late
+capture failure that lost completed parts from the opt-in corpus. A failing
+regression left the second WAV behind for temporary cleanup. The caller now
+tracks every closed WAV. After a simulated third-part storage failure, both
+completed files and failure sidecars were archived without a clipboard write.
+Cancellation saved nothing. All 82 voice tests passed.
 
 ## Historical record
 
