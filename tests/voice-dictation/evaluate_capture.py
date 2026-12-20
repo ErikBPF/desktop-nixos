@@ -37,6 +37,8 @@ def inactive(unit):
     return property_of(unit, 'ActiveState') not in ('active', 'activating', 'deactivating')
 
 
+if not __debug__:
+    raise SystemExit('Capture safety checks require assertions. Run without -O.')
 assert os.environ.get('VOICE_E2E_ISOLATED_DISPLAY') and os.environ.get('VOICE_E2E_ISOLATED_DISPLAY') == os.environ.get('WAYLAND_DISPLAY'), 'Run only with an explicitly isolated test compositor'
 fixture = Path(sys.argv[1]).resolve()
 assert fixture.is_file(), 'Supply the synthetic English fixture'

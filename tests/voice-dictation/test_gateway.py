@@ -59,18 +59,22 @@ class Gateway(unittest.TestCase):
                 self.assertNotIn('private title', str(messages))
                 self.assertNotIn('sensitive-app', str(messages))
 
-    def test_long_rewrite_keeps_every_word_in_order(self):
+    def test_long_polish_keeps_every_word_in_order(self):
         original = 'Eu não quero mudar nada. ' * 1200 + 'Fim.'
-        for context in (None, 'contexto'):
-            def echo(endpoint, payload):
-                message = json.loads(payload['messages'][1]['content'])
-                self.assertEqual(message.get('copied_context'), context)
-                text = message['dictation']
-                self.assertLessEqual(len(text.encode()), 2048)
-                return {'choices': [{'finish_reason': 'stop', 'message': {'content': text}}]}
-            with self.subTest(context=context), patch.object(voice, 'run', side_effect=FileNotFoundError), \
-                    patch.object(voice, 'gateway', side_effect=echo):
-                self.assertEqual(voice.rewrite(original, context).split(), original.split())
+        def echo(endpoint, payload):
+            message = json.loads(payload['messages'][1]['content'])
+            self.assertNotIn('copied_context', message)
+            text = message['dictation']
+            self.assertLessEqual(len(text.encode()), 2048)
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': text}}]}
+        with patch.object(voice, 'gateway', side_effect=echo):
+            self.assertEqual(voice.rewrite(original, None).split(), original.split())
+
+    def test_context_includes_late_correction_in_one_request(self):
+        original = 'Include the deadline. ' * 100 + 'Actually, omit the deadline.'
+        with patch.object(voice, 'rewrite_part', return_value='final') as edit:
+            self.assertEqual(voice.rewrite(original, 'contexto'), 'final')
+            edit.assert_called_once_with(original, 'contexto', '')
 
     def test_long_identifier_cannot_be_split_between_edits(self):
         with patch.object(voice, 'rewrite_part', return_value='partial') as edit:
@@ -256,6 +260,23 @@ class Capture(unittest.TestCase):
                         voice.dictate('plain', Path(directory))
                         self.assertEqual(run.call_args.kwargs['input'], 'first last')
                 self.assertFalse(any(path.exists() for path in paths))
+
+    def test_low_space_stops_before_another_part_and_keeps_the_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = MagicMock(returncode=1)
+            process.poll.return_value = None
+            process.communicate.return_value = (bytes(100), None)
+            def feed(proc, write):
+                write(bytes(60 * 32000))
+                self.assertTrue(voice.STOP.is_set())
+            with patch.object(voice, 'STOP', voice.threading.Event()), \
+                    patch.object(voice.subprocess, 'Popen', return_value=process), \
+                    patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                    patch.object(voice.shutil, 'disk_usage', return_value=MagicMock(free=67 * 1024**2)), \
+                    patch.object(voice, 'notify') as notify:
+                paths = voice.capture(Path(directory) / 'capture.wav')
+                self.assertIn('space', str(notify.call_args_list).lower())
+                self.assertEqual(sum(path.stat().st_size - 44 for path in paths), 60 * 32000 + 100)
 
     def test_recorder_death_fails_promptly_reaps_and_preserves_clipboard(self):
         process = MagicMock()

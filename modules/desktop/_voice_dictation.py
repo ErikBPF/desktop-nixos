@@ -80,6 +80,9 @@ def formatting_hint():
 
 
 def rewrite(transcript, context, hint=''):
+    if context is not None:
+        # A late correction can change the whole reply. Recover raw on overflow.
+        return rewrite_part(transcript, context, hint)
     # Reserve room for the 2048-token response even for multi-byte dictation.
     parts = []
     start = 0
@@ -91,7 +94,7 @@ def rewrite(transcript, context, hint=''):
                 raise RuntimeError('Unbroken text too long for safe editing')
             part = part[:boundary + 1]
         if part.strip():
-            parts.append(rewrite_part(part.strip(), context, hint))
+            parts.append(rewrite_part(part.strip(), None, hint))
         start += len(part)
     return '\n\n'.join(parts)
 
@@ -286,8 +289,19 @@ def capture(audio):
     # Keep each upload and local inference bounded without limiting the recording.
     pending = bytearray()
     paths = []
+    reserve = 64 * 1024**2
+    # Budget a full part plus headers and the recorder's final pipe buffer.
+    part_budget = 2 * 1024**2
+    if shutil.disk_usage(audio.parent).free < reserve + part_budget:
+        raise RuntimeError('Not enough runtime space to start recording')
 
     def save(size):
+        free = shutil.disk_usage(audio.parent).free
+        if free < reserve + size + 44:
+            raise RuntimeError('Recording stopped. Free runtime space before retrying.')
+        if free < reserve + 2 * part_budget and not STOP.is_set():
+            STOP.set()
+            notify('Recording stopped', 'Low runtime space. Processing audio captured so far.')
         path = audio if not paths else audio.with_name(f'part-{len(paths)}.wav')
         with wave.open(str(path), 'wb') as recording:
             recording.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))

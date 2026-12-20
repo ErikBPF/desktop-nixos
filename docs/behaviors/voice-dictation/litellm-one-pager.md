@@ -1,6 +1,6 @@
 # Endeavour contextual dictation on Apollo
 
-**Stage / revision** Review and validation / 6 · 2026-12-20 · Local candidate, deployment pending
+**Stage / revision** Review and validation / 7 · 2026-12-20 · Local candidate, deployment pending
 
 > check our local voice transcript on endeavour and lets migrate flow to use qwen4 on apollo. Also porpose improvements on flow
 
@@ -20,11 +20,14 @@
 
 Press the recording shortcut again to stop. Recording continues until stopped,
 cancelled, or interrupted by a system or storage failure. Private runtime
-storage grows by about 115 MB per hour at 16 kHz mono. The worker cuts WAV
+storage grows by about 115 MB per hour at 16 kHz mono. The worker reserves
+64 MiB for the desktop and stops early to finish the recording when space runs
+low. Other processes can still consume space concurrently. The worker cuts WAV
 files near quiet points every 50–60 seconds. It transcribes in order after
 stop and skips silent parts. It copies only the completed result. The optional
-corpus saves one WAV and sidecar per part. Editing may miss corrections
-across batch boundaries. Very long identifiers and oversized local prompts
+corpus saves one WAV and sidecar per part. Polishing may miss corrections
+across batch boundaries. Context mode sends one complete request so late
+instructions apply to the whole reply. Very long identifiers and oversized local prompts
 can prevent editing. A completed raw transcript remains available for recovery.
 
 Both edit modes request `qwen4-basalt` with thinking disabled. Only Super+I
@@ -73,6 +76,18 @@ key allowlist and desktop generation together to roll back.
 Test mixed Portuguese and English with paths and negations before changing transcription defaults.
 
 [Short dictation comparison](voice-comparison.md) covers the gateway, WhisperX and optional Qwen4 cleanup.
+
+## Review reconciliation
+
+[PR 657](https://github.com/ErikBPF/desktop-nixos/pull/657) at `0ca27be7`
+had three verified findings. A late correction generated independent replies
+and low space allowed another part to start. Both new assertions failed on
+that revision. Context now composes once or offers raw recovery. The recorder
+checks free space before capture and each write, and drains its tail on an
+early stop. The installed test now rejects optimized Python before reading
+the fixture or touching user state. Running it with `python3 -O` previously
+reached fixture lookup and now exits with the safety diagnostic.
+All 81 voice tests passed after repair.
 
 ## Historical record
 
