@@ -61,3 +61,23 @@ def test_apollo_serving_dropped_the_vllm_stack():
         "apolloAiRuntime",
     ):
         assert removed not in source, removed
+
+
+def test_storage_rejects_wrong_volume_before_install(tmp_path):
+    import subprocess
+
+    host = _source()
+    storage = host.split("systemd.services.apollo-ai-storage = {")[1].split("systemd.services.apollo-ai = {")[0]
+    assert 'ExecStartPre = "${apolloAiVolumeCheck}";' in storage
+    assert 'ExecStart = "${pkgs.coreutils}/bin/install' in storage
+    check = host.split('pkgs.writeShellScript "apollo-ai-volume-check" \'\'')[1].split("'';")[0]
+    check = check.replace("${pkgs.util-linux}/bin/findmnt", "findmnt")
+    # Simulate systemd running the install step only after a successful preflight.
+    marker = tmp_path / "installed"
+    for uuid, allowed in [("other", False), ("f87b86ad-82ab-4187-bc84-66ea618e0c3a", True)]:
+        result = subprocess.run(
+            ["bash", "-c", f'findmnt() {{ [[ "$*" == "-n -o UUID --mountpoint /mnt/data" ]] && echo "{uuid}"; }}\n({check}) && touch installed'],
+            cwd=tmp_path,
+        )
+        assert (result.returncode == 0) == allowed
+        assert marker.exists() == allowed
