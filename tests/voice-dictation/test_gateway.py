@@ -265,6 +265,37 @@ class Capture(unittest.TestCase):
                         self.assertEqual(run.call_args.kwargs['input'], 'first last')
                 self.assertFalse(any(path.exists() for path in paths))
 
+    def test_slow_notification_cannot_block_capture_or_stop(self):
+        process = MagicMock(returncode=1)
+        process.poll.return_value = None
+        process.communicate.return_value = (bytes(100), None)
+        started = voice.threading.Event()
+        stopped = voice.threading.Event()
+        events = []
+        def notify(title, body):
+            if title == 'Recording':
+                started.set()
+                stopped.wait(1)
+                events.append('notice finished')
+            else:
+                events.append(title)
+        def feed(proc, write):
+            self.assertTrue(started.wait(1))
+            events.append('read')
+            write(bytes(60 * 32000))
+        def stop(sig):
+            events.append('stop')
+            stopped.set()
+        process.send_signal.side_effect = stop
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(voice, 'STOP', voice.threading.Event()), \
+                patch.object(voice.subprocess, 'Popen', return_value=process), \
+                patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                patch.object(voice.shutil, 'disk_usage', return_value=MagicMock(free=67 * 1024**2)), \
+                patch.object(voice, 'notify', side_effect=notify):
+            voice.capture(Path(directory) / 'capture.wav', [])
+        self.assertEqual(events, ['read', 'stop', 'notice finished', 'Recording stopped'])
+
     def test_low_space_stops_before_another_part_and_keeps_the_tail(self):
         with tempfile.TemporaryDirectory() as directory:
             process = MagicMock(returncode=1)

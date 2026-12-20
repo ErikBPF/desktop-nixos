@@ -1,6 +1,6 @@
 # Endeavour contextual dictation on Apollo
 
-**Stage / revision** Review and validation / 9 · 2026-12-20 · Local candidate, deployment pending
+**Stage / revision** Review and validation / 10 · 2026-12-20 · Local candidate, deployment pending
 
 > check our local voice transcript on endeavour and lets migrate flow to use qwen4 on apollo. Also porpose improvements on flow
 
@@ -101,6 +101,12 @@ change during polishing. Exact comparison exposed inserted line breaks that
 word comparison had missed. The worker now preserves separators around each
 edited body. All 82 tests passed with exact checks for Portuguese prose,
 a single-line command and mixed whitespace.
+
+Review of `5bbdb8f8` confirmed the whitespace fix. The delayed-notifier
+test showed the first read waiting on the desktop and the low-space warning
+preceding SIGINT. The start notice now runs on a thread with a bounded
+subprocess timeout. The worker waits for that thread only after reaping
+the recorder, then sends any low-space warning. All 83 tests passed.
 
 ## Historical record
 

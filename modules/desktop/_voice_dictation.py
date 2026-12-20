@@ -54,9 +54,10 @@ def notify(title, body):
     try:
         urgency = 'critical' if title == 'Dictation failed' else 'normal'
         value = run(['notify-send', '-a', 'Dictation', '-p', '-r', NOTIFICATION_ID, '-u', urgency,
-                     '-t', '0' if title == 'Recording' else '5000', title, body])
+                     '-t', '0' if title == 'Recording' else '5000', title, body], timeout=2)
         if value.isdecimal():
-            NOTIFICATION_ID = value
+            # Leave the early-stop warning visible when processing starts.
+            NOTIFICATION_ID = '0' if title == 'Recording stopped' else value
     except Cancelled:
         raise
     except Exception:
@@ -289,6 +290,7 @@ def wait_for_stop(process, write):
 def capture(audio, paths):
     # Keep each upload and local inference bounded without limiting the recording.
     pending = bytearray()
+    low_space = False
     reserve = 64 * 1024**2
     # Budget a full part plus headers and the recorder's final pipe buffer.
     part_budget = 2 * 1024**2
@@ -296,12 +298,13 @@ def capture(audio, paths):
         raise RuntimeError('Not enough runtime space to start recording')
 
     def save(size):
+        nonlocal low_space
         free = shutil.disk_usage(audio.parent).free
         if free < reserve + size + 44:
             raise RuntimeError('Recording stopped. Free runtime space before retrying.')
         if free < reserve + 2 * part_budget and not STOP.is_set():
+            low_space = True
             STOP.set()
-            notify('Recording stopped', 'Low runtime space. Processing audio captured so far.')
         path = audio if not paths else audio.with_name(f'part-{len(paths)}.wav')
         with wave.open(str(path), 'wb') as recording:
             recording.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
@@ -318,6 +321,8 @@ def capture(audio, paths):
             start = min(range(50 * 32000, 60 * 32000, 3200), key=peak)
             save(start + 1600)
 
+    notice = threading.Thread(target=notify, args=(
+        'Recording', 'Press the shortcut again to stop. Super+Ctrl+I cancels.'))
     process = subprocess.Popen(
         ['pw-record', '--rate=16000', '--channels=1', '--format=s16', '--raw', '-'],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -327,7 +332,7 @@ def capture(audio, paths):
             raise RuntimeError('Recorder did not start')
         if STOP.is_set():
             raise Cancelled()
-        notify('Recording', 'Press the shortcut again to stop. Super+Ctrl+I cancels.')
+        notice.start()
         wait_for_stop(process, write)
         if process.poll() is not None:
             raise RuntimeError('Recorder exited during capture')
@@ -342,10 +347,15 @@ def capture(audio, paths):
             process.kill()
         process.wait(timeout=3)
         process.stdout.close()
+        # Reuse the notification ID only after the recorder has stopped.
+        if notice.ident is not None:
+            notice.join()
     if len(pending) % 2 or not (paths or pending):
         raise RuntimeError('Recording is empty or truncated')
     if pending:
         save(len(pending))
+    if low_space:
+        notify('Recording stopped', 'Low runtime space. Processing audio captured so far.')
 
 
 def open_corpus_directory():
