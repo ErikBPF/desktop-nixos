@@ -35,12 +35,63 @@ class Gateway(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].full_url, 'https://litellm.homelab.pastelariadev.com/v1/chat/completions')
         body = json.loads(calls[0].data)
-        self.assertEqual(body['model'], 'qwen3.8-flash-next')
+        self.assertEqual(body['model'], 'qwen4-basalt')
+        self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False})
         self.assertEqual(json.loads(body['messages'][1]['content']), {'dictation': 'ditado', 'copied_context': 'contexto'})
         self.assertIn('never translate English technical terms', body['messages'][0]['content'])
         self.assertEqual(calls[0].get_header('X-litellm-enable-message-redaction'), 'true')
         self.assertEqual(body['fallbacks'], [])
         self.assertEqual(body['max_fallbacks'], 0)
+
+    def test_polish_uses_only_fixed_application_hints(self):
+        for app, hint in [('com.mitchellh.ghostty', 'terminal'), ('code', 'editor'),
+                          ('discord', 'chat'), ('sensitive-app', 'prose')]:
+            window = json.dumps({'class': app, 'title': 'private title'})
+            with self.subTest(app=app), patch.object(voice, 'run', return_value=window) as run, \
+                    patch.object(voice, 'gateway', side_effect=OSError), patch.object(voice, 'degraded'), \
+                    patch.object(voice, 'local_rewrite', return_value='final') as local:
+                self.assertEqual(voice.rewrite('amanhã', None, voice.formatting_hint()), 'final')
+                run.assert_called_once_with(['hyprctl', '-j', 'activewindow'], timeout=1)
+                messages = local.call_args.args[0]['messages']
+                self.assertEqual(json.loads(messages[1]['content']), {'dictation': 'amanhã'})
+                for term in (hint, 'fillers', 'corrections', 'lists', 'negation'):
+                    self.assertIn(term, messages[0]['content'])
+                self.assertNotIn('private title', str(messages))
+                self.assertNotIn('sensitive-app', str(messages))
+
+    def test_long_polish_keeps_every_word_in_order(self):
+        original = 'Eu não quero mudar nada. ' * 1200 + 'Fim.'
+        def echo(endpoint, payload):
+            message = json.loads(payload['messages'][1]['content'])
+            self.assertNotIn('copied_context', message)
+            text = message['dictation']
+            self.assertLessEqual(len(text.encode()), 2048)
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': text}}]}
+        with patch.object(voice, 'gateway', side_effect=echo):
+            self.assertEqual(voice.rewrite(original, None), original)
+            command = 'pytest ' + 'tests/test_gateway.py ' * 100 + '--maxfail=1'
+            self.assertEqual(voice.rewrite(command, None), command)
+            multiline = ('x' * 1799 + '  \n\t  ') * 3 + 'fim'
+            self.assertEqual(voice.rewrite(multiline, None), multiline)
+
+    def test_context_includes_late_correction_in_one_request(self):
+        original = 'Include the deadline. ' * 100 + 'Actually, omit the deadline.'
+        with patch.object(voice, 'rewrite_part', return_value='final') as edit:
+            self.assertEqual(voice.rewrite(original, 'contexto'), 'final')
+            edit.assert_called_once_with(original, 'contexto', '')
+
+    def test_long_identifier_cannot_be_split_between_edits(self):
+        with patch.object(voice, 'rewrite_part', return_value='partial') as edit:
+            with self.assertRaisesRegex(RuntimeError, 'Unbroken'):
+                voice.rewrite(' ' + 'x' * 3000, None)
+            edit.assert_not_called()
+
+    def test_oversized_prompt_never_reaches_truncating_local_backend(self):
+        with patch.object(voice, 'gateway', side_effect=OSError), patch.object(voice, 'degraded'), \
+                patch.object(voice, 'local_rewrite') as local:
+            with self.assertRaisesRegex(RuntimeError, 'context'):
+                voice.rewrite('amanhã', '🔊' * 8000)
+            local.assert_not_called()
 
     def test_asr_unavailable_reuses_same_file_once(self):
         with patch.object(voice, 'gateway', side_effect=urllib.error.URLError('offline'), create=True) as primary, patch.object(voice, 'local_transcribe', return_value='ditado', create=True) as local, patch.object(voice, 'notify'):
@@ -155,32 +206,151 @@ class FailureBoundaries(unittest.TestCase):
                 with self.subTest(boundary=boundary, error=type(error)), tempfile.TemporaryDirectory() as directory:
                     audio = Path(directory) / 'capture.wav'
                     audio.write_bytes(b'private')
-                    with patch.object(voice, 'capture', side_effect=error if boundary == 'capture' else None), patch.object(voice, 'transcribe_with_metadata', return_value=('text', 'test-model', False), side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
+                    with patch.object(voice, 'capture', side_effect=error if boundary == 'capture' else lambda path, paths: paths.append(path)), patch.object(voice, 'transcribe_with_metadata', return_value=('text', 'test-model', False), side_effect=error if boundary == 'transcribe' else None), patch.object(voice, 'rewrite', return_value='text', side_effect=error if boundary == 'rewrite' else None), patch.object(voice, 'run', return_value='copied') as commands, patch.object(voice, 'notify'):
                         with self.assertRaises(type(error)): voice.dictate('context', Path(directory))
                     self.assertFalse(audio.exists())
                     self.assertFalse(any('wl-copy' in c.args[0] for c in commands.call_args_list))
 
 class Capture(unittest.TestCase):
-    def test_recording_wait_keeps_the_duration_limit(self):
+    def test_recording_wait_has_no_deadline(self):
         process = MagicMock()
         process.poll.return_value = None
-        with patch.object(voice.time, 'monotonic', side_effect=[0, 114.9, 115.1]), patch.object(voice.STOP, 'wait', return_value=False) as wait:
-            voice.wait_for_stop(process)
-        self.assertEqual(wait.call_count, 1)
-        self.assertGreater(wait.call_args.args[0], 0)
-        self.assertLessEqual(wait.call_args.args[0], .2)
-        process.poll.assert_called_once()
+        with patch.object(voice.time, 'monotonic', side_effect=[0, 116, 240]), \
+                patch.object(voice.STOP, 'is_set', side_effect=[False, False, True]), \
+                patch('select.select', return_value=([], [], [])) as wait:
+            voice.wait_for_stop(process, MagicMock())
+        self.assertEqual(wait.call_count, 2)
+
+    def test_long_capture_preserves_every_sample_and_commits_once(self):
+        pcm = bytes(range(256)) * 16875  # 135 seconds
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            process = MagicMock(returncode=1)
+            process.poll.return_value = None
+            process.communicate.return_value = (pcm[-100:], None)
+            def feed(proc, write):
+                for i in range(0, len(pcm)-100, 4096):
+                    write(pcm[i:min(i+4096,len(pcm)-100)])
+            chunks = []
+            def transcribe(audio):
+                with wave.open(str(audio)) as wav:
+                    self.assertLessEqual(wav.getnframes(), 60 * 16000)
+                    chunks.append(wav.readframes(wav.getnframes()))
+                return str(len(chunks)), 'test', False
+            with patch.object(voice.subprocess, 'Popen', return_value=process), \
+                    patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                    patch.object(voice, 'transcribe_with_metadata', side_effect=transcribe), \
+                    patch.object(voice, 'run') as run, patch.object(voice, 'notify'):
+                voice.dictate('plain', path)
+            self.assertEqual(b''.join(chunks), pcm)
+            self.assertEqual([c.kwargs['input'] for c in run.call_args_list if 'wl-copy' in c.args[0]], ['1 2 3'])
+            self.assertFalse(list(path.glob('*.wav')))
+
+    def test_middle_silence_is_skipped_but_late_errors_never_copy_partial_text(self):
+        for final in [('last', 'local-parakeet', False), RuntimeError('failed'), voice.Cancelled()]:
+            with self.subTest(final=final), tempfile.TemporaryDirectory() as directory:
+                paths = [Path(directory, f'{n}.wav') for n in range(3)]
+                for path in paths:
+                    path.touch()
+                results = [('first', voice.ASR_MODEL, False), voice.NoSpeech(), final]
+                with patch.object(voice, 'capture', side_effect=lambda audio, saved: saved.extend(paths)), \
+                        patch.object(voice, 'transcribe_with_metadata', side_effect=results), \
+                        patch.object(voice, 'run') as run, patch.object(voice, 'notify'):
+                    if isinstance(final, Exception):
+                        with self.assertRaises(type(final)):
+                            voice.dictate('plain', Path(directory))
+                        run.assert_not_called()
+                    else:
+                        voice.dictate('plain', Path(directory))
+                        self.assertEqual(run.call_args.kwargs['input'], 'first last')
+                self.assertFalse(any(path.exists() for path in paths))
+
+    def test_slow_notification_cannot_block_capture_or_stop(self):
+        process = MagicMock(returncode=1)
+        process.poll.return_value = None
+        process.communicate.return_value = (bytes(100), None)
+        started = voice.threading.Event()
+        stopped = voice.threading.Event()
+        events = []
+        def notify(title, body):
+            if title == 'Recording':
+                started.set()
+                stopped.wait(1)
+                events.append('notice finished')
+            else:
+                events.append(title)
+        def feed(proc, write):
+            self.assertTrue(started.wait(1))
+            events.append('read')
+            write(bytes(60 * 32000))
+        def stop(sig):
+            events.append('stop')
+            stopped.set()
+        process.send_signal.side_effect = stop
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(voice, 'STOP', voice.threading.Event()), \
+                patch.object(voice.subprocess, 'Popen', return_value=process), \
+                patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                patch.object(voice.shutil, 'disk_usage', return_value=MagicMock(free=67 * 1024**2)), \
+                patch.object(voice, 'notify', side_effect=notify):
+            voice.capture(Path(directory) / 'capture.wav', [])
+        self.assertEqual(events, ['read', 'stop', 'notice finished', 'Recording stopped'])
+
+    def test_low_space_stops_before_another_part_and_keeps_the_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = MagicMock(returncode=1)
+            process.poll.return_value = None
+            process.communicate.return_value = (bytes(100), None)
+            def feed(proc, write):
+                write(bytes(60 * 32000))
+                self.assertTrue(voice.STOP.is_set())
+            with patch.object(voice, 'STOP', voice.threading.Event()), \
+                    patch.object(voice.subprocess, 'Popen', return_value=process), \
+                    patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                    patch.object(voice.shutil, 'disk_usage', return_value=MagicMock(free=67 * 1024**2)), \
+                    patch.object(voice, 'notify') as notify:
+                paths = []
+                voice.capture(Path(directory) / 'capture.wav', paths)
+                self.assertIn('space', str(notify.call_args_list).lower())
+                self.assertEqual(sum(path.stat().st_size - 44 for path in paths), 60 * 32000 + 100)
+
+    def test_late_capture_failure_archives_all_closed_parts_unless_cancelled(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                corpus = root / 'corpus'
+                process = MagicMock()
+                process.poll.return_value = None
+                def feed(proc, write):
+                    write(bytes(120 * 32000))
+                    if cancel:
+                        raise voice.Cancelled()
+                    write(bytes(60 * 32000))
+                space = [MagicMock(free=100 * 1024**2)] * 3 + [MagicMock(free=0)]
+                with patch.dict(voice.os.environ, {'VOICE_CORPUS': '1', 'VOICE_CORPUS_DIR': str(corpus)}), \
+                        patch.object(voice.subprocess, 'Popen', return_value=process), \
+                        patch.object(voice, 'wait_for_stop', side_effect=feed), \
+                        patch.object(voice.shutil, 'disk_usage', side_effect=space), \
+                        patch.object(voice, 'notify'), patch.object(voice, 'run') as run:
+                    with self.assertRaises(voice.Cancelled if cancel else RuntimeError):
+                        voice.dictate('plain', root)
+                run.assert_not_called()
+                self.assertFalse(list(root.glob('*.wav')))
+                if cancel:
+                    self.assertFalse(corpus.exists())
+                else:
+                    self.assertEqual(len(list(corpus.glob('*.wav'))), 2)
+                    records = [json.loads(path.read_text()) for path in corpus.glob('*.json')]
+                    self.assertEqual(sorted(r['part'] for r in records), [1, 2])
+                    self.assertTrue(all(r['status'] == 'failed' for r in records))
 
     def test_recorder_death_fails_promptly_reaps_and_preserves_clipboard(self):
         process = MagicMock()
         process.poll.side_effect = [None, 7, 7]
-        def bounded_wait(seconds):
-            self.assertLessEqual(seconds, .2, 'Recorder death must not wait for the capture deadline')
-            return False
         with tempfile.TemporaryDirectory() as directory:
             audio = Path(directory) / 'capture.wav'
             audio.write_bytes(b'partial private audio')
-            with patch.object(voice.subprocess, 'Popen', return_value=process), patch.object(voice.time, 'sleep'), patch.object(voice.STOP, 'wait', side_effect=bounded_wait), patch.object(voice, 'notify'), patch.object(voice, 'run') as commands, patch.object(voice, 'transcribe_with_metadata') as transcribe:
+            with patch.object(voice.subprocess, 'Popen', return_value=process), patch.object(voice.time, 'sleep'), patch('select.select', return_value=([], [], [])), patch.object(voice, 'notify'), patch.object(voice, 'run') as commands, patch.object(voice, 'transcribe_with_metadata') as transcribe:
                 with self.assertRaisesRegex(RuntimeError, 'Recorder exited'):
                     voice.dictate('plain', Path(directory))
             process.wait.assert_called_once_with(timeout=3)
@@ -196,17 +366,17 @@ class Capture(unittest.TestCase):
             audio = Path(directory) / 'capture.wav'
             def launch(args, **kwargs):
                 events.append('capture')
-                with wave.open(str(audio), 'wb') as wav:
-                    wav.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
-                    wav.writeframes(b'\x00\x01' * 1600)
+                self.assertIn('--raw', args)
                 process = MagicMock()
-                process.wait.side_effect = lambda **kw: events.append('reaped') or 1
+                process.communicate.side_effect = lambda **kw: events.append('reaped') or (bytes(3200), None)
                 process.returncode = 1
                 process.poll.return_value = None
                 return process
             def transcribe(path):
                 self.assertIn('reaped', events)
                 self.assertEqual(path, audio)
+                with wave.open(str(path)) as wav:
+                    self.assertEqual(wav.getnframes(), 1600)
                 return 'voice result', 'test-model', False
             with patch.object(voice.subprocess, 'Popen', side_effect=launch), patch.object(voice, 'run', return_value='idle') as commands, patch.object(voice, 'wait_for_stop'), patch.object(voice, 'transcribe_with_metadata', side_effect=transcribe), patch.object(voice, 'notify'):
                 voice.dictate('plain', Path(directory))

@@ -29,9 +29,10 @@ class Dictation(unittest.TestCase):
             def run(args, **kwargs):
                 calls.append((args, kwargs))
                 return clipboard if args[0] == 'wl-paste' else ''
-            def capture(path):
+            def capture(path, paths):
                 calls.append((['capture', str(path)], {}))
                 path.write_bytes(b'private audio')
+                paths.append(path)
             def transcribe(_audio):
                 if failure:
                     raise RuntimeError('transcription failed')
@@ -116,7 +117,7 @@ class Dictation(unittest.TestCase):
 
     def test_cancellation_during_rewrite_does_not_copy(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture'), patch.object(voice, 'transcribe_with_metadata', return_value=('dictation', 'test-model', False)), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
+            with patch.object(voice, 'run', return_value='context') as run, patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), patch.object(voice, 'transcribe_with_metadata', return_value=('dictation', 'test-model', False)), patch.object(voice, 'rewrite', side_effect=voice.Cancelled):
                 with self.assertRaises(voice.Cancelled):
                     voice.dictate('context', pathlib.Path(directory))
             self.assertFalse(any('wl-copy' in call.args[0] for call in run.call_args_list))
@@ -176,12 +177,14 @@ class Corpus(unittest.TestCase):
     def setUp(self):
         voice.STOP.clear()
 
-    def make_wav(self, path):
+    def make_wav(self, path, paths=None):
         with wave.open(str(path), 'wb') as recording:
             recording.setnchannels(1)
             recording.setsampwidth(2)
             recording.setframerate(16000)
             recording.writeframes(b'\x00\x00' * 16000)
+        if paths is not None:
+            paths.append(path)
 
     def run_dictation(self, corpus, mode='plain', run=None, transcribe=None, rewrite='reescrito', archive_fails=False, env=None):
         def default_run(args, **kwargs):
@@ -473,6 +476,55 @@ class Corpus(unittest.TestCase):
                 voice.dictate('plain', pathlib.Path(directory))
             self.assertTrue(any('wl-copy' in call for call in copies))
             self.assertTrue(any('Corpus not saved' in call[0] for call in notices), notices)
+
+
+
+class Polish(unittest.TestCase):
+    def test_polish_and_undo(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'XDG_RUNTIME_DIR': directory}):
+            runtime = pathlib.Path(directory, 'voice-dictation')
+            runtime.mkdir()
+            with patch.object(voice, 'run', return_value='inactive') as run, \
+                    patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('um, amanhã', 'test', False)), \
+                    patch.object(voice, 'rewrite', return_value='Amanhã.') as rewrite, patch.object(voice, 'notify'):
+                voice.dictate('polish', runtime)
+                self.assertEqual(rewrite.call_args.args[:2], ('um, amanhã', None))
+                self.assertEqual(stat.S_IMODE((runtime / 'last-raw').stat().st_mode), 0o600)
+                voice.control('undo')
+                self.assertFalse((runtime / 'last-raw').exists())
+                self.assertFalse(any(c.args[0][0] == 'wl-paste' for c in run.call_args_list))
+                self.assertEqual([c.kwargs['input'] for c in run.call_args_list if 'wl-copy' in c.args[0]],
+                                 ['Amanhã.', 'um, amanhã'])
+
+    def test_staging_failure_and_cancellation_keep_previous_undo(self):
+        for failure in (OSError('disk full'), voice.Cancelled()):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory)
+                raw = path / 'last-raw'
+                raw.write_text('previous')
+                with patch.object(voice, 'run', return_value='clipboard') as run, \
+                        patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
+                        patch.object(voice, 'transcribe_with_metadata', return_value=('new', 'test', False)), \
+                        patch.object(voice.os, 'fchmod', side_effect=failure if isinstance(failure, OSError) else None), \
+                        patch.object(voice, 'rewrite', side_effect=failure), patch.object(voice, 'notify'):
+                    with self.assertRaises(type(failure)):
+                        voice.dictate('context', path)
+                self.assertEqual(raw.read_text(), 'previous')
+                self.assertFalse((path / 'pending-raw').exists())
+                self.assertFalse(any('wl-copy' in c.args[0] for c in run.call_args_list))
+
+    def test_failed_edit_leaves_raw_available_without_copying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory)
+            with patch.object(voice, 'run', return_value='clipboard') as run, \
+                    patch.object(voice, 'capture', side_effect=lambda audio, paths: paths.append(audio)), \
+                    patch.object(voice, 'transcribe_with_metadata', return_value=('new', 'test', False)), \
+                    patch.object(voice, 'rewrite', side_effect=RuntimeError('failed')), patch.object(voice, 'notify'):
+                with self.assertRaisesRegex(RuntimeError, 'failed'):
+                    voice.dictate('context', path)
+            self.assertEqual((path / 'last-raw').read_text(), 'new')
+            self.assertFalse(any('wl-copy' in c.args[0] for c in run.call_args_list))
 
 
 if __name__ == '__main__':

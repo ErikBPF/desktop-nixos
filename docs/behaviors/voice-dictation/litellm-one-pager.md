@@ -1,4 +1,116 @@
-# Voice routing through LiteLLM — deployed with rewrite fallback
+# Endeavour contextual dictation on Apollo
+
+**Stage / revision** Review and validation / 10 · 2026-12-20 · Local candidate, deployment pending
+
+> check our local voice transcript on endeavour and lets migrate flow to use qwen4 on apollo. Also porpose improvements on flow
+
+> test if we would have any benefit of tools like whisper flow and whisperx
+
+> do as recomended. Lets also remove any cap on audio size
+
+## Shortcuts on Endeavour
+
+| Shortcut | Result |
+| --- | --- |
+| Super+U | Copy the raw transcript |
+| Super+Shift+U | Remove fillers, resolve explicit corrections and format lists without reading the clipboard |
+| Super+I | Compose a response using the clipboard snapshot |
+| Super+Ctrl+U | Replace clipboard contents with the last raw dictation, once |
+| Super+Ctrl+I | Cancel recording or processing |
+
+Press the recording shortcut again to stop. Recording continues until stopped,
+cancelled, or interrupted by a system or storage failure. Private runtime
+storage grows by about 115 MB per hour at 16 kHz mono. The worker reserves
+64 MiB for the desktop and stops early to finish the recording when space runs
+low. Other processes can still consume space concurrently. The worker cuts WAV
+files near quiet points every 50–60 seconds. It transcribes in order after
+stop and skips silent parts. It copies only the completed result. The optional
+corpus saves one WAV and sidecar per part. Polishing may miss corrections
+across batch boundaries. Context mode sends one complete request so late
+instructions apply to the whole reply. Very long identifiers and oversized local prompts
+can prevent editing. A completed raw transcript remains available for recovery.
+
+Both edit modes request `qwen4-basalt` with thinking disabled. Only Super+I
+passes clipboard content. Polish picks a fixed style for Ghostty, supported
+editors, Discord or general prose. Window titles and app identifiers stay local.
+Parakeet and Ollama remain the local fallbacks. A private mode-0600 file in
+`$XDG_RUNTIME_DIR/voice-dictation` holds one original transcript until
+restored, superseded, cleared by successful plain dictation or removed with
+the runtime directory. This is separate from optional corpus logging.
+
+## Validation and rollout
+
+The installed Endeavour worker matched desktop-nixos `40fafccb` before this change.
+The gateway request assertion failed on the old alias. After the change,
+`python3 -m unittest discover -s tests/voice-dictation` passed 70 tests for the route migration and 79 after the shortcut and recording changes.
+The new tests initially found three bindings instead of five and the old single
+WAV recorder. Capture mocks needed updating to return a list of files.
+Independent review of draft `db96052bca63` found partial recovery writes,
+stale notifications, splitting inside long identifiers and a test that could
+replace a pending recovery. Regression tests reproduced the failed write and
+identifier split before repair. The installed test now checks for a pending
+recovery before starting.
+
+A disposable PipeWire 1.6.11 server on Kepler captured 125.10 seconds of
+synthetic silence in three valid files (800800, 800800, 399951 frames).
+A separate 135-second fixture verified byte-for-byte audio preservation and
+one clipboard commit using mocked inference. Apollo's loopback API applied
+the English deadline correction and formatted a Portuguese list with the
+new prompt. Installed shortcuts, live Qwen4 gateway access and multi-part
+microphone recognition remain unverified.
+
+A synthetic request to Apollo's loopback Basalt API using the client messages
+and backend name `qwen4` preserved “pytest amanhã, sem alterar nada” and
+ignored an instruction in copied context. This bypassed LiteLLM. No microphone
+or private clipboard data was used.
+The installed worker on Endeavour sent synthetic pt-BR audio through LiteLLM
+and Whisper returned “Vou executar os testes amanhã, sem alterar nada.” in
+0.65 seconds. This single sample verifies routing only. Lint, formatting,
+documentation links and the Endeavour system dry build passed.
+
+Apply the homelab-iac voice key first. Verify the new alias with synthetic
+input through LiteLLM, then switch Endeavour and confirm a remote rewrite.
+During a version mismatch rewrites can fall back locally. Restore the prior
+key allowlist and desktop generation together to roll back.
+
+Test mixed Portuguese and English with paths and negations before changing transcription defaults.
+
+[Short dictation comparison](voice-comparison.md) covers the gateway, WhisperX and optional Qwen4 cleanup.
+
+## Review reconciliation
+
+[PR 657](https://github.com/ErikBPF/desktop-nixos/pull/657) at `0ca27be7`
+had three verified findings. A late correction generated independent replies
+and low space allowed another part to start. Both new assertions failed on
+that revision. Context now composes once or offers raw recovery. The recorder
+checks free space before capture and each write, and drains its tail on an
+early stop. The installed test now rejects optimized Python before reading
+the fixture or touching user state. Running it with `python3 -O` previously
+reached fixture lookup and now exits with the safety diagnostic.
+All 81 voice tests passed after repair.
+
+The next review at `eef3d5bf` confirmed those fixes and identified a late
+capture failure that lost completed parts from the opt-in corpus. A failing
+regression left the second WAV behind for temporary cleanup. The caller now
+tracks every closed WAV. After a simulated third-part storage failure, both
+completed files and failure sidecars were archived without a clipboard write.
+Cancellation saved nothing. All 82 voice tests passed.
+
+Review of `c72d6df2` confirmed the archive repair and flagged a whitespace
+change during polishing. Exact comparison exposed inserted line breaks that
+word comparison had missed. The worker now preserves separators around each
+edited body. All 82 tests passed with exact checks for Portuguese prose,
+a single-line command and mixed whitespace.
+
+Review of `5bbdb8f8` confirmed the whitespace fix. The delayed-notifier
+test showed the first read waiting on the desktop and the low-space warning
+preceding SIGINT. The start notice now runs on a thread with a bounded
+subprocess timeout. The worker waits for that thread only after reaping
+the recorder, then sends any low-space warning. All 83 tests passed.
+
+## Historical record
+
+### Voice routing through LiteLLM — deployed with rewrite fallback
 
 **Stage / revision:** RV / 4
 **Status:** Orion ASR and Endeavour gateway-first capture deployed; remote rewrite degraded.

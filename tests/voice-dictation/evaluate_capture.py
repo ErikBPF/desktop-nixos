@@ -37,10 +37,12 @@ def inactive(unit):
     return property_of(unit, 'ActiveState') not in ('active', 'activating', 'deactivating')
 
 
+if not __debug__:
+    raise SystemExit('Capture safety checks require assertions. Run without -O.')
 assert os.environ.get('VOICE_E2E_ISOLATED_DISPLAY') and os.environ.get('VOICE_E2E_ISOLATED_DISPLAY') == os.environ.get('WAYLAND_DISPLAY'), 'Run only with an explicitly isolated test compositor'
 fixture = Path(sys.argv[1]).resolve()
 assert fixture.is_file(), 'Supply the synthetic English fixture'
-units = ['voice-dictation@plain.service', 'voice-dictation@context.service']
+units = ['voice-dictation@plain.service', 'voice-dictation@context.service', 'voice-dictation@polish.service']
 assert all(inactive(unit) for unit in units), 'A user capture is already active'
 home = Path.home()
 config = home / '.config'
@@ -66,6 +68,8 @@ def copy(value):
 
 
 runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+recovery = runtime / 'voice-dictation/last-raw'
+assert not recovery.exists(), 'Restore pending dictation before running the isolated test'
 dropin = runtime / 'systemd/user/voice-dictation@.service.d/zz-voice-migration-test.conf'
 assert not dropin.exists(), 'Existing test override must be reconciled first'
 owned_values = set()
@@ -109,7 +113,7 @@ with tempfile.TemporaryDirectory(prefix='voice-e2e-') as directory:
     try:
         loop = subprocess.Popen(['pw-loopback', '--name', 'voice-migration-test', '--channels', '1', '--channel-map', 'MONO', '--capture-props', 'media.class=Audio/Sink node.name=voice-migration-test-sink priority.session=-1000', '--playback-props', 'media.class=Audio/Source node.name=voice-migration-test-source priority.session=-1000'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1)
-        for mode, force_local in [('plain', False), ('context', False), ('context', True)]:
+        for mode, force_local in [('plain', False), ('polish', False), ('context', False), ('context', True)]:
             override(force_local)
             events.unlink(missing_ok=True)
             asr.unlink(missing_ok=True)
@@ -136,6 +140,11 @@ with tempfile.TemporaryDirectory(prefix='voice-e2e-') as directory:
                 assert degraded == 2, 'Both stages must use local fallback'
             time.sleep(1)
             assert clipboard() == result, 'Clipboard owner died with the worker'
+            if mode != 'plain':
+                raw = recovery.read_bytes()
+                command([controller, 'toggle', 'undo'])
+                owned_values.add(raw)
+                assert clipboard() == raw and not recovery.exists(), 'Raw recovery failed'
             assert not list((runtime / 'voice-dictation').glob('capture-*')), 'Private capture files leaked'
             print(f'mode={mode} forced_local={force_local} fallback_notices={degraded} stop_to_check_seconds={time.monotonic()-start:.2f}', flush=True)
         override(False)
