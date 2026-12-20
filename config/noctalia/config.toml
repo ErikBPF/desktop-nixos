@@ -5,6 +5,9 @@ clipboard_enabled = false
 [lockscreen]
 enabled = false
 
+[audio]
+enable_sounds = false
+
 [theme]
 source = "builtin"
 builtin = "Tokyo-Night"
