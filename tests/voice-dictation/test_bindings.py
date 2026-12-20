@@ -14,7 +14,7 @@ class Bindings(unittest.TestCase):
         expression = '''configs: builtins.listToAttrs (map (host: {
           name = host;
           value = builtins.filter (binding: builtins.elem (builtins.head binding._args)
-            [ "SUPER + I" "SUPER + U" "SUPER + CTRL + I" ])
+            [ "SUPER + I" "SUPER + U" "SUPER + CTRL + I" "SUPER + SHIFT + U" "SUPER + CTRL + U" ])
             configs.${host}.config.home-manager.users.erik.wayland.windowManager.hyprland.settings.bind;
         }) [ "endeavour" "pathfinder" "orion" "challenger" ])'''
         result = subprocess.run(
@@ -24,8 +24,9 @@ class Bindings(unittest.TestCase):
 
     def test_endeavour_has_unique_voice_shortcuts(self):
         bindings = self.bindings['endeavour']
-        self.assertEqual(len(bindings), 3)
+        self.assertEqual(len(bindings), 5)
         for key, mode in [('SUPER + U', 'plain'), ('SUPER + I', 'context'),
+                          ('SUPER + SHIFT + U', 'polish'), ('SUPER + CTRL + U', 'undo'),
                           ('SUPER + CTRL + I', 'cancel')]:
             actions = [json.dumps(binding['_args'][1]) for binding in bindings
                        if binding['_args'][0] == key]

@@ -1,0 +1,42 @@
+clip,spoken,method,result,seconds,word_errors_raw_asr
+1,"Vou executar os testes amanhã, sem alterar nada.",Gateway,"Vou executar os testes amanhã, sem alterar nada.",0.6,0
+2,Verifique o Spark Connect no cluster de produção.,Gateway,Verificio Spark Connection Cluster de Produção.,0.52,4
+3,Check the Azure CLI and Kubernetes before deploying.,Gateway,Check the Azure CLI and Kubernetes before deploying.,0.77,0
+4,Abra o Grafana e confira o painel do Redis.,Gateway,Abra o graça e confira o painel do Henz.,0.57,2
+5,"Marque para terça, desculpa, para quinta às três da tarde.",Gateway,"Mada que para terça, desculpa, para quem está estressada ali.",0.57,7
+6,"Um, please run the tests today, actually tomorrow, without changing the code.",Gateway,"Um, please run the tests today, actually tomorrow, without changing the code.",0.54,0
+7,"Eu preciso de três coisas. Café, leite e pão.",Gateway,"Eu preciso de três coisas.
+ Café, leite e pão.",0.53,0
+8,"Check Terraform and Airflow, but do not deploy.",Gateway,"Check Terraform and Airflow, but do not deploy.",0.51,0
+1,"Vou executar os testes amanhã, sem alterar nada.",Gateway glossary,"Vou executar os testes amanhã, sem alterar nada.",0.65,0
+2,Verifique o Spark Connect no cluster de produção.,Gateway glossary,Verificio Spark Connection Cluster de Produção.,0.56,4
+3,Check the Azure CLI and Kubernetes before deploying.,Gateway glossary,Check the Azure CLI and Kubernetes before deploying.,0.57,0
+4,Abra o Grafana e confira o painel do Redis.,Gateway glossary,Abra o grafene e confida o painel do Henjis.,0.54,3
+5,"Marque para terça, desculpa, para quinta às três da tarde.",Gateway glossary,"Mada ki pada tedsa, desculpa, pada kinta stress dataddi.",0.64,10
+6,"Um, please run the tests today, actually tomorrow, without changing the code.",Gateway glossary,"Um, please run the tests today, actually tomorrow, without changing the code.",0.56,0
+7,"Eu preciso de três coisas. Café, leite e pão.",Gateway glossary,"Eu preciso de três coisas: café, leite e pão.",0.58,0
+8,"Check Terraform and Airflow, but do not deploy.",Gateway glossary,"Check Terraform and Airflow, but do not deploy.",0.59,0
+1,"Vou executar os testes amanhã, sem alterar nada.",WhisperX,"Vou executar os testes amanhã, sem alterar nada.",35.29,0
+2,Verifique o Spark Connect no cluster de produção.,WhisperX,Verificio Spark Connection Cluster Di Produção.,35.81,5
+3,Check the Azure CLI and Kubernetes before deploying.,WhisperX,Check the Azure CLI and Kubernetes before deploying.,32.69,0
+4,Abra o Grafana e confira o painel do Redis.,WhisperX,Abra o graça e confira o painel do que diz.,33.54,3
+5,"Marque para terça, desculpa, para quinta às três da tarde.",WhisperX,"Mada chi pada tedessa, desculpa, pada kinta stress datadji.",35.66,10
+6,"Um, please run the tests today, actually tomorrow, without changing the code.",WhisperX,"Um, please run the tests today, actually tomorrow, without changing the code.",35.7,0
+7,"Eu preciso de três coisas. Café, leite e pão.",WhisperX,"Eu preciso de três coisas. Café, leite e pão.",34.2,0
+8,"Check Terraform and Airflow, but do not deploy.",WhisperX,"Check terraform and airflow, but do not deploy.",34.29,0
+1,"Vou executar os testes amanhã, sem alterar nada.",Gateway + Qwen4 (extra time),"Vou executar os testes amanhã, sem alterar nada.",0.43,
+2,Verifique o Spark Connect no cluster de produção.,Gateway + Qwen4 (extra time),Verificação da conexão do cluster Spark de produção.,0.39,
+3,Check the Azure CLI and Kubernetes before deploying.,Gateway + Qwen4 (extra time),Check the Azure CLI and Kubernetes before deploying.,0.32,
+4,Abra o Grafana e confira o painel do Redis.,Gateway + Qwen4 (extra time),Abra o Graça e confira o painel do Henz.,0.33,
+5,"Marque para terça, desculpa, para quinta às três da tarde.",Gateway + Qwen4 (extra time),"Mada que para terça, para quem está estressada.",0.35,
+6,"Um, please run the tests today, actually tomorrow, without changing the code.",Gateway + Qwen4 (extra time),Please run the tests tomorrow without changing the code.,0.33,
+7,"Eu preciso de três coisas. Café, leite e pão.",Gateway + Qwen4 (extra time),"Eu preciso de três coisas: café, leite e pão.",0.36,
+8,"Check Terraform and Airflow, but do not deploy.",Gateway + Qwen4 (extra time),"Check Terraform and Airflow, but do not deploy.",0.32,
+1,"Vou executar os testes amanhã, sem alterar nada.",Gateway targeted glossary,"Vou executar os testes amanhã, sem alterar nada.",0.73,0
+2,Verifique o Spark Connect no cluster de produção.,Gateway targeted glossary,Verificio Spark Connection Cluster de Produção.,0.63,4
+3,Check the Azure CLI and Kubernetes before deploying.,Gateway targeted glossary,Check the Azure CLI and Kubernetes before deploying.,0.56,0
+4,Abra o Grafana e confira o painel do Redis.,Gateway targeted glossary,Abra o grafana e confida o painel do G.,0.58,2
+5,"Marque para terça, desculpa, para quinta às três da tarde.",Gateway targeted glossary,"Madki pada terza, desculpa, pada kinta stress dataddi.",0.64,9
+6,"Um, please run the tests today, actually tomorrow, without changing the code.",Gateway targeted glossary,"Um, please run the tests today, actually tomorrow, without changing the code.",0.63,0
+7,"Eu preciso de três coisas. Café, leite e pão.",Gateway targeted glossary,"Eu preciso de três coisas. Café, leite e pão.",0.57,0
+8,"Check Terraform and Airflow, but do not deploy.",Gateway targeted glossary,"Check Terraform and Airflow, but do not deploy.",0.52,0

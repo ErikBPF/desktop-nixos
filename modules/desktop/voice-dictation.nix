@@ -8,7 +8,7 @@ _: {
     voxtype = pkgs.voxtype.override {onnxSupport = true;};
     glossary = import ../../data/voice-glossary.nix;
     asrPrompt = pkgs.writeText "voice-asr-prompt.txt" glossary.prompt;
-    runtime = with pkgs; [voxtype python3 systemd wl-clipboard libnotify coreutils pipewire];
+    runtime = with pkgs; [voxtype python3 systemd wl-clipboard libnotify coreutils pipewire hyprland];
     controller = pkgs.writeShellApplication {
       name = "voice-dictation";
       runtimeInputs = runtime;
@@ -39,7 +39,6 @@ _: {
         model_type = "tdt";
         on_demand_loading = true;
       };
-      audio.max_duration_secs = 120;
       output = {
         mode = "file";
         file_path = "/dev/null";
@@ -87,6 +86,8 @@ _: {
     };
     wayland.windowManager.hyprland.settings.bind = [
       (binding "SUPER + U" "plain")
+      (binding "SUPER + SHIFT + U" "polish")
+      (binding "SUPER + CTRL + U" "undo")
       (binding "SUPER + I" "context")
       (binding "SUPER + CTRL + I" "cancel")
     ];
