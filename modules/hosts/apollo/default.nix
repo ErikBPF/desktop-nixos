@@ -100,10 +100,9 @@ in {
     services.btrfs.autoScrub.enable = true;
     environment.systemPackages = [pkgs.stern pkgs.nvd];
     # Operator-owned trial storage; never create it on root if the mirror is absent.
-    # Future inference units must require the same mount before accessing it.
+    # Only a manual DeepSeek recovery with the original volume may start this.
     systemd.services.apollo-ai-storage = {
-      description = "Prepare private AI model and cache directories on the mirror";
-      wantedBy = ["multi-user.target"];
+      description = "Prepare the legacy DeepSeek volume";
       unitConfig = {
         RequiresMountsFor = "/mnt/data";
         AssertPathIsMountPoint = "/mnt/data";

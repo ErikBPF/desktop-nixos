@@ -1,6 +1,6 @@
 {config, ...}: {
   flake.modules.nixos.apollo-qwen4 = {pkgs, ...}: let
-    root = "/mnt/data/ai/basalt/qwen4-6c9e40bab";
+    root = "/var/lib/basalt/qwen4-6c9e40bab";
     model = "Qwen4-35B-A3B-NVFP4.basalt";
     python = pkgs.python312.withPackages (p: with p; [numpy jinja2 regex pyyaml tqdm pillow pypdf psutil]);
     # Use the deployed system's loader even after the build host's glibc is collected.
@@ -41,7 +41,7 @@
       name = "apollo-qwen4-check";
       runtimeInputs = [pkgs.coreutils pkgs.findutils pkgs.util-linux];
       text = ''
-        [[ $(findmnt -n -o UUID /mnt/data) == f87b86ad-82ab-4187-bc84-66ea618e0c3a ]]
+        [[ $(findmnt -n -o FSTYPE -T ${root}) == btrfs ]]
         cd ${root}
         [[ -z $(find . -type l -print -quit) ]]
         test -x bin/basalt
@@ -55,6 +55,21 @@
         ${engine} --list-flags >/dev/null
       '';
     };
+    descriptor = pkgs.writeText "qwen4.json" (builtins.toJSON {
+      readout = "lettered";
+      letters = "abcdefghijklmnopqrstuvwxyz";
+      specific_token_scores = true;
+      max_top_k = 64;
+      enable_thinking = false;
+      allow_partial_readout = false;
+      chat_template = null;
+    });
+    models = pkgs.linkFarm "apollo-pqnld-models" [
+      {
+        name = "qwen4.json";
+        path = descriptor;
+      }
+    ];
     warmup = pkgs.writeShellScript "apollo-qwen4-warmup" ''
       set -euo pipefail
       ${pkgs.curl}/bin/curl -fsS --retry 30 --retry-connrefused --retry-delay 1 --max-time 180 \
@@ -62,14 +77,50 @@
         http://127.0.0.1:18641/v1/chat/completions | ${pkgs.jq}/bin/jq -e '.choices | length == 1' >/dev/null
     '';
   in {
+    systemd.services.apollo-pqnld = {
+      wantedBy = ["apollo-qwen4.service"];
+      after = ["apollo-qwen4.service"];
+      partOf = ["apollo-qwen4.service"];
+      requires = ["apollo-qwen4.service"];
+      serviceConfig = {
+        DynamicUser = true;
+        Restart = "on-failure";
+        ExecStart = "${pkgs.pqnld}/bin/pqnld-rs --engine-kind vllm --vllm-url http://127.0.0.1:18641 --model qwen4 --descriptor qwen4 --models-dir ${models} --host 127.0.0.1 --port 18642";
+      };
+    };
+
+    # Tailscale can accept traffic before the host firewall. Restrict the caller here.
+    systemd.services.nginx = {
+      after = ["tailscaled-autoconnect.service"];
+      wants = ["tailscaled-autoconnect.service"];
+    };
+    services.nginx = {
+      enable = true;
+      virtualHosts."apollo-qwen4" = {
+        listen = [
+          {
+            addr = config.flake.fleet.hosts.apollo.tailscaleIp;
+            port = 18643;
+          }
+        ];
+        extraConfig = ''
+          allow ${config.flake.fleet.hosts.discovery.tailscaleIp};
+          deny all;
+          proxy_read_timeout 600s;
+          proxy_set_header Authorization "";
+        '';
+        locations."= /v1/chat/completions".proxyPass = "http://127.0.0.1:18641/v1/chat/completions";
+        locations."= /pqnld/v1/chat/completions".proxyPass = "http://127.0.0.1:18642/v1/chat/completions";
+        locations."/".return = "404";
+      };
+    };
     environment.systemPackages = [check];
     systemd.services.apollo-qwen4 = {
       description = "Apollo Qwen4-35B-A3B NVFP4 on Basalt";
       wantedBy = ["multi-user.target"];
       conflicts = ["apollo-ai.service"];
-      after = ["apollo-ai.service" "apollo-ai-storage.service" "nvidia-conservative-clocks.service"];
-      requires = ["apollo-ai-storage.service" "nvidia-conservative-clocks.service"];
-      unitConfig.RequiresMountsFor = "/mnt/data";
+      after = ["apollo-ai.service" "nvidia-conservative-clocks.service"];
+      requires = ["nvidia-conservative-clocks.service"];
       environment = {
         CUDA_VISIBLE_DEVICES = "0,1";
         HOME = "/var/cache/apollo-qwen4";

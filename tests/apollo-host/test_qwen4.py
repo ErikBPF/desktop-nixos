@@ -15,12 +15,13 @@ def test_qwen4_is_local_and_mutually_exclusive():
     unit = (APOLLO / "qwen4.nix").read_text()
     assert 'wantedBy = ["multi-user.target"]' in unit
     assert 'conflicts = ["apollo-ai.service"]' in unit
-    assert 'after = ["apollo-ai.service" "apollo-ai-storage.service" "nvidia-conservative-clocks.service"]' in unit
+    assert 'after = ["apollo-ai.service" "nvidia-conservative-clocks.service"]' in unit
     assert 'host = "127.0.0.1"' in unit
     assert "18641" not in (APOLLO / "networking.nix").read_text()
     assert 'User = config.username' in unit
-    assert 'RequiresMountsFor = "/mnt/data"' in unit
-    assert 'requires = ["apollo-ai-storage.service" "nvidia-conservative-clocks.service"]' in unit
+    assert "/mnt/data" not in unit
+    assert 'root = "/var/lib/basalt/qwen4-6c9e40bab"' in unit
+    assert 'requires = ["nvidia-conservative-clocks.service"]' in unit
     assert "ExecStartPost = warmup;" in unit
 
 
@@ -46,3 +47,17 @@ def test_engine_uses_staged_expert_profile():
     # With an explicit ELF loader, /proc/self/exe points to glibc.
     unit = (APOLLO / "qwen4.nix").read_text()
     assert 'expert-profile = "${root}/data/profiles/qwen4exp-40x256.prof";' in unit
+
+
+def test_discovery_can_only_call_chat_and_pqnld_on_qwen4():
+    unit = (APOLLO / "qwen4.nix").read_text()
+    assert "--vllm-url http://127.0.0.1:18641" in unit
+    assert "--model qwen4" in unit
+    assert "--host 127.0.0.1 --port 18642" in unit
+    assert "specific_token_scores = true" in unit
+    assert "allow_partial_readout = false" in unit
+    assert "addr = config.flake.fleet.hosts.apollo.tailscaleIp" in unit
+    assert "allow ${config.flake.fleet.hosts.discovery.tailscaleIp};" in unit
+    assert "deny all;" in unit
+    for prefix, port in [("", 18641), ("/pqnld", 18642)]:
+        assert f'locations."= {prefix}/v1/chat/completions".proxyPass = "http://127.0.0.1:{port}/v1/chat/completions"' in unit
