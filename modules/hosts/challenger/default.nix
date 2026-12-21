@@ -49,6 +49,7 @@ in {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
       m.nixos.profile-desktop
+      m.nixos.bluetooth-prompts
       m.nixos.desktop-workspaces
       # Tiger Lake / Iris Xe with the same single-NVMe layout as endeavour.
       m.nixos.endeavour-hardware
@@ -65,7 +66,6 @@ in {
 
     home-manager.users.${flakeConfig.username} = {
       imports = [
-        m.home.bluetooth-prompts
         m.home.captive-portal
         m.home.desktop-workspaces
         m.home.deepseek-harness

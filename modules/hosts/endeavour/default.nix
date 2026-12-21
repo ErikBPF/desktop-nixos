@@ -23,6 +23,7 @@ in {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
       m.nixos.profile-desktop
+      m.nixos.bluetooth-prompts
       m.nixos.erik-vault-agent
       m.nixos.erik-secretspec
       m.nixos.desktop-workspaces
@@ -48,7 +49,6 @@ in {
       ...
     }: {
       imports = [
-        m.home.bluetooth-prompts
         m.home.captive-portal
         m.home.kindle-auto-eject
         m.home.desktop-workspaces

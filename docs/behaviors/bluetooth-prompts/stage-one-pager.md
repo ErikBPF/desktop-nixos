@@ -1,5 +1,20 @@
 # Bluetooth pairing prompts
 
+## Notification routing on Endeavour and Challenger (revision 4)
+
+> Cheque porque pop-ups de conexão bluetooth sempre tomam o centro da tela.
+>  Eles deveriam ser somente pop-ups laterais e aparecer no centro somente quando precisa de alguma confirmação do usuário. check em desktop-nixos
+
+Blueman 2.4.6 applied the dialog preference to all notifications. Both hosts now enable desktop notifications for connection, disconnection and battery updates. Noctalia advertises body support and defaults to the upper right. Blueman still falls back to a dialog if the notification service is unavailable or lacks body support.
+
+A host-scoped [agent patch](../../../modules/desktop/blueman-agent-dialogs.patch) keeps pairing confirmations and service authorization in GTK dialogs. The first draft covered only those decisions. Independent review identified a notification history risk for codes typed on a peripheral, so the revision keeps those codes in dialogs too. Local PIN entry already uses GTK. The patch preserves callbacks, cancellation and trust handling. Recheck the private dialog constructor on Blueman upgrades.
+
+The [configuration test](../../../tests/bluetooth-prompts/check.py) failed on Endeavour's old preference and passed after the change. It checks both hosts and guards Orion's stock package and direct startup. The first Challenger dry run overlapped a patch edit and Nix rejected the changed source. Both `just dry endeavour` and `just dry challenger` passed on the revised tree. The patched Blueman package built successfully. Its notification factory selected a bubble with simulated Noctalia capabilities.
+
+Before rollout, verify a trusted reconnect, a pairing confirmation, cancellation and peripheral PIN entry on hardware. Reverting this change restores the previous dialog preference without clearing pairings.
+
+## Original implementation record
+
 **Status:** Implemented in the task worktree; configuration checks passed; not deployed.
 **Stage / revision:** Implementation and independent review / 2, 2026-11-18.
 **Owner:** desktop-nixos; branch `docs/bluetooth-prompts`, based on `50cf330e`.
