@@ -28,10 +28,15 @@ in {
     snapFile = "${snapDir}/openbao.snap";
     requireFreshSnapshot = ''
       set -eu
-      test -s ${snapFile}
-      # Never ship yesterday's file when the daily capture fails.
-      stamp=$(stat -c %Y ${snapFile})
-      test "$stamp" -ge "$(date -d 'today 00:00' +%s)"
+      # Persistent timers can catch up in any order after boot. Allow the
+      # local job its 10-minute jitter plus 10 minutes to publish.
+      remaining=20
+      until test -s ${snapFile} && stamp=$(stat -c %Y ${snapFile}) &&
+        test "$stamp" -ge "$(date -d 'today 00:00' +%s)"; do
+        test "$remaining" -gt 0 || exit 1
+        sleep 60
+        remaining=$((remaining - 1))
+      done
       test "$stamp" -le "$(date +%s)"
     '';
     textfileDir = "/var/lib/node-exporter-textfile";

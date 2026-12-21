@@ -54,5 +54,10 @@ class SnapshotPreparation(unittest.TestCase):
             midnight = int(time.mktime((*time.localtime(now)[:3], 0, 0, 0, 0, 0, -1)))
             for stamp in (midnight - 1, now + 3600, now):
                 os.utime(path, (stamp, stamp))
-                result = subprocess.run(["bash", "-c", script], timeout=5)
+                result = subprocess.run(["bash", "-c", "sleep() { :; }\n" + script], timeout=5)
                 self.assertEqual(result.returncode == 0, stamp == now)
+
+            # A persistent remote timer can run before the local capture at boot.
+            path.unlink()
+            catchup = 'sleep() { echo fresh > "' + str(path) + '"; }\n'
+            subprocess.run(["bash", "-c", catchup + script], check=True, timeout=5)
