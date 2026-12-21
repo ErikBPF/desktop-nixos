@@ -32,6 +32,7 @@ def test_endeavour_owns_the_ubuntu_work_vm_definition():
     assert "$VIRSH autostart ubuntu-work" in module
     assert "$VIRSH autostart --disable ubuntu-work" not in module
     assert 'accessAddress = "192.168.4.1";' in module
+    assert 'boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = lib.mkForce 1;' in module
     service = module.split("systemd.services.ubuntu-work-vm", 1)[1]
     assert "$IP addr replace ${accessAddress}/32 dev virbr0" in service
     assert "$IP route replace ${address}/32 dev virbr0 src ${accessAddress}" in service
@@ -221,6 +222,23 @@ def test_ubuntu_work_guest_profile_has_one_deploy_entrypoint():
     assert "xpra.sources" in deploy
     assert "curl |" not in deploy
     assert "scripts/deploy-ubuntu-work-profile.sh" in justfile
+
+
+def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
+    deploy = read("scripts/deploy-ubuntu-work-profile.sh")
+
+    assert "ubuntu-work-lan-allow.service" in deploy
+    assert 'LAN=192.168.4.0/24' in deploy
+    assert "TABLE=65743" in deploy
+    assert 'route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE"' in deploy
+    assert 'ip saddr "$LAN" accept' in deploy
+    assert 'ip daddr "$LAN" accept' in deploy
+    assert "systemctl enable --now ubuntu-work-lan-allow.service" in deploy
+    assert "192.168.4.0/24 via 192.168.122.1 dev enp1s0" in deploy
+    assert "ip saddr 192.168.4.0/24 accept" in deploy
+    assert "ip daddr 192.168.4.0/24 accept" in deploy
+    assert 'nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept"' in deploy
+    assert 'nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept"' in deploy
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():

@@ -1,6 +1,12 @@
 _: {
-  flake.modules.nixos.endeavour-ubuntu-work = {pkgs, ...}: let
+  flake.modules.nixos.endeavour-ubuntu-work = {
+    lib,
+    pkgs,
+    ...
+  }: let
     address = "192.168.122.74";
+    # Host source address for guest access; the guest allows 192.168.4.0/24
+    # through its WARP firewall and overrides replies in WARP table 65743.
     accessAddress = "192.168.4.1";
     workProfile = "Brave-Browser-VM-Socks";
     mac = "52:54:00:3d:d6:e9";
@@ -74,6 +80,9 @@ _: {
       categories = ["Network" "WebBrowser"];
     };
   in {
+    # libvirt NAT needs IPv4 forwarding; boot-security defaults it off.
+    boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = lib.mkForce 1;
+
     environment.etc."libvirt/qemu/ubuntu-work.xml" = {
       source = ./ubuntu-work-domain.xml;
       mode = "0600";
@@ -91,8 +100,8 @@ _: {
     ];
 
     # Define persistent state, autostart the VM, and give the host a source
-    # address allowed through the guest WARP policy without interrupting a
-    # running work VM.
+    # address allowed through the connected WARP firewall without interrupting
+    # a running work VM.
     systemd.services.ubuntu-work-vm = {
       description = "Define Ubuntu work VM";
       wantedBy = ["multi-user.target"];

@@ -51,3 +51,66 @@ ssh "${ssh_options[@]}" "$target" '
     systemctl is-active --quiet "$service"
   done
 '
+
+# Connected WARP reloads its nftables firewall and drops local-network rules.
+# Re-apply the 192.168.4.0/24 grant and route replies outside the WARP table.
+ssh "${ssh_options[@]}" "$target" 'bash -s' <<'REMOTE'
+set -euo pipefail
+sudo tee /usr/local/sbin/ubuntu-work-lan-allow >/dev/null <<'SCRIPT'
+#!/bin/sh
+set -eu
+
+LAN=192.168.4.0/24
+TABLE=65743
+DEV=enp1s0
+GW=192.168.122.1
+NFT=/usr/sbin/nft
+IP=/usr/sbin/ip
+
+while :; do
+  if ! "$IP" route show table "$TABLE" | grep -F "$LAN via $GW dev $DEV" >/dev/null; then
+    "$IP" route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE" || true
+  fi
+
+  if "$NFT" list chain inet cloudflare-warp input >/dev/null 2>&1; then
+    if ! "$NFT" list chain inet cloudflare-warp input | grep -F "ip saddr $LAN accept" >/dev/null; then
+      "$NFT" insert rule inet cloudflare-warp input ip saddr "$LAN" accept || true
+    fi
+    if ! "$NFT" list chain inet cloudflare-warp output | grep -F "ip daddr $LAN accept" >/dev/null; then
+      "$NFT" insert rule inet cloudflare-warp output ip daddr "$LAN" accept || true
+    fi
+  fi
+
+  sleep 2
+done
+SCRIPT
+sudo chmod 0755 /usr/local/sbin/ubuntu-work-lan-allow
+sudo tee /etc/systemd/system/ubuntu-work-lan-allow.service >/dev/null <<'UNIT'
+[Unit]
+Description=Allow 192.168.4.0/24 host access through the guest WARP firewall
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ubuntu-work-lan-allow
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now ubuntu-work-lan-allow.service
+sudo systemctl restart ubuntu-work-lan-allow.service
+for _ in $(seq 1 20); do
+  if sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null &&
+    sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null &&
+    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null; then
+    break
+  fi
+  sleep 0.5
+done
+sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null
+sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null
+sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null
+systemctl is-active --quiet ubuntu-work-lan-allow.service
+REMOTE
