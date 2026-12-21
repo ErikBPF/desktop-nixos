@@ -26,6 +26,14 @@ in {
     addr = "http://127.0.0.1:8200";
     snapDir = "/var/lib/vault-snapshots";
     snapFile = "${snapDir}/openbao.snap";
+    requireFreshSnapshot = ''
+      set -eu
+      test -s ${snapFile}
+      # Never ship yesterday's file when the daily capture fails.
+      stamp=$(stat -c %Y ${snapFile})
+      test "$stamp" -ge "$(date -d 'today 00:00' +%s)"
+      test "$stamp" -le "$(date +%s)"
+    '';
     textfileDir = "/var/lib/node-exporter-textfile";
     bao = "${pkgs.openbao}/bin/bao";
     jq = "${pkgs.jq}/bin/jq";
@@ -800,10 +808,20 @@ in {
       initialize = true;
       paths = [snapFile];
       backupPrepareCommand = ''
+        set -eu
+        umask 077
         export BAO_ADDR=${addr}
-        export BAO_TOKEN="$(cat /run/secrets/vault_snapshot_token)"
-        ${bao} operator raft snapshot save ${snapFile}
-        ${pkgs.coreutils}/bin/chmod 0600 ${snapFile}
+        BAO_TOKEN="$(cat /run/secrets/vault_snapshot_token)"
+        test -n "$BAO_TOKEN"
+        export BAO_TOKEN
+        # Renew the periodic snapshot reader before its lease expires.
+        ${bao} token renew >/dev/null
+        work=$(mktemp -d ${snapFile}.XXXXXX)
+        trap 'rm -rf -- "$work"' EXIT
+        ${bao} operator raft snapshot save "$work/openbao.snap"
+        test -s "$work/openbao.snap"
+        chmod 0600 "$work/openbao.snap"
+        mv -f "$work/openbao.snap" ${snapFile}
       '';
       timerConfig = {
         OnCalendar = "*-*-* 03:00:00";
@@ -828,6 +846,7 @@ in {
       passwordFile = "/run/secrets/vault_restic_password";
       initialize = true;
       paths = [snapFile];
+      backupPrepareCommand = requireFreshSnapshot;
       timerConfig = {
         OnCalendar = "*-*-* 03:20:00"; # after the local backup (03:00)
         Persistent = true;
@@ -854,6 +873,7 @@ in {
       passwordFile = "/run/secrets/vault_restic_password";
       initialize = true;
       paths = [snapFile];
+      backupPrepareCommand = requireFreshSnapshot;
       timerConfig = {
         OnCalendar = "*-*-* 03:40:00"; # after the SFTP off-site copy (03:20)
         Persistent = true;
@@ -867,6 +887,7 @@ in {
       passwordFile = "/run/secrets/vault_restic_password";
       initialize = true;
       paths = [snapFile];
+      backupPrepareCommand = requireFreshSnapshot;
       timerConfig = {
         OnCalendar = "*-*-* 04:00:00";
         Persistent = true;
