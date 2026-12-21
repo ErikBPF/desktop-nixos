@@ -9,7 +9,7 @@ _: {
         export PS1='\[\e[38;5;76m\]\u\[\e[0m\] in \[\e[38;5;32m\]\w\[\e[0m\] \\$ '
 
         # devenv shell integration
-        if [ -n "$DEVENV_SHELL" ]; then
+        if [ -n "$DEVENV_SHELL" ] && command -v devenv >/dev/null 2>&1; then
           eval "$(devenv print-dev-env --shell bash)"
         fi
 

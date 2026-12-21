@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   flakeConfig = config;
   m = flakeConfig.flake.modules;
 in {
@@ -26,9 +22,6 @@ in {
   in {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
       m.nixos.profile-desktop
       m.nixos.erik-vault-agent
       m.nixos.erik-secretspec
@@ -39,7 +32,6 @@ in {
       m.nixos.netbird-client
       m.nixos.endeavour-ubuntu-work
       m.nixos.endeavour-syncthing
-      m.nixos.first-boot
       m.nixos.pangolin-newt
       m.nixos.alloy
       m.nixos.endeavour-host-integrity
@@ -56,8 +48,6 @@ in {
       ...
     }: {
       imports = [
-        inputs.nix-colors.homeManagerModules.default
-        m.home.profile-desktop
         m.home.bluetooth-prompts
         m.home.captive-portal
         m.home.kindle-auto-eject
@@ -66,7 +56,6 @@ in {
         m.home.monitor-layout-docked
         m.home.voice-dictation
       ];
-      inherit (flakeConfig) colorScheme;
 
       home.packages = [ocrLitellmKey];
 

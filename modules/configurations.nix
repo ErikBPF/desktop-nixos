@@ -30,6 +30,7 @@
         lib.nixosSystem {
           modules = [
             module
+            config.flake.modules.nixos.profile-base
             inputs.home-manager.nixosModules.default
           ];
         })

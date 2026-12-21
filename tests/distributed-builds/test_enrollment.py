@@ -8,7 +8,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONSUMERS = ("endeavour", "kepler", "discovery")
+REMOTE_ONLY = ("endeavour", "kepler", "discovery")
+CONSUMERS = (*REMOTE_ONLY, "challenger")
 PUBLIC_KEYS = {
     "kepler": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINSN7mhPQHSpTqO3+P0aHQqKQppNM5g3P3/9iS+9vFa4 nix-builder@kepler",
     "discovery": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE0321n0iMNbD6lmtYo8UpNa/7Ebm1tgsHqYhldC0BY6 nix-builder@discovery",
@@ -61,7 +62,7 @@ def policies():
         };
       in builtins.listToAttrs (map (host: {
         name = host; value = evaluate host;
-      }) [ "endeavour" "kepler" "discovery" "orion" "apollo" "pathfinder" ])
+      }) [ "endeavour" "challenger" "kepler" "discovery" "orion" "apollo" "pathfinder" ])
     '''
     result = subprocess.run(
         ["nix", "eval", "--impure", "--json", "--expr", expression],
@@ -87,10 +88,10 @@ def test_native_pool_and_self_exclusion(policies):
             assert set(machine["supportedFeatures"]) == {"benchmark", "big-parallel", "nixos-test"}
 
 
-def test_only_enrolled_consumers_forbid_local_jobs(policies):
+def test_local_job_policy_by_client(policies):
     for host, policy in policies.items():
-        assert policy["maxJobs"] == (0 if host in CONSUMERS else "auto")
-        assert policy["cores"] == (1 if host in CONSUMERS else 0)
+        assert policy["maxJobs"] == (0 if host in REMOTE_ONLY else "auto")
+        assert policy["cores"] == (1 if host in REMOTE_ONLY else 0)
 
 
 def test_server_identity_is_root_only_sops_not_personal_key(policies):
@@ -103,9 +104,10 @@ def test_server_identity_is_root_only_sops_not_personal_key(policies):
         assert secret["sopsFile"].endswith("/secrets/sops/secrets.yaml")
         assert {machine["sshKey"] for machine in policy["machines"]} == {secret["path"]}
         assert {machine["sshUser"] for machine in policy["machines"]} == {"nix-ssh"}
-    for machine in policies["endeavour"]["machines"]:
-        assert machine["sshUser"] == "erik"
-        assert machine["sshKey"] == "/home/erik/.ssh/id_ed25519"
+    for host in ("endeavour", "challenger"):
+        for machine in policies[host]["machines"]:
+            assert machine["sshUser"] == "erik"
+            assert machine["sshKey"] == "/home/erik/.ssh/id_ed25519"
 
 
 def test_server_keys_only_enter_native_untrusted_builder_endpoints(policies):

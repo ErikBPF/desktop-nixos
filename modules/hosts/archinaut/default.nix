@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
   configurations.nixos.archinaut.module = {
@@ -19,8 +15,6 @@ in {
       # docs/implemented/2026-06-20-archinaut-kernel-direct-boot.md.
       (modulesPath + "/installer/sd-card/sd-image.nix")
       m.nixos.archinaut-kernel-direct
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
       m.nixos.profile-server
       m.nixos.archinaut-hardware
       m.nixos.klipper-host
@@ -71,7 +65,7 @@ in {
     # crash-loop gone (the real wear source), the capped journal (SystemMaxUse
     # =50M via logrotate.nix) writes little. vector-logs mirrors it to Loki so
     # logs survive even total card death.
-    services.journald.storage = "persistent";
+    services.journald.settings.Journal.Storage = "persistent";
 
     # WiFi-only: blacklist the onboard USB ethernet (lan78xx). The C270 webcam
     # shares the Pi3's single dwc2 USB-2.0 bus with the NIC, and even an

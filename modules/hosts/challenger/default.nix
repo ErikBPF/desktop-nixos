@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   flakeConfig = config;
   m = flakeConfig.flake.modules;
 in {
@@ -52,9 +48,6 @@ in {
   in {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
       m.nixos.profile-desktop
       m.nixos.desktop-workspaces
       # Tiger Lake / Iris Xe with the same single-NVMe layout as endeavour.
@@ -62,7 +55,6 @@ in {
       m.nixos.challenger-networking
       m.nixos.endeavour-always-on
       m.nixos.netbird-client
-      m.nixos.first-boot
       m.nixos.pangolin-newt
       m.nixos.alloy
       m.nixos.kepler-nfs
@@ -73,15 +65,12 @@ in {
 
     home-manager.users.${flakeConfig.username} = {
       imports = [
-        inputs.nix-colors.homeManagerModules.default
-        m.home.profile-desktop
         m.home.bluetooth-prompts
         m.home.captive-portal
         m.home.desktop-workspaces
         m.home.deepseek-harness
         m.home.monitor-layout-docked
       ];
-      inherit (flakeConfig) colorScheme;
 
       # Dev credentials come from OpenBao through SecretSpec, over the
       # tailnet listener (plain HTTP inside WireGuard). The read-only AppRole

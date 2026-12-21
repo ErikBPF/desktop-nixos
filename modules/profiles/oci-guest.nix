@@ -1,4 +1,27 @@
-_: {
+{config, ...}: let
+  m = config.flake.modules;
+in {
+  flake.modules.nixos.profile-oci-micro = {
+    lib,
+    modulesPath,
+    ...
+  }: {
+    imports = [
+      (modulesPath + "/installer/scan/not-detected.nix")
+      m.nixos.profile-oci-guest
+      m.nixos.containers
+      m.nixos.node-exporter
+      m.nixos.vector-logs
+      m.nixos.first-boot
+    ];
+
+    # Keep activation off tmpfs on the 1 GB x86 guests.
+    nixpkgs.hostPlatform = "x86_64-linux";
+    zramSwap.enable = false;
+    boot.tmp.useTmpfs = lib.mkForce false;
+    boot.tmp.cleanOnBoot = true;
+  };
+
   # Shared boot wiring for Oracle Cloud VM guests (voyager — x86 micro; telstar —
   # A1 aarch64). Host-specific bits stay in each host's hardware module:
   # fileSystems, disko-vs-in-place layout, the ESP mount point
@@ -10,7 +33,7 @@ _: {
     modulesPath,
     ...
   }: {
-    imports = [(modulesPath + "/profiles/qemu-guest.nix")];
+    imports = [m.nixos.profile-server (modulesPath + "/profiles/qemu-guest.nix")];
 
     # Public cloud guests are administered through the tailnet only. Keep
     # OpenSSH itself available during Tailscale outages/recovery, but never

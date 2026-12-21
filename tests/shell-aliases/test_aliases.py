@@ -29,14 +29,14 @@ def test_codex_and_claude_share_repository_policy():
     claude = CLAUDE.read_text()
 
     for rule in (
-        "Use an explicit repository manifest",
-        "Group remaining candidates by their absolute `git-common-dir`",
-        "Manual worktrees live under the repository-local `worktrees/` directory",
-        "Use Graphify when explicitly requested",
-        "Treat merged graphs as discovery-only",
-        "Treat graph output as a cache",
+        "Before scanning siblings, read an explicit manifest",
+        "group by absolute `git-common-dir`",
+        "Create manual worktrees under repo-local `worktrees/`",
+        "Use Graphify when requested or `graphify-out/graph.json` exists",
+        "merged graphs are discovery-only unless cross-repo edges exist",
+        "Graphs are caches",
         "Never bypass sensitive-file skips",
-        "Fall back to `rg` and source files for unsupported formats",
+        "Use `rg`/source for unsupported formats",
     ):
         assert rule in policy
 
@@ -74,11 +74,14 @@ def test_high_value_shortcuts_without_unsafe_duplicates():
         'j = "just";',
         'lg = "lazygit";',
         'ld = "lazydocker";',
-        'k9 = "k9s";',
         'hl = "herdr session list";',
         'hal = "herdr agent list";',
     ):
         assert shortcut in aliases
+
+    toolbox = (ALIASES.parents[1] / "packages/shared.nix").read_text()
+    assert 'k9 = "k9s";' in toolbox
+    assert 'k9 = "k9s";' not in aliases
 
     for removed in ("nrs =", "gpu =", "code =", "cx =", "cxc =", "cata ="):
         assert f"\n  {removed}" not in aliases

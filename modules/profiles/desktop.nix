@@ -2,6 +2,8 @@
   m = config.flake.modules;
 in {
   flake.modules.nixos.profile-desktop = {pkgs, ...}: {
+    home-manager.users.${config.username}.imports = [m.home.profile-desktop];
+
     # One kernel series for the desktop group, matching profile-server. The
     # stock 7.3 build is on cache.nixos.org; `linuxPackages_latest` moved the
     # whole group to a new series on every nixpkgs bump and `linuxPackages_zen`
@@ -9,6 +11,8 @@ in {
     boot.kernelPackages = pkgs.linuxPackages_7_3;
 
     imports = [
+      m.nixos.profile-disko
+      m.nixos.packages-toolbox
       # moved out of profile-base: GUI/workstation-only concerns
       m.nixos.xserver
       m.nixos.peripherals
@@ -38,6 +42,7 @@ in {
       # atuin (cross-host shell history) — opt-in, kept off flash-backed headless
       # hosts (archinaut SD / Oracle VMs) whose DB writes wear the storage. The
       # rest of the interactive QoL is fleet-wide via profile-base now.
+      m.home.theme
       m.home.atuin
       m.home.hyprland
       m.home.hypridle

@@ -36,7 +36,6 @@ in {
         "tty"
         "video"
         "wheel"
-        "docker"
         "qemu"
         "kvm"
         "libvirtd"

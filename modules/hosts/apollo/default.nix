@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
   configurations.nixos.apollo.module = {
@@ -64,9 +60,8 @@ in {
   in {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
+      m.nixos.profile-disko
+      m.nixos.packages-toolbox
       m.nixos.profile-server
       # Rootless Podman + dockerCompat, so minikube can use its podman driver
       # for the local aster stack (mirrors orion).
@@ -79,7 +74,6 @@ in {
       m.nixos.apollo-hardware
       m.nixos.apollo-networking
       m.nixos.apollo-qwen4
-      m.nixos.first-boot
       m.nixos.runtime-secret-health
       m.nixos.pangolin-newt
       m.nixos.alloy

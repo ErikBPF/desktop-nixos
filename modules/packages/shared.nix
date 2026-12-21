@@ -1,126 +1,116 @@
-_: {
-  flake.modules.nixos.packages-shared = {
+{config, ...}: {
+  # Keep recovery, hardware diagnostics and the interactive SSH shell on every host.
+  flake.modules.nixos.packages-shared = {pkgs, ...}: {
+    environment.systemPackages = with pkgs; [
+      git
+      vim
+      rsync
+      sqlite
+      openssl
+      fzf
+      zoxide
+      ripgrep
+      fd
+      direnv
+      just
+      coreutils
+      util-linux
+      file
+      gawk
+      lsof
+      duf
+      dust
+      ncdu
+      eza
+      p7zip
+      wget
+      curl
+      gping
+      unzip
+      zip
+      zstd
+      clamav
+      nix-output-monitor
+      nix-tree
+      btrfs-progs
+      btrfs-snap
+      dmidecode
+      lshw
+      smartmontools
+      usbutils
+      lm_sensors
+      psmisc
+      htop
+      sops
+      cifs-utils
+      samba
+      fuse3
+      nfs-utils
+      sshuttle
+      lazygit
+      lazydocker
+      fastfetch
+      starship
+      yazi
+      unar
+    ];
+  };
+
+  # Voyager gets docker-compose from orchestration when it declares its stacks.
+  flake.modules.nixos.packages-toolbox = {
     pkgs,
     lib,
     ...
-  }: {
-    # The cloud/devops toolbox and x86-only binaries like rar are gated so
-    # the aarch64 print host (archinaut) gets a portable subset. GUI tools
-    # belong to the desktop package set.
+  }: let
+    kubeAliases = {
+      k = "kubectl";
+      k9 = "k9s";
+      kct = "kubectx";
+      kns = "kubens";
+      kubelc = "kubelogin convert-kubeconfig -l azurecli";
+    };
+  in {
     environment.systemPackages = with pkgs;
       [
-        # --- Version Control & Editors ---
-        git
-        vim
-        rsync
-        sqlite
-
-        # --- Command-line Productivity ---
-        openssl
         xh
-        fzf
-        zoxide
-        ripgrep
-        fd
-        direnv
-
-        # --- Build Essentials ---
         gnumake
-        just
         gdb
         gcc
         pkg-config
-
-        # --- Core System Utilities ---
         alejandra
-        coreutils
         coreutils-prefixed
-        util-linux
         uutils-coreutils-noprefix
-        file
-        gawk
-        lsof
         dua
-        duf
-        dust
-        ncdu
-        eza
-        p7zip
-        wget
-        curl
         grpcurl
-        gping
-        unzip
-        zip
-        zstd
-        clamav
-
-        # --- Nix Tools ---
         nix-btm
         nix-du
         nix-melt
-        nix-output-monitor
         nix-prefetch-github
         nix-search
         nix-top
-        nix-tree
         nix-update
         nix-web
         nil
         nixd
         nixfmt
         statix
-
-        # --- Hardware Information ---
-        btrfs-progs
-        btrfs-snap
-        dmidecode
         dool
         inxi
-        lshw
         read-edid
-        smartmontools
         upower
-        usbutils
         evtest
-        lm_sensors
-
-        # --- System Monitoring ---
         stress
         hyperfine
         nmon
-        psmisc
-        htop
         zfxtop
         kmon
-
-        # --- Secrets & Network ---
-        sops
         atuin
-        cifs-utils
-        samba
-        fuse
-        fuse3
-        nfs-utils
-        sshuttle
-
-        # --- TUI Applications ---
-        lazygit
-        lazydocker
         powertop
-        fastfetch
-
-        # --- Shell & Prompt ---
-        starship
-        yazi
         imagemagick
         exiftool
         ffmpegthumbnailer
         fontpreview
-        unar
         poppler
-
-        # --- Editors & Dev Tools ---
         devenv
         gh
         ffmpeg
@@ -131,11 +121,8 @@ _: {
         octofetch
         speedtest-rs
       ]
-      # Workstation/cloud toolbox + x86-only binaries — x86_64 hosts only.
       ++ lib.optionals pkgs.stdenv.hostPlatform.isx86_64 [
         rar
-
-        # --- DevOps & Cloud ---
         terraform
         terraform-ls
         terragrunt
@@ -149,9 +136,25 @@ _: {
         helmfile
         azure-storage-azcopy
         minikube
-
-        # --- Editors & Dev Tools (x86-only / heavy) ---
         ngrok
       ];
+    home-manager.users.${config.username}.programs = lib.mkIf pkgs.stdenv.hostPlatform.isx86_64 {
+      bash.shellAliases = kubeAliases;
+      zsh.shellAliases =
+        kubeAliases
+        // {
+          # kubectl
+          kg = "kubectl get";
+          kd = "kubectl describe";
+          kaf = "kubectl apply -f";
+          kdel = "kubectl delete";
+          kl = "kubectl logs";
+          klf = "kubectl logs -f";
+          kex = "kubectl exec -it";
+          kgp = "kubectl get pods";
+          kgs = "kubectl get svc";
+          kgn = "kubectl get nodes";
+        };
+    };
   };
 }
