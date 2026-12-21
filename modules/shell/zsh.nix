@@ -11,7 +11,7 @@
       config,
       ...
     }: let
-      # Faithful stand-ins for the fish git-abbr / kubectl-abbr plugins.
+      # Faithful stand-ins for the fish git-abbr plugin.
       # Keep these as plain aliases: zsh-abbr serializes every shell startup
       # through a global /tmp queue whose stale-job timeout is 30 seconds.
       aliases =
@@ -34,17 +34,6 @@
           grb = "git rebase";
           gs = "git status";
           gsw = "git switch";
-          # kubectl
-          kg = "kubectl get";
-          kd = "kubectl describe";
-          kaf = "kubectl apply -f";
-          kdel = "kubectl delete";
-          kl = "kubectl logs";
-          klf = "kubectl logs -f";
-          kex = "kubectl exec -it";
-          kgp = "kubectl get pods";
-          kgs = "kubectl get svc";
-          kgn = "kubectl get nodes";
           # tmux
           t = "tmux -A -D -s";
         };
@@ -113,8 +102,8 @@
 
           ${pkgs.nix-your-shell}/bin/nix-your-shell zsh | source /dev/stdin
 
-          export GOPATH="''${XDG_DATA_HOME:-$HOME/.local/share}/go"
-          export GOPRIVATE="git.curve.tools,go.curve.tools,gitlab.com/imaginecurve"
+          export GOPATH="''${GOPATH:-''${XDG_DATA_HOME:-$HOME/.local/share}/go}"
+          export GOPRIVATE="''${GOPRIVATE-git.curve.tools,go.curve.tools,gitlab.com/imaginecurve}"
           typeset -U path
           path+=("$HOME/.krew/bin" "$GOPATH/bin" /usr/local/bin /usr/bin "$HOME/.local/bin")
 
