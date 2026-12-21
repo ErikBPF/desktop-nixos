@@ -16,7 +16,9 @@ _: {
       };
       Service = {
         Type = "oneshot";
-        ExecStart = "${pkgs.nix-index}/bin/nix-index";
+        # nix-index 0.1.11 queries nixpkgs with aliases disabled, so its
+        # default coqPackages scope fails. Keep the other default scopes.
+        ExecStart = "${pkgs.nix-index}/bin/nix-index --extra-scopes haskellPackages --extra-scopes rPackages --extra-scopes rocqPackages --extra-scopes texlive.pkgs";
         Nice = 19;
         IOSchedulingClass = "idle";
       };

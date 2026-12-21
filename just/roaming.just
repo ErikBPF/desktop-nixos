@@ -265,7 +265,14 @@ voyager-rollback-preflight:
     [[ "$link" =~ ^system-([1-9][0-9]*)-link$ ]] || die "current system generation is invalid"
     generation="${BASH_REMATCH[1]}"
     sudo -n test -x "/nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration" || die "rollback generation is unavailable"
-    test "$(readlink -f /run/current-system)" = "$(readlink -f "/nix/var/nix/profiles/system-$generation-link")" || die "system profile is not the running generation"
+    profile="/nix/var/nix/profiles/system-$generation-link"
+    if [[ ! /run/current-system -ef "$profile" ]]; then
+      # deploy-rs adds activation helpers around symlinks to the running system.
+      [[ -f "$profile/activate-rs" && -f "$profile/deploy-rs-activate" ]] || die "unrecognized system profile"
+      for entry in /run/current-system/*; do
+        [[ "$entry" -ef "$profile/${entry##*/}" ]] || die "system profile is not the running generation"
+      done
+    fi
     printf '%s\n' "$generation"
     REMOTE
     )"; then
@@ -276,8 +283,10 @@ voyager-rollback-preflight:
     echo ":: Open the authenticated OCI serial/web console and log in as erik before deployment."
     echo "rollback_generation=$generation"
     echo "sudo /run/current-system/sw/bin/nix-env --profile /nix/var/nix/profiles/system --switch-generation $generation && sudo /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration switch"
-    echo "test \"\$(readlink -f /run/current-system)\" = \"\$(readlink -f /nix/var/nix/profiles/system-$generation-link)\""
+    echo "test /run/current-system/bin/switch-to-configuration -ef /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration"
     echo "sudo systemctl is-active sshd tailscaled"
+    echo ":: Confirm sshd and tailscaled each report active. Once tailnet returns, verify the full generation from desktop-nixos:"
+    echo "just voyager-rollback-preflight | grep -Fx 'rollback_generation=$generation'"
     echo ":: After tailnet returns, run from the Servarr checkout: (cd machines && just check-stack voyager offsite)"
     echo ":: Confirm every required container is running/healthy; status output is not a fail-closed gate."
 

@@ -33,19 +33,6 @@ in {
     # LAN-published endpoints, fronted by kepler's L4 LB (RFC §5.3).
     apiVip = "192.168.10.245"; # admin / kubectl
     ingressVip = "192.168.10.250"; # ingress (backend = Traefik NodePort, 4c)
-    # Traefik cutover (RFC §14) complete: the LB fronts Traefik's NodePort and
-    # ingress-nginx has been removed from autoDeployCharts.
-    traefikIngressPort = 30444;
-    wazuhAgentNodePort = 31514;
-    wazuhRegistrationNodePort = 31515;
-    wazuhSyslogNodePort = 30514;
-
-    # LB upstream server lists, generated from the topology.
-    cpServers = lib.concatMapStringsSep "\n" (i: "        server ${subnet}.${toString (10 + i)}:6443;") [1 2 3];
-    workerServers = lib.concatMapStringsSep "\n" (i: "        server ${subnet}.${toString (20 + i)}:${toString traefikIngressPort};") (lib.range 1 cfg.workerCount);
-    wazuhAgentServers = lib.concatMapStringsSep "\n" (i: "        server ${subnet}.${toString (20 + i)}:${toString wazuhAgentNodePort};") (lib.range 1 cfg.workerCount);
-    wazuhRegistrationServers = lib.concatMapStringsSep "\n" (i: "        server ${subnet}.${toString (20 + i)}:${toString wazuhRegistrationNodePort};") (lib.range 1 cfg.workerCount);
-    wazuhSyslogServers = lib.concatMapStringsSep "\n" (i: "        server ${subnet}.${toString (20 + i)}:${toString wazuhSyslogNodePort};") (lib.range 1 cfg.workerCount);
 
     tokenDir = "/var/lib/k3s-cluster";
     bootstrapDir = "/run/k3s-bootstrap";
@@ -141,6 +128,7 @@ in {
     cpNames = ["cp-1" "cp-2" "cp-3"];
     workerNames = map (n: "w-${toString n}") (lib.range 1 cfg.workerCount);
     allNames = cpNames ++ workerNames;
+    addressOf = name: (nodeSpec name).nodeIp;
 
     cpIndex = name: lib.toInt (lib.removePrefix "cp-" name); # 1..3
     workerIndex = name: lib.toInt (lib.removePrefix "w-" name); # 1..N
@@ -587,32 +575,11 @@ in {
       services.nginx = {
         enable = true;
         # TCP passthrough; apiserver does its own mTLS so we must NOT terminate.
-        streamConfig = ''
-          upstream k3s-apiserver {
-          ${cpServers}
-          }
-          upstream k3s-ingress {
-          ${workerServers}
-          }
-          upstream k3s-wazuh-agent {
-          ${wazuhAgentServers}
-          }
-          upstream k3s-wazuh-registration {
-          ${wazuhRegistrationServers}
-          }
-          upstream k3s-wazuh-syslog {
-          ${wazuhSyslogServers}
-          }
-          # Listen on all interfaces so the endpoints answer on the LAN (.245/.250
-          # aliases + private 10.250.0.1 registration) AND kepler's Tailscale IP —
-          # discovery's SWAG is on a different physical LAN and reaches kepler only
-          # over the tailnet (RFC §5.3 / 4d).
-          server { listen 6443; proxy_pass k3s-apiserver; proxy_timeout 600s; }
-          server { listen 443; proxy_pass k3s-ingress; proxy_timeout 600s; }
-          server { listen ${ingressVip}:1514; proxy_pass k3s-wazuh-agent; proxy_timeout 600s; }
-          server { listen ${ingressVip}:1515; proxy_pass k3s-wazuh-registration; proxy_timeout 600s; }
-          server { listen ${ingressVip}:5514 udp; proxy_pass k3s-wazuh-syslog; proxy_responses 0; }
-        '';
+        streamConfig = import ./_k3s-stream.nix {
+          inherit lib ingressVip;
+          controlPlanes = map addressOf cpNames;
+          workers = map addressOf workerNames;
+        };
       };
 
       sops.secrets =

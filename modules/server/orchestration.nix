@@ -338,6 +338,23 @@ in {
                       LOCK="/run/lock/servarr-repository.lock"
                       exec 9>"$LOCK"
                       ${pkgs.util-linux}/bin/flock 9
+                      # Voyager's user manager can start before DNS. Retry only name
+                      # resolution failures, never the checkout or secret projection.
+                      network_git() {
+                        local delay message status
+                        for delay in 1 2 4 8 16; do
+                          if message="$(LC_ALL=C ${pkgs.git}/bin/git "$@" 2>&1)"; then
+                            printf '%s\n' "$message"
+                            return 0
+                          else
+                            status=$?
+                          fi
+                          printf '%s\n' "$message" >&2
+                          [[ "$message" == *"Could not resolve hostname "* ]] || return "$status"
+                          ${pkgs.coreutils}/bin/sleep "$delay"
+                        done
+                        ${pkgs.git}/bin/git "$@"
+                      }
                       # Target branch: a `.deploy-branch` pointer (written by
                       # `just pull-servarr <host> <branch>`) overrides the baked
                       # default. The pointer is untracked, so reset --hard below
@@ -345,7 +362,7 @@ in {
                       # across reboots until `just pull-servarr <host>` (no arg)
                       # rewrites it to the default. Trim whitespace; ignore empty.
                       if [ ! -d "$REPO/.git" ]; then
-                        ${pkgs.git}/bin/git clone ${cfg.repoUrl} "$REPO"
+                        network_git clone ${lib.escapeShellArg cfg.repoUrl} "$REPO"
                       fi
                       # Authoritative sync: the host tree must match origin/$BRANCH
                       # regardless of local drift. The old `pull --ff-only || true`
@@ -399,7 +416,7 @@ in {
                           [ -n "$PINNED" ] && BRANCH="$PINNED"
                         fi
                         echo "servarr-pull: syncing $REPO → origin/$BRANCH"
-                        ${pkgs.git}/bin/git -C "$REPO" fetch --prune origin "$BRANCH"
+                        network_git -C "$REPO" fetch --prune origin "$BRANCH"
                         ${pkgs.git}/bin/git -C "$REPO" reset --hard "origin/$BRANCH"
                       fi
                       # Always decrypt .env.sops after syncing the repository.
