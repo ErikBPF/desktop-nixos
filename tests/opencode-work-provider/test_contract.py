@@ -11,7 +11,7 @@ def test_reasoning_controls_match_gateway_models():
       m = import {ROOT}/modules/dev/opencode.nix {{
         inputs = {{ opencode-flake = {{}}; ponytail = /tmp; }};
       }};
-    in (m.flake.modules.home.opencode {{ pkgs = {{}}; }}).programs.opencode.settings.provider'''
+    in (m.flake.modules.home.opencode {{ pkgs = {{}}; config = {{}}; lib = {{}}; }}).programs.opencode.settings.provider'''
     providers = json.loads(subprocess.check_output(
         ["nix", "eval", "--impure", "--json", "--expr", expression], text=True
     ))

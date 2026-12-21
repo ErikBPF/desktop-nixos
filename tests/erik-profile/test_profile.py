@@ -37,6 +37,20 @@ class ErikProfile(unittest.TestCase):
             in {
               discovery.groups = hosts.discovery.config.users.users.erik.extraGroups;
               challenger.tools = tools hosts.challenger;
+              challenger.conditions = let
+                h = hosts.challenger.config.home-manager.users.erik;
+                services = h.systemd.user.services;
+              in {
+                graphify = map (p: p.name) (builtins.filter
+                  (p: builtins.match "graphify(-.*)?" (p.name or "") != null)
+                  h.home.packages);
+                backends = map (name: let s = services."opencode-${name}"; in {
+                  directory = s.Service.WorkingDirectory;
+                  condition = s.Unit.ConditionPathIsDirectory or null;
+                }) ["homelab" "dataplatform"];
+                vault = services.obsidian-vault-sync.Unit.ConditionPathExists or null;
+                home = h.home.homeDirectory;
+              };
               endeavour.tools = tools hosts.endeavour;
               kepler.tools = tools hosts.kepler;
               endeavour.sops = hosts.endeavour.config.home-manager.users.erik.sops;
@@ -53,6 +67,17 @@ class ErikProfile(unittest.TestCase):
                 opencode-dataplatform = null;
               } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
+
+    def test_graphify_exposes_only_the_cli_package(self):
+        self.assertEqual(self.config["challenger"]["conditions"]["graphify"], ["graphify-cli"])
+
+    def test_backend_start_requires_its_project_directory(self):
+        for unit in self.config["challenger"]["conditions"]["backends"]:
+            self.assertEqual(unit["condition"], unit["directory"])
+
+    def test_sync_requires_an_initialized_vault(self):
+        conditions = self.config["challenger"]["conditions"]
+        self.assertEqual(conditions["vault"], conditions["home"] + "/Documents/erik/obsidian/vault/.git")
 
     def test_docker_access_stays_with_discovery(self):
         self.assertEqual(self.config["discovery"]["groups"].count("docker"), 1)

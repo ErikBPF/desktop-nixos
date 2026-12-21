@@ -10,11 +10,9 @@ in {
         set -euo pipefail
         cd "${vault}"
 
-        # Strip nix-symlink .backup noise before commit
-        rm -f .obsidian/*.backup 2>/dev/null || true
-
-        if [ ! -d .git ]; then
-          echo "vault not a git repo — run manual init first" >&2
+        # A linked worktree has a .git file. Only sync the branch we publish.
+        if [ ! -e .git ] || [ "$(git symbolic-ref -q HEAD)" != refs/heads/main ]; then
+          echo "vault must be a Git checkout on main" >&2
           exit 1
         fi
 
@@ -22,6 +20,9 @@ in {
           echo "no origin remote — run manual init first" >&2
           exit 1
         fi
+
+        # Strip nix-symlink .backup noise before commit
+        rm -f .obsidian/*.backup 2>/dev/null || true
 
         if [ -n "$(git status --porcelain)" ]; then
           git add -A
@@ -44,6 +45,7 @@ in {
     systemd.user.services.obsidian-vault-sync = {
       Unit = {
         Description = "Obsidian vault git sync";
+        ConditionPathExists = "${vault}/.git";
         After = ["network-online.target"];
       };
       Service = {

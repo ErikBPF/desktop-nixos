@@ -94,7 +94,11 @@ class WheelLockTests(unittest.TestCase):
         filenames = [wheel["filename"] for wheel in lock["wheels"]]
         self.assertEqual(len(filenames), len(set(filenames)))
         self.assertTrue(any(name.startswith("graphifyy-" + lock["version"] + "-") for name in filenames))
-        source = (ROOT / "modules/dev/opencode.nix").read_text()
+        for client in ("opencode", "pi"):
+            module = (ROOT / f"modules/dev/{client}.nix").read_text()
+            self.assertIn("import ./_mcp-packages.nix", module)
+            self.assertNotIn("graphify-lock.json", module)
+        source = (ROOT / "modules/dev/_mcp-packages.nix").read_text()
         self.assertIn("./graphify-lock.json", source)
         self.assertIn("pkgs.fetchurl", source)
         self.assertNotIn("pip\" download", source)
