@@ -93,6 +93,7 @@ _: {
       '';
     };
   in {
+    environment.systemPackages = [pkgs.pipewire.jack];
     services.pulseaudio.enable = false;
     services.pipewire = {
       enable = true;
@@ -101,7 +102,6 @@ _: {
         support32Bit = true;
       };
       pulse.enable = true;
-      jack.enable = true;
       wireplumber.enable = true;
       # Makes librnnoise_ladspa.so resolvable on pipewire's LADSPA_PATH.
       extraLadspaPackages = [pkgs.rnnoise-plugin];

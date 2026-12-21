@@ -9,7 +9,6 @@ _: {
     programs.rofi = {
       enable = true;
       package = pkgs.rofi;
-      terminal = "ghostty";
       theme = let
         inherit (config.lib.formats.rasi) mkLiteral;
       in {
@@ -55,7 +54,8 @@ _: {
         element-icon.size = mkLiteral "24px";
         element-text.highlight = mkLiteral "bold #${palette.base0D}";
       };
-      extraConfig = {
+      settings = {
+        terminal = "ghostty";
         show-icons = true;
         drun-display-format = "{name}";
         disable-history = false;

@@ -44,7 +44,8 @@
     nix-colors.url = "github:misterio77/nix-colors";
 
     stylix = {
-      url = "github:nix-community/stylix";
+      # PR 2570 before the Cavalier conflict. Unpin when upstream supports 27.05.
+      url = "github:nix-community/stylix/8e0f79f88cd6d22f116f5db14eae82e67725872d";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

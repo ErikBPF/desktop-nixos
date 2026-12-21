@@ -51,7 +51,7 @@ _: {
       requires = ["nvidia-conservative-clocks.service"];
     };
 
-    environment.systemPackages = [pkgs.nvtopPackages.nvidia];
+    environment.systemPackages = [pkgs.nvtop];
 
     networking.useDHCP = lib.mkDefault false;
     hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;

@@ -150,8 +150,6 @@ _: {
     boot.extraModulePackages = [config.boot.kernelPackages.nvidiaPackages.legacy_580];
     boot.blacklistedKernelModules = ["nouveau"];
 
-    environment.systemPackages = with pkgs; [
-      nvtopPackages.nvidia
-    ];
+    environment.systemPackages = [pkgs.nvtop];
   };
 }

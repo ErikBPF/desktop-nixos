@@ -140,8 +140,6 @@ _: {
       egl-wayland
       nvidia-vaapi-driver
       libvdpau-va-gl
-      nvtopPackages.nvidia
-      nvtopPackages.intel
     ];
   };
 }

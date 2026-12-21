@@ -6,6 +6,10 @@ builtins.map (
     shell = builtins.fromTOML h.xdg.configFile."noctalia/config.toml".text;
     units = h.systemd.user.services;
   in
+    assert c.stylix.release == c.system.nixos.release;
+    assert h.stylix.release == h.home.version.release;
+    assert h.programs.rofi.settings.terminal == "ghostty";
+    assert builtins.any (p: (p.outputName or "") == "jack" && p.outPath == c.services.pipewire.package.jack.outPath) c.environment.systemPackages;
     assert c.programs.noctalia.enable && c.programs.noctalia.systemd.enable;
     assert !c.programs.noctalia.recommendedServices.enable;
     assert !h.services.mako.enable && !h.programs.wlogout.enable;
