@@ -26,6 +26,8 @@ in {
     # until later phases.
     services.fleetDns = {
       enable = true;
+      # tailscale0 can have only a link-local IPv6 address when CoreDNS starts.
+      listenAddress = config.flake.fleet.hosts.vanguard.tailscaleIp;
       records = {
         "grafana.homelab.pastelariadev.com" = "192.168.10.250";
         "prometheus.homelab.pastelariadev.com" = "192.168.10.250";

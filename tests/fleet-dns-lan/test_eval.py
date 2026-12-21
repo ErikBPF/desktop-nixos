@@ -18,7 +18,10 @@ class FleetDnsEvalTest(unittest.TestCase):
         self.assertIn("forward . 192.168.10.210 1.1.1.1 9.9.9.9",kepler)
         self.assertIn("policy sequential",kepler);self.assertNotIn("\n  log\n",kepler)
         vanguard=self.value("vanguard","services.coredns.config",True)
-        self.assertIn("bind tailscale0",vanguard);self.assertIn("\n  log\n",vanguard)
+        address = json.loads((ROOT / "fleet.json").read_text())["hosts"]["vanguard"]["tailscaleIp"]
+        bindings = {line.strip() for line in vanguard.splitlines() if line.strip().startswith("bind ")}
+        self.assertEqual(bindings, {f"bind {address}"})
+        self.assertIn("\n  log\n", vanguard)
         self.assertNotIn("policy sequential",vanguard)
 
     def test_monitoring_records_override_the_discovery_wildcard(self):
