@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 
@@ -70,7 +71,7 @@ class SwitchSafetyTests(unittest.TestCase):
             "sudo -n true",
             "passwd -S erik",
             "system-([1-9][0-9]*)-link",
-            'readlink -f /run/current-system)" = "$(readlink -f "/nix/var/nix/profiles/system-$generation-link',
+            'profile="/nix/var/nix/profiles/system-$generation-link"',
             "--switch-generation $generation",
             "&& sudo /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration switch",
             "(cd machines && just check-stack voyager offsite)",
@@ -80,6 +81,43 @@ class SwitchSafetyTests(unittest.TestCase):
             self.assertIn(required, recipe)
         self.assertNotIn("deploy-rs voyager", recipe)
         self.assertNotIn("systemctl reboot", recipe)
+
+    def test_voyager_profile_identity(self):
+        dry = subprocess.run(
+            ["just", "--dry-run", "voyager-rollback-preflight"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        )
+        recipe = dry.stdout + dry.stderr
+        check = recipe.split('die "rollback generation is unavailable"\n', 1)[1].split("printf ", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = root / "current"
+            current.mkdir()
+            for name in ("bin", "kernel", "init"):
+                (current / name).touch()
+            profile = root / "profile"
+            script = check.replace("/run/current-system", str(current)).replace(
+                "/nix/var/nix/profiles/system-$generation-link", str(profile)
+            )
+
+            def matches():
+                return subprocess.run(
+                    ["bash", "-euc", "die() { exit 2; }\n" + script]
+                ).returncode == 0
+
+            profile.symlink_to(current)
+            self.assertTrue(matches())
+            profile.unlink()
+            profile.mkdir()
+            for entry in current.iterdir():
+                (profile / entry.name).symlink_to(entry)
+            self.assertFalse(matches())
+            (profile / "activate-rs").touch()
+            (profile / "deploy-rs-activate").touch()
+            self.assertTrue(matches())
+            (profile / "kernel").unlink()
+            (profile / "kernel").touch()
+            self.assertFalse(matches())
 
     def test_voyager_console_login_recovery_uses_only_the_declarative_hash(self):
         result = subprocess.run(
