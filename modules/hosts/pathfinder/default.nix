@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
   configurations.nixos.pathfinder.module = {
@@ -12,15 +8,11 @@ in {
   }: {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
       m.nixos.profile-desktop
       m.nixos.systemd-boot-counting
       m.nixos.pathfinder-hardware
       m.nixos.pathfinder-networking
       m.nixos.pathfinder-syncthing
-      m.nixos.first-boot
       m.nixos.pangolin-newt
       m.nixos.alloy
       m.nixos.kepler-nfs
@@ -29,12 +21,9 @@ in {
 
     home-manager.users.${config.username} = {
       imports = [
-        inputs.nix-colors.homeManagerModules.default
-        m.home.profile-desktop
         m.home.monitor-layout-pathfinder
         m.home.pathfinder-ssh
       ];
-      inherit (config) colorScheme;
     };
 
     system.stateVersion = "25.11";

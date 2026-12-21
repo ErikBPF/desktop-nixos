@@ -1,27 +1,11 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
-  configurations.nixos.vanguard.module = {
-    lib,
-    modulesPath,
-    ...
-  }: {
+  configurations.nixos.vanguard.module = {...}: {
     imports = [
-      (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
-      m.nixos.profile-server
-      m.nixos.profile-oci-guest
+      m.nixos.profile-oci-micro
       m.nixos.vanguard-hardware
       m.nixos.vanguard-networking
-      m.nixos.containers
-      m.nixos.node-exporter
-      m.nixos.vector-logs
-      m.nixos.first-boot
       # Role modules (docs/proposals/2026-07-10-vanguard-second-oracle-node.md).
       # ALL opt-in/disabled by default — importing only registers the options,
       # nothing activates until a role's own `enable` is flipped on. Enable in
@@ -34,19 +18,6 @@ in {
 
     # Rollback guard: a public-facing host must keep SSH + Tailscale up.
     system.stateVersion = "25.11";
-    # Oracle Always-Free x86 shape (VM.Standard.E2.1.Micro, 1 GB) — the second
-    # AMD micro, sibling of voyager. A1 (aarch64) capacity is scarce in
-    # sa-saopaulo-1 (see telstar), so vanguard is the provisionable-now sibling
-    # on the x86 micro, same as voyager. The 1 GB micro can't kexec-install
-    # (OOMs), so it is provisioned via nixos-infect on a stock Ubuntu cloud
-    # image (same path as voyager).
-    nixpkgs.hostPlatform = "x86_64-linux";
-
-    # Oracle VM is ~1GB RAM. zram is intentionally disabled on this host; keep
-    # /tmp off tmpfs so activation does not consume scarce RAM.
-    zramSwap.enable = false;
-    boot.tmp.useTmpfs = lib.mkForce false;
-    boot.tmp.cleanOnBoot = true;
 
     # Phase 1 roles (docs/proposals/2026-07-10-vanguard-second-oracle-node.md
     # §enablement): the light pair — R1 CoreDNS secondary resolver (tailnet

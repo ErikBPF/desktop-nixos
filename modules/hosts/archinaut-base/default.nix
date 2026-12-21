@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
   # Minimal RESCUE / FALLBACK image for the archinaut RPi3.
@@ -23,8 +19,6 @@ in {
       # GPU-firmware-direct kernel boot, no u-boot — proves out the kernel-direct
       # RFC on a spare SD before the real archinaut card is reflashed.
       (modulesPath + "/installer/sd-card/sd-image.nix")
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
       m.nixos.archinaut-hardware
       m.nixos.archinaut-kernel-direct
     ];

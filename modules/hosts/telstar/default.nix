@@ -1,20 +1,12 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
   configurations.nixos.telstar.module = {...}: {
     imports = [
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
-      m.nixos.profile-server
+      m.nixos.profile-disko
       m.nixos.profile-oci-guest
       m.nixos.telstar-hardware
       m.nixos.telstar-networking
-      m.nixos.first-boot
     ];
 
     # Rollback guard: a public-facing host must keep SSH + Tailscale up.

@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   flakeConfig = config;
   m = flakeConfig.flake.modules;
 in {
@@ -15,9 +11,8 @@ in {
   }: {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
+      m.nixos.profile-disko
+      m.nixos.packages-toolbox
       m.nixos.profile-server
       m.nixos.erik-vault-agent
       m.nixos.erik-secretspec
@@ -43,7 +38,6 @@ in {
       m.nixos.kepler-k3s-cluster
       m.nixos.harbor-reader
       m.nixos.pangolin-newt
-      m.nixos.first-boot
       m.nixos.runtime-secret-health
       m.nixos.alloy
       m.nixos.alloy-containers

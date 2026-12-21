@@ -1,43 +1,16 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   m = config.flake.modules;
 in {
-  configurations.nixos.voyager.module = {
-    lib,
-    modulesPath,
-    ...
-  }: {
+  configurations.nixos.voyager.module = {lib, ...}: {
     imports = [
-      (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
-      m.nixos.profile-server
-      m.nixos.profile-oci-guest
+      m.nixos.profile-oci-micro
       m.nixos.voyager-hardware
       m.nixos.voyager-networking
-      m.nixos.containers
       m.nixos.voyager-compose
-      m.nixos.node-exporter
-      m.nixos.vector-logs
-      m.nixos.first-boot
     ];
 
     # Rollback guard: offsite backups need SSH, Tailscale, and the receiver stack.
     system.stateVersion = "25.11";
-    # Oracle Always-Free x86 shape (VM.Standard.E2.1.Micro, 1 GB).
-    # A1 (aarch64) capacity is scarce in sa-saopaulo-1, so voyager runs on the
-    # x86 micro. The 1 GB micro can't kexec-install (OOMs), so it is provisioned
-    # via nixos-infect on a stock Ubuntu cloud image.
-    nixpkgs.hostPlatform = "x86_64-linux";
-
-    # Oracle VM is ~1GB RAM. zram is intentionally disabled on this host; keep
-    # /tmp off tmpfs so activation does not consume scarce RAM.
-    zramSwap.enable = false;
-    boot.tmp.useTmpfs = lib.mkForce false;
-    boot.tmp.cleanOnBoot = true;
 
     virtualisation.vmVariant = {
       # Force legacy eth0 naming so the static config below lands on the real

@@ -12,12 +12,6 @@ _: {
   d = "docker";
   dc = "docker compose";
   dps = "docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'";
-  k = "kubectl";
-  k9 = "k9s";
-  kct = "kubectx";
-  kns = "kubens";
-  kubelc = "kubelogin convert-kubeconfig -l azurecli";
-
   # --- Editor ---
   vim = "nvim";
   vi = "nvim";

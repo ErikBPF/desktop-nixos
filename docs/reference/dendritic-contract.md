@@ -63,3 +63,9 @@ mechanical parts.
 `just structure-check` reports registration, naming, and size hygiene. It is
 report-only for size/header findings and fails only on hard violations
 (duplicate registered names, a `_`-prefixed file that registers).
+
+## Choosing a host profile
+
+The local NixOS constructor supplies `profile-base`. A desktop imports `profile-desktop` once, which also configures its Home Manager profile and palette. Orion imports the palette alone. `profile-disko` supplies Disko and first boot. Hardware modules still own device layout. An SD rescue image can omit both. The 1 GB Oracle guests use `profile-oci-micro` for memory policy and monitoring. The larger ARM guest uses `profile-oci-guest` with separate disk provisioning.
+
+Keep recovery dependencies in `packages-shared`. Opt into `packages-toolbox` for development and infrastructure tools. The desktop profile includes it. A change to these lists should pass `nix eval --impure --file tests/packages/check.nix` as well as the affected host dry runs.

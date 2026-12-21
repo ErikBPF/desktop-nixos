@@ -1,4 +1,15 @@
-{config, ...}: {
+{
+  config,
+  inputs,
+  ...
+}: {
+  flake.modules.nixos.profile-disko = {
+    imports = [
+      inputs.disko.nixosModules.disko
+      config.flake.modules.nixos.first-boot
+    ];
+  };
+
   flake.modules.nixos.first-boot = {
     lib,
     pkgs,

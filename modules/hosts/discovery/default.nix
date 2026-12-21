@@ -1,8 +1,4 @@
-{
-  config,
-  inputs,
-  ...
-}: let
+{config, ...}: let
   flakeConfig = config;
   m = flakeConfig.flake.modules;
 in {
@@ -14,9 +10,8 @@ in {
   }: {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
-      m.nixos.profile-base
+      m.nixos.profile-disko
+      m.nixos.packages-toolbox
       m.nixos.profile-server
       m.nixos.systemd-boot-counting
       m.nixos.discovery-hardware
@@ -27,7 +22,6 @@ in {
       m.nixos.discovery-monitoring
       m.nixos.discovery-syncthing
       m.nixos.discovery-haos
-      m.nixos.first-boot
       m.nixos.runtime-secret-health
       m.nixos.alloy
       m.nixos.alloy-containers

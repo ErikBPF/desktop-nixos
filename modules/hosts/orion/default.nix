@@ -13,10 +13,9 @@ in {
   }: {
     imports = [
       (modulesPath + "/installer/scan/not-detected.nix")
-      inputs.disko.nixosModules.disko
-      inputs.sops-nix.nixosModules.sops
+      m.nixos.profile-disko
       inputs.jovian.nixosModules.default
-      m.nixos.profile-base
+      m.nixos.packages-toolbox
       m.nixos.opencode-client
       m.nixos.systemd-boot-counting
       m.nixos.orion-hardware
@@ -29,7 +28,6 @@ in {
       m.nixos.containers
       m.nixos.file-systems
       m.nixos.orion-containers
-      m.nixos.first-boot
       m.nixos.orion-jovian
       m.nixos.orion-sunshine
       m.nixos.hyprland
@@ -101,7 +99,7 @@ in {
 
     home-manager.users.${config.username} = {
       imports = [
-        inputs.nix-colors.homeManagerModules.default
+        m.home.theme
         m.home.orion-ssh
         m.home.hyprland
         m.home.fonts
@@ -113,7 +111,6 @@ in {
         m.home.tmux
         m.home.tuicr
       ];
-      inherit (config) colorScheme;
     };
 
     system.stateVersion = "25.11";
