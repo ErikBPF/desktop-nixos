@@ -44,6 +44,7 @@ in {
     systemd.user.services.obsidian-vault-sync = {
       Unit = {
         Description = "Obsidian vault git sync";
+        ConditionPathIsDirectory = "${vault}/.git";
         After = ["network-online.target"];
       };
       Service = {

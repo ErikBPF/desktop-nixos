@@ -588,6 +588,7 @@ in {
           lib.nameValuePair "opencode-${project.name}" {
             Unit = {
               Description = "Persistent native OpenCode V2 backend for ${project.name}";
+              ConditionPathIsDirectory = project.directory;
               # V2 caches config; HM symlink replacement must restart the backend.
               X-Restart-Triggers = ["${config.xdg.configFile."opencode/opencode.json".source}" "${retireLegacyRtk}"];
             };
