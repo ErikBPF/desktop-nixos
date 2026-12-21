@@ -41,6 +41,9 @@ class ErikProfile(unittest.TestCase):
                 h = hosts.challenger.config.home-manager.users.erik;
                 services = h.systemd.user.services;
               in {
+                graphify = map (p: p.name) (builtins.filter
+                  (p: builtins.match "graphify(-.*)?" (p.name or "") != null)
+                  h.home.packages);
                 backends = map (name: let s = services."opencode-${name}"; in {
                   directory = s.Service.WorkingDirectory;
                   condition = s.Unit.ConditionPathIsDirectory or null;
@@ -64,6 +67,9 @@ class ErikProfile(unittest.TestCase):
                 opencode-dataplatform = null;
               } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
+
+    def test_graphify_exposes_only_the_cli_package(self):
+        self.assertEqual(self.config["challenger"]["conditions"]["graphify"], ["graphify-cli"])
 
     def test_backend_start_requires_its_project_directory(self):
         for unit in self.config["challenger"]["conditions"]["backends"]:
