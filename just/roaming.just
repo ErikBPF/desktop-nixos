@@ -285,6 +285,8 @@ voyager-rollback-preflight:
     echo "sudo /run/current-system/sw/bin/nix-env --profile /nix/var/nix/profiles/system --switch-generation $generation && sudo /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration switch"
     echo "test /run/current-system/bin/switch-to-configuration -ef /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration"
     echo "sudo systemctl is-active sshd tailscaled"
+    echo ":: Confirm sshd and tailscaled each report active. Once tailnet returns, verify the full generation from desktop-nixos:"
+    echo "just voyager-rollback-preflight | grep -Fx 'rollback_generation=$generation'"
     echo ":: After tailnet returns, run from the Servarr checkout: (cd machines && just check-stack voyager offsite)"
     echo ":: Confirm every required container is running/healthy; status output is not a fail-closed gate."
 

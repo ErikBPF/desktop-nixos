@@ -74,6 +74,7 @@ class SwitchSafetyTests(unittest.TestCase):
             'profile="/nix/var/nix/profiles/system-$generation-link"',
             "--switch-generation $generation",
             "&& sudo /nix/var/nix/profiles/system-$generation-link/bin/switch-to-configuration switch",
+            "just voyager-rollback-preflight | grep -Fx 'rollback_generation=$generation'",
             "(cd machines && just check-stack voyager offsite)",
             "every required container is running/healthy",
             "Voyager console recovery preflight failed",
