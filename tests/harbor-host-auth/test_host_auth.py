@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+import subprocess
 
 
 ROOT = Path(__file__).parents[2]
@@ -6,7 +8,6 @@ MODULE = ROOT / "modules/services/harbor-reader.nix"
 DISCOVERY = ROOT / "modules/hosts/discovery/default.nix"
 ENDEAVOUR = ROOT / "modules/hosts/endeavour/default.nix"
 USER = ROOT / "modules/user.nix"
-KEPLER = ROOT / "modules/hosts/kepler/default.nix"
 K3S = ROOT / "modules/hosts/kepler/k3s-cluster.nix"
 DISCOVERY_VAULT = ROOT / "modules/hosts/discovery/vault.nix"
 JUSTFILE = ("\n".join(p.read_text() for p in [ROOT / "justfile", *sorted((ROOT / "just").glob("*.just"))]))
@@ -15,7 +16,7 @@ JUSTFILE = ("\n".join(p.read_text() for p in [ROOT / "justfile", *sorted((ROOT /
 def test_reader_credentials_are_runtime_only_and_host_scoped():
     module = MODULE.read_text()
 
-    assert 'secret/data/fleet/harbor/readers/${config.networking.hostName}' in module
+    assert 'secret/data/fleet/harbor/readers/${cfg.secretName}' in module
     assert 'roleIdFile = lib.mkOption' in module
     assert 'secretIdFile = lib.mkOption' in module
     assert 'RuntimeDirectory = "harbor-reader"' in module
@@ -24,24 +25,29 @@ def test_reader_credentials_are_runtime_only_and_host_scoped():
     assert 'wants = ["network-online.target" "tailscaled-autoconnect.service"]' in module
     assert 'perms = "0400"' in module
     assert "ExecStartPost" in module
-    assert "for _ in {1..60}" in module
+    assert "for _ in {1..${toString startupWait}}" in module
     assert "[[ -s ${destination} ]]" in module
     assert 'ephemeral = true' not in module
     assert 'environment.etc' not in module
 
 
-def test_only_proven_hosts_enable_reader_projection():
-    discovery = DISCOVERY.read_text()
-    endeavour = ENDEAVOUR.read_text()
-    kepler = KEPLER.read_text()
-
-    for source in (discovery, endeavour, kepler):
-        assert "m.nixos.harbor-reader" in source
-        assert "services.harborReader" in source
-        assert "enable = true" in source
-    assert 'format = "docker"' in discovery
-    assert 'format = "docker"' in endeavour
-    assert 'format = "k3s"' in kepler
+def test_reader_scope_and_startup_window_by_host():
+    expression = """hosts: builtins.map (name: let
+      c = hosts.${name}.config;
+    in {
+      inherit (c.services.harborReader) enable secretName format;
+      post = c.systemd.services.harbor-reader.serviceConfig.ExecStartPost;
+    }) ["discovery" "endeavour" "challenger" "kepler"]"""
+    readers = json.loads(subprocess.check_output(
+        ["nix", "eval", "--json", ".#nixosConfigurations", "--apply", expression],
+        cwd=ROOT, text=True,
+    ))
+    # Challenger uses Endeavour's reader until it has a dedicated identity.
+    for reader, name in zip(readers, ("discovery", "endeavour", "endeavour", "kepler"), strict=True):
+        assert reader["enable"] and reader["secretName"] == name
+        assert reader["format"] == ("k3s" if name == "kepler" else "docker")
+        wait = 60 if name == "kepler" else 10
+        assert f"for _ in {{1..{wait}}}" in reader["post"]
 
 
 def test_k3s_consumes_runtime_registry_auth_not_store_text():

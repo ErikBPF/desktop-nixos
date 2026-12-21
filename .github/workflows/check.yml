@@ -87,10 +87,6 @@ jobs:
         run: python3 -m unittest discover -s tests/opencode-project -p 'test_*.py'
       - name: Shared package boundaries
         run: nix eval --impure --file tests/packages/check.nix
-      - name: Kepler tmux persistence (+ build)
-        run: |
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.tmux.package)
-          PATH="$package/bin:$PATH" python3 -m unittest discover -s tests/kepler-tmux-persistence -v
       - name: Erik profile sops/SSH ownership
         run: python3 -m unittest discover -s tests/erik-profile -v
       - name: Orion display capture, roaming-DNS, and GitHub fork-sync helpers
@@ -142,19 +138,24 @@ jobs:
               binary = opencode.outPath + "/bin/opencode";
               inherit (opencode) version drvPath;
               rtk = (builtins.head rtk).drvPath;
+              nvim = h.programs.nixvim.build.package.drvPath;
+              tmux = h.programs.tmux.package.drvPath;
             }')
+          echo "NVIM_DRV=$(jq -er .nvim <<<"$tools")" >> "$GITHUB_ENV"
+          echo "TMUX_DRV=$(jq -er .tmux <<<"$tools")" >> "$GITHUB_ENV"
           nix build --no-link "$(jq -er .drvPath <<<"$tools")^out" "$(jq -er .rtk <<<"$tools")^out"
           python3 -m unittest discover -s tests/local-workspace-sessions -v
           python3 tests/opencode-project/smoke_auth.py "$(jq -er .binary <<<"$tools")" "$(jq -er .version <<<"$tools")"
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.nixvim.build.package)
+          package=$(nix build --no-link --print-out-paths "$NVIM_DRV^out")
           PATH="$package/bin:$PATH" python3 tests/nvim-sessions/test_sessions.py
-      - name: Tmux resume picker (+ build)
+      - name: Tmux resume picker and Kepler persistence (+ build)
         run: |
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.tmux.package)
+          package=$(nix build --no-link --print-out-paths "$TMUX_DRV^out")
           PATH="$package/bin:$PATH" python3 -m unittest discover -s tests/tmux-resume -v
+          PATH="$package/bin:$PATH" python3 -m unittest discover -s tests/kepler-tmux-persistence -v
 
   # Fleet and runtime contracts, including the Nix-heavy pytest sweeps.
 
@@ -187,7 +188,7 @@ jobs:
             tests/repository-hygiene tests/pr-review-ocr tests/wazuh-agent-canary tests/voice-dictation \
             tests/wazuh-manager-capture tests/host-integrity tests/alloy tests/homelab-iac-drift tests/ai-default-model tests/alloy-self-metrics tests/brave-upgrade \
             tests/buzz tests/cognee-signing tests/deepseek-harness tests/deprecations \
-            tests/endeavour-luks tests/endeavour-touchpad tests/gtk-icons \
+            tests/endeavour-luks tests/endeavour-touchpad tests/gtk-icons tests/harbor-host-auth \
             tests/hermes-wiki-deploy tests/hypridle tests/hyprland-navigation \
             tests/hyprland-startup tests/kepler-disk tests/kepler-k3s-dns \
             tests/kepler-k3s-identity tests/kepler-k3s-transport tests/kepler-k8s-capacity \
@@ -239,9 +240,15 @@ jobs:
           settings=$(mktemp)
           rotation=$(mktemp)
           trap 'rm -f "$settings" "$rotation"' EXIT
-          nix eval --json .#nixosConfigurations.discovery.config.services.openbao.settings > "$settings"
-          nix eval --json .#nixosConfigurations.discovery.config.services.logrotate.settings.openbao-audit > "$rotation"
-          package=$(nix build --no-link --print-out-paths .#nixosConfigurations.discovery.config.services.openbao.package)
+          audit=$(nix eval --json .#nixosConfigurations.discovery.config.services --apply '
+            s: {
+              inherit (s.openbao) settings;
+              rotation = s.logrotate.settings.openbao-audit;
+              package = s.openbao.package.drvPath;
+            }')
+          jq -e .settings <<<"$audit" > "$settings"
+          jq -e .rotation <<<"$audit" > "$rotation"
+          package=$(nix build --no-link --print-out-paths "$(jq -er .package <<<"$audit")^out")
           python3 tests/openbao-hardening/test_audit.py "$settings" "$package/bin/bao" "$rotation"
 
   eval:
