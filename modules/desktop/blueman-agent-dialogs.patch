@@ -1,0 +1,41 @@
+--- a/blueman/main/applet/BluezAgent.py
++++ b/blueman/main/applet/BluezAgent.py
+@@ -185,7 +185,7 @@
+         notify_message = _("Pairing passkey for") + f" {self.get_device_string(object_path)}: " \
+                                                     f"{key[:entered]}<b>{key[entered]}</b>{key[entered + 1:]}"
+         self._close()
+-        self._notification = Notification("Bluetooth", notify_message, 0, icon_name="blueman")
++        self._notification = _NotificationDialog("Bluetooth", notify_message, 0, icon_name="blueman")
+         self._notification.show()
+
+     def _on_display_pin_code(self, object_path: str, pin_code: str) -> None:
+@@ -194,7 +194,7 @@
+         self._devhandlerids[object_path] = dev.connect_signal("property-changed", self._on_device_property_changed)
+
+         notify_message = _("Pairing PIN code for") + f" {self.get_device_string(object_path)}: {pin_code}"
+-        self._notification = Notification("Bluetooth", notify_message, 0, icon_name="blueman")
++        self._notification = _NotificationDialog("Bluetooth", notify_message, 0, icon_name="blueman")
+         self._notification.show()
+
+     def _on_request_confirmation(self, object_path: str, passkey: Optional[int], ok: Callable[[], None],
+@@ -212,8 +212,8 @@
+             notify_message += "\n" + _("Confirm value for authentication:") + f" <b>{passkey:06}</b>"
+         actions = [("confirm", _("Confirm")), ("deny", _("Deny"))]
+
+-        self._notification = Notification("Bluetooth", notify_message, 0,
+-                                          actions=actions, actions_cb=on_confirm_action, icon_name="blueman")
++        self._notification = _NotificationDialog("Bluetooth", notify_message, 0,
++                                                 actions=actions, actions_cb=on_confirm_action, icon_name="blueman")
+         self._notification.show()
+
+     def _on_request_authorization(self, object_path: str, ok: Callable[[], None],
+@@ -243,7 +243,7 @@
+                    ("accept", _("Accept")),
+                    ("deny", _("Deny"))]
+
+-        n = Notification(_("Bluetooth Authentication"), notify_message, 0,
+-                         actions=actions, actions_cb=on_auth_action, icon_name="blueman")
++        n = _NotificationDialog(_("Bluetooth Authentication"), notify_message, 0,
++                                actions=actions, actions_cb=on_auth_action, icon_name="blueman")
+         n.show()
+         self._service_notifications.append(n)
