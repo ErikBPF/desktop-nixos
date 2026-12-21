@@ -88,6 +88,8 @@ in {
       environment.sessionVariables = {
         RUSTC_WRAPPER = "sccache";
         SCCACHE_WEBDAV_ENDPOINT = "http://${orionTs}:${toString cachePort}/";
+        # nginx creates parent directories on PUT and rejects PROPFIND.
+        SCCACHE_WEBDAV_DISABLE_CREATE_DIR = "true";
       };
     };
   };
