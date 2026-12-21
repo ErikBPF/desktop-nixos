@@ -1,0 +1,52 @@
+# Rust builds from Kepler
+
+**Status:** Implemented in source. Distributed execution awaits credential
+enrollment, network policy rollout, host activation and a live compile.
+
+## Outcome
+
+Kepler already sends Nix derivations to Orion. During inspection it still ran
+15 rustc processes and 16 linkers alongside six Kubernetes guests. Ordinary
+Cargo sessions now use the existing WebDAV cache after a new login. All
+three cache clients let nginx create directories on PUT. No project files,
+Nix builder settings or cache writer permissions change.
+
+After enrollment, run `cargo offload build` or `cargo offload test --workspace`
+in a trusted project's development shell. The command starts a separate
+sccache daemon, checks for a registered worker, disables incremental compilation
+and defaults to four Cargo jobs to limit fallback pressure. Ordinary Cargo
+keeps its incremental settings. Only eligible compiler work moves. Linking,
+build scripts, tests and isolated container builds still run where invoked.
+Worker failures after preflight can trigger local compilation.
+
+## Trust and resources
+
+sccache forwards compiler inputs and environment. The launcher drops inherited
+shell credentials. Cargo configuration, project build scripts and generated
+source can still supply secrets or private data. Use only projects approved
+for both workers and the shared cache, whose reads are open to the tailnet.
+Use ordinary Cargo with `RUSTC_WRAPPER=` for private builds. Dependencies
+needing custom shell variables may also require local compilation.
+
+Orion schedules jobs and runs a worker. Apollo runs a worker. Each root
+overlay worker uses bubblewrap, a private 16 GiB tmpfs including a 4 GiB
+toolchain cache, and lower CPU priority. Orion has 12 CPUs of quota and
+48 GiB of memory, Apollo 16 and 96 GiB. Temporary files disappear on service
+restart. Check Nix store headroom before adding Apollo, which had only
+9.9 GiB free on root. Monitor Orion’s persistent WebDAV storage separately.
+
+## Evidence and recovery
+
+The first client assertion failed on the missing Kepler import at 3cf52d16.
+An isolated Rust 1.98.1 compilation with sccache 0.19.0 and the rendered
+nginx rules reproduced two misses and PROPFIND 405. With direct PUT, the
+first compile wrote successfully and a new daemon restored the deleted
+artifact on its first request. A synthetic scheduler confirmed the client
+status format. Independent review identified scheduler daemonization,
+credential rotation and local fallback risks. The scheduler now stays in
+the foreground and rendered credential changes restart the affected units.
+
+See the [contract](test-contract.md) and [rollout](rollout.md).
+To recover, return to ordinary Cargo, stop the isolated daemon and revert
+host enrollment before withdrawing distributed network access. The existing
+WebDAV service and Nix builders remain independent.

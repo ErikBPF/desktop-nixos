@@ -25,6 +25,8 @@ in {
       m.nixos.kepler-development
       m.nixos.kepler-tmux-persistence
       m.nixos.kepler-devtools
+      m.nixos.sccache-client
+      m.nixos.sccache-dist
       m.nixos.kepler-syncthing
       m.nixos.kepler-nas
       m.nixos.containers
@@ -114,6 +116,7 @@ in {
     # in nix-gc.service rather than silently deleting live data. If it does,
     # disable this again and run the offline `btrfs check --readonly` first.
     nix.distributedBuildsOrion.enable = true;
+    programs.sccacheClient.enable = true;
 
     # Bootloader: systemd-boot + boot-counting via the systemd-boot-counting
     # module imported above (grub off, panic=10). Migrated GRUB → systemd-boot

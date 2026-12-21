@@ -47,6 +47,7 @@ in {
       m.nixos.orion-lact
       m.nixos.btrfs-snapshots
       m.nixos.sccache-cache
+      m.nixos.sccache-dist
       m.nixos.orion-wazuh-agent
     ];
 

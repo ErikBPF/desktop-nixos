@@ -63,6 +63,7 @@ in {
       m.nixos.profile-disko
       m.nixos.packages-toolbox
       m.nixos.profile-server
+      m.nixos.sccache-dist
       # Rootless Podman + dockerCompat, so minikube can use its podman driver
       # for the local aster stack (mirrors orion).
       m.nixos.containers

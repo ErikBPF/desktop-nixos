@@ -218,6 +218,7 @@ jobs:
       - name: Shared compiler-cache writer boundary (+ build)
         run: |
           python3 -m unittest discover -s tests/sccache-security -p 'test_*.py' -v
+          nix develop -c bats tests/sccache-security/offload.bats
           package=$(nix build --no-link --print-out-paths --impure --expr 'let f = builtins.getFlake (toString ./.); in f.inputs.nixpkgs.legacyPackages.x86_64-linux.nginx')
           python3 tests/sccache-security/verify_http.py --nginx "$package/bin/nginx"
       - name: Apollo uplink effective options
