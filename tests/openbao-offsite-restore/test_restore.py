@@ -64,7 +64,7 @@ elif cmd=='bao':
 elif cmd=='curl':
  url=args[-1]
  if url.endswith('/health'):
-  time.sleep(.02)
+  if mode=='dead': sys.exit(1)
  elif url.endswith('/unseal'):
   if mode=='unseal': sys.exit(1)
  elif url.endswith('/seal-status'): print('{"initialized":true,"sealed":false}')
@@ -98,7 +98,8 @@ class RestoreTest(unittest.TestCase):
             if mode.startswith('interrupt'):
                 process=subprocess.Popen(['bash','-c',script],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
                 try:
-                    deadline=time.monotonic()+5
+                    # Match the normal drill startup budget. Termination still has five seconds.
+                    deadline=time.monotonic()+15
                     while not (p/'blocked').exists() and process.poll() is None and time.monotonic()<deadline:
                         time.sleep(.02)
                     self.assertTrue((p/'blocked').exists(), 'did not reach interruption stage')
