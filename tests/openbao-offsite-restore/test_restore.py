@@ -20,6 +20,7 @@ cmd=Path(sys.argv[0]).name
 args=sys.argv[1:]
 p=Path(os.environ['CASE_ROOT']); mode=os.environ['CASE_MODE']
 with (p/'calls').open('a') as f: f.write(json.dumps([cmd]+args)+'\n')
+standby=p/'standby'
 if cmd=='date':
  if '-d' in args:
   os.execv(os.environ['REAL_DATE'],[os.environ['REAL_DATE']]+args)
@@ -60,16 +61,23 @@ elif cmd=='bao':
   if mode=='dead': sys.exit(1)
   time.sleep(120)
  elif args[1]=='init': print('{"unseal_keys_b64":["synthetic-secret"],"root_token":"synthetic-secret"}')
- elif 'restore' in args and mode=='restore': sys.exit(1)
+ elif 'restore' in args and (mode=='restore' or standby.exists()): sys.exit(1)
 elif cmd=='curl':
  url=args[-1]
  if url.endswith('/health'):
   if mode=='dead': sys.exit(1)
+  if standby.exists() and (mode=='no-leader' or not standby.stat().st_size):
+   standby.write_text('polled')
+   print('429')
+  else:
+   standby.unlink(missing_ok=True)
+   print('200')
  elif url.endswith('/unseal'):
   if mode=='unseal': sys.exit(1)
+  if mode in ('ok','no-leader'): standby.touch()
  elif url.endswith('/seal-status'): print('{"initialized":true,"sealed":false}')
  elif url.endswith('/login'):
-  if mode=='auth': sys.exit(1)
+  if mode=='auth' or standby.exists(): sys.exit(1)
   if mode=='interrupt-child':
    (p/'blocked').touch(); time.sleep(120)
   print('{"auth":{"client_token":"synthetic-secret"}}')
@@ -95,6 +103,8 @@ class RestoreTest(unittest.TestCase):
             # The archive path stays the production path; only the old local input is substituted.
             script=script.replace('/var/tmp/openbao-restore-drill.',str(p/'scratch/drill.')).replace('/run/secrets/',str(p)+'/').replace("''${",'${')
             env=dict(os.environ,PATH=str(p/'bin')+':'+os.environ['PATH'],CASE_ROOT=str(p),CASE_MODE=mode,REAL_DATE=shutil.which('date'))
+            if mode=='no-leader':
+                script=script.replace('seq 1 60', 'seq 1 3')
             if mode.startswith('interrupt'):
                 process=subprocess.Popen(['bash','-c',script],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
                 try:
@@ -131,12 +141,14 @@ class RestoreTest(unittest.TestCase):
             else:
                 self.assertNotEqual(result.returncode,0,mode)
                 self.assertEqual(metric.read_text(),'previous\n')
-                if mode not in ['restore','unseal','auth','advances','interrupt-child']:
+                if mode=='no-leader':
+                    self.assertFalse(any('restore' in call for call in calls))
+                elif mode not in ['restore','unseal','auth','advances','interrupt-child']:
                     self.assertFalse(any(c[:3]==['bao','operator','init'] for c in calls))
 
     def test_remote_success(self): self.run_case('ok')
     def test_fail_closed(self):
-        for mode in ['unavailable','empty','ambiguous','badid','wrongpath','symlink','zero','badtime','stale','boundary','future','partial','restore','unseal','auth','occupied','dead','noncanonical','advances','interrupt-dump','interrupt-child']:
+        for mode in ['no-leader','unavailable','empty','ambiguous','badid','wrongpath','symlink','zero','badtime','stale','boundary','future','partial','restore','unseal','auth','occupied','dead','noncanonical','advances','interrupt-dump','interrupt-child']:
             with self.subTest(mode=mode): self.run_case(mode)
 
 if __name__=='__main__': unittest.main()

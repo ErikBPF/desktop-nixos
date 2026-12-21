@@ -750,12 +750,26 @@ in {
           ${curl} -sS -m 1 http://127.0.0.1:18200/v1/sys/health >/dev/null
 
           ${pkgs.coreutils}/bin/kill -0 "$pid"
+          # Unseal can return before this single-node Raft cluster elects a leader.
+          wait_for_leader() {
+            local status
+            for _ in $(${pkgs.coreutils}/bin/seq 1 60); do
+              ${pkgs.coreutils}/bin/kill -0 "$pid"
+              if status=$(${curl} -sS -m 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:18200/v1/sys/health) &&
+                [ "$status" = 200 ]; then
+                return 0
+              fi
+              ${pkgs.coreutils}/bin/sleep 0.25
+            done
+            return 1
+          }
           BAO_ADDR=http://127.0.0.1:18200 ${bao} operator init \
             -key-shares=1 -key-threshold=1 -format=json > "$work/init.json"
           ${pkgs.coreutils}/bin/chmod 0600 "$work/init.json"
           ${jq} '{key: .unseal_keys_b64[0]}' "$work/init.json" \
             | ${curl} -fsS -m 10 -X PUT --data @- \
                 http://127.0.0.1:18200/v1/sys/unseal >/dev/null
+          wait_for_leader
           BAO_ADDR=http://127.0.0.1:18200 \
             BAO_TOKEN="$(${jq} -r .root_token "$work/init.json")" \
             ${bao} operator raft snapshot restore -force "$work/openbao.snap" >"$work/restore.log"
@@ -764,6 +778,7 @@ in {
             '{key: ($key | rtrimstr("\n"))}' \
             | ${curl} -fsS -m 10 -X PUT --data @- \
                 http://127.0.0.1:18200/v1/sys/unseal >/dev/null
+          wait_for_leader
           ${curl} -fsS -m 10 http://127.0.0.1:18200/v1/sys/seal-status \
             | ${jq} -e '.initialized == true and .sealed == false' >/dev/null
 
