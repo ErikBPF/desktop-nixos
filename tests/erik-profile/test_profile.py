@@ -48,7 +48,7 @@ class ErikProfile(unittest.TestCase):
                   directory = s.Service.WorkingDirectory;
                   condition = s.Unit.ConditionPathIsDirectory or null;
                 }) ["homelab" "dataplatform"];
-                vault = services.obsidian-vault-sync.Unit.ConditionPathIsDirectory or null;
+                vault = services.obsidian-vault-sync.Unit.ConditionPathExists or null;
                 home = h.home.homeDirectory;
               };
               endeavour.tools = tools hosts.endeavour;
