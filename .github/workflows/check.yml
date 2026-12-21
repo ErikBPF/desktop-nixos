@@ -85,6 +85,8 @@ jobs:
         run: nix develop -c python -m unittest discover -s tests/authentik-backup -p 'test_*.py'
       - name: OpenCode project configuration
         run: python3 -m unittest discover -s tests/opencode-project -p 'test_*.py'
+      - name: Shared package boundaries
+        run: nix eval --impure --file tests/packages/check.nix
       - name: Kepler tmux persistence (+ build)
         run: |
           package=$(nix build --no-link --print-out-paths .#nixosConfigurations.endeavour.config.home-manager.users.erik.programs.tmux.package)
