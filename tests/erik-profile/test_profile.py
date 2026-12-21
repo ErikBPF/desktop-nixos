@@ -26,6 +26,7 @@ class ErikProfile(unittest.TestCase):
         cls.config = json.loads(subprocess.check_output([
             "nix", "eval", "--json", ".#nixosConfigurations", "--apply", '''hosts: let
               tools = host: {
+                groups = host.config.users.users.erik.extraGroups;
                 variables = builtins.attrNames host.config.environment.sessionVariables;
                 scoped = map (p: p.name) (builtins.filter (p:
                   builtins.elem (p.name or "") ["gh" "devenv"] && (p.meta.priority or 5) < 5)
@@ -34,6 +35,7 @@ class ErikProfile(unittest.TestCase):
                 packages = map (p: p.pname or "") host.config.environment.systemPackages;
               };
             in {
+              discovery.groups = hosts.discovery.config.users.users.erik.extraGroups;
               challenger.tools = tools hosts.challenger;
               endeavour.tools = tools hosts.endeavour;
               kepler.tools = tools hosts.kepler;
@@ -51,6 +53,11 @@ class ErikProfile(unittest.TestCase):
                 opencode-dataplatform = null;
               } hosts.kepler.config.home-manager.users.erik.systemd.user.services);
             }'''], cwd=ROOT, text=True))
+
+    def test_docker_access_stays_with_discovery(self):
+        self.assertEqual(self.config["discovery"]["groups"].count("docker"), 1)
+        for host in ("challenger", "endeavour", "kepler"):
+            self.assertNotIn("docker", self.config[host]["tools"]["groups"], host)
 
     def test_workstation_github_commands_and_direnv(self):
         for host in ("challenger", "endeavour", "kepler"):

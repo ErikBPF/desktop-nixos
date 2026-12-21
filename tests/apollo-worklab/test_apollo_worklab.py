@@ -64,8 +64,8 @@ def test_apollo_diagnosis_checks_every_daily_health_boundary_without_secrets() -
         "systemctl --failed",
         'test -z "$failed"',
         "alloy.service",
-        "herdr-session-homelab.service",
-        "herdr-session-dataplatform.service",
+        "systemctl --user is-active herdr-session-homelab.service",
+        "systemctl --user is-active herdr-session-dataplatform.service",
         "http://orion:5000/nix-cache-info",
     ):
         assert required in diagnosis

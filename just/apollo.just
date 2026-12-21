@@ -43,8 +43,8 @@ diagnose-apollo-worklab:
     echo ':: critical units'
     sudo -n systemctl is-active alloy.service
     echo ':: work sessions'
-    systemctl --user is-active \
-      herdr-session-homelab.service herdr-session-dataplatform.service
+    systemctl --user is-active herdr-session-homelab.service
+    systemctl --user is-active herdr-session-dataplatform.service
     echo ':: Orion cache'
     curl --fail --silent --show-error --connect-timeout 3 --max-time 5 \
       http://orion:5000/nix-cache-info >/dev/null
