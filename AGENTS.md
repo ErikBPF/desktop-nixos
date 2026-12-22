@@ -491,11 +491,15 @@ change lands in first (per `Rule of thumb` above); this flake's
 - For shell scripts under `modules/**`, run `shellcheck` and exercise the
   behavior with `bats`. Both tools ship in the [development shell](modules/dev-shell.nix).
 
-When delegating flake changes, the architect challenges assumptions, drafts
-`test-contract.md` and checks it against the human seed. Dispatch independent
-slices together, one per `@general` agent. Helpers inherit the selected
-gateway and model. Limit delegated implementation edits to `modules/**` and
-`flake.nix`. Never edit remote host files or the Nix store.
+On the [managed OpenCode backends](docs/reference/opencode-profiles.md#three-level-agents),
+L1 dispatches independent slices to L2. L2 checks assumptions, drafts
+`test-contract.md` against the human seed and assigns execution and fresh
+review to separate L3 workers. On direct profiles with `@architect` and
+`@general`, use the architect for planning and one general agent per
+independent slice. Helpers inherit the selected gateway and model.
+
+Limit delegated flake implementation edits to `modules/**` and `flake.nix`.
+Never edit remote host files or the Nix store.
 
 Verify each affected host before claiming success. Use PR CI for the full
 flake gate. The remote check recipe requires a revision already on main.

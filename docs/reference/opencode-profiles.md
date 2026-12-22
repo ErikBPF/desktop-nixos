@@ -32,12 +32,25 @@ namespaces do not imply that direct OAuth credentials were copied; use
 
 ## Three-level agents
 
-Both backends replace the default `build` agent with the repository's
-three-level hierarchy: `pilot-l1` (plan and dispatch independent slices),
-`pilot-l2` (slice coordinator) and `pilot-l3` (executor/reviewer). The
-`three-level` plugin supplies `dispatch_slice` and `slice_status`; L2 model
-selection comes from `OPENCODE_THREE_LEVEL_L2_MODEL`, which the backend
-wrapper derives from the generated profile.
+Both backends use the [same roles](../../modules/desktop/coordinate-work.feature)
+in place of the default `build` agent. Apply the shared workflow once per slice.
+
+| Role | Responsibility | Handoff |
+|---|---|---|
+| `pilot-l1` | Route work, track dependencies and report to the user. Limit direct checks to routing and evidence review. | Use `dispatch_slice` for L2 jobs. Include the request, paths, acceptance criteria, budget and report location. Save the session ID. |
+| `pilot-l2` | Own discovery, `/pl`, `/ip`, acceptance and `/rv`. Identify active contracts and tests. | Assign native L3 workers, obtain fresh review and return the revision, evidence, decisions and gaps to L1. |
+| `pilot-l3` | Implement and test a bounded task or independently review the complete slice without edits. | Return results to L2, including assertion failures, reruns and untested handoffs. |
+
+For example, L1 dispatches a lockfile guard change to L2. L2 assigns L3 the
+refusal and clean retry tests, then requests an independent review. L1 checks
+the reported revision and both outcomes before summarizing them. If the
+clean retry is missing, L1 confirms the prior writer stopped and dispatches
+a new L2 job scoped to the missing check.
+
+The plugin queues completion notices for the originating L1. After reconnect
+or uncertain prompt delivery, check `slice_status` with the saved ID before
+creating another job. An idle session alone does not establish success.
+The backend wrapper derives `OPENCODE_THREE_LEVEL_L2_MODEL` from the profile.
 
 | Backend | L1 | L2 and L3 |
 |---|---|---|
@@ -52,7 +65,7 @@ carries no `#variant` suffix; the model definition still rejects
 or `.opencode/opencode.json` from changing the managed role configuration.
 Backend state uses the same OS file permissions as other user-owned files.
 
-Every role runs shell, invokes native subagents and edits source. The global
+Every role retains shell, native subagent and source edit permissions. The global
 `permissions` rules reach every agent; role lists only narrow `dispatch_slice`
 and `slice_status` authority. L1 carries an explicit `shell allow *` and
 `subagent allow *`. All roles inherit unrestricted read, edit and shell rules,
@@ -62,7 +75,7 @@ they are not an enforced tool sandbox.
 `OPENCODE_DISABLE_PROJECT_CONFIG=1` also disables project `AGENTS.md`
 discovery. Each generated profile therefore appends the workspace `AGENTS.md`
 by absolute path; nested `AGENTS.md` files are not discovered by these
-backends.
+backends. L2 must read applicable nested guidance explicitly.
 
 The generated profiles are exposed read-only as
 `programs.opencode-backends.profiles` for tests; do not hand-edit a running
