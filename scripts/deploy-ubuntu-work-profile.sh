@@ -102,15 +102,37 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now ubuntu-work-lan-allow.service
 sudo systemctl restart ubuntu-work-lan-allow.service
 for _ in $(seq 1 20); do
-  if sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null &&
-    sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null &&
-    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null; then
+  if sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null; then
     break
   fi
   sleep 0.5
 done
 sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null
-sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null
-sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null
+nft_verified=0
+for _ in $(seq 1 20); do
+  if sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null &&
+    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null; then
+    nft_verified=1
+    break
+  fi
+  if ! sudo /usr/sbin/nft list chain inet cloudflare-warp input >/dev/null 2>&1 &&
+    warp-cli --accept-tos status 2>&1 | grep -E "Status update: (Disconnected|Unable)" >/dev/null; then
+    break
+  fi
+  sleep 0.5
+done
+if [ "$nft_verified" -ne 1 ]; then
+  warp_status="$(warp-cli --accept-tos status 2>&1 || true)"
+  case "$warp_status" in
+    *"Status update: Disconnected"*|*"Status update: Unable"*)
+      echo ":: WARP disconnected; deferred 192.168.4.0/24 nft rule checks"
+      ;;
+    *)
+      printf '%s\n' "$warp_status" >&2
+      sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null
+      sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null
+      ;;
+  esac
+fi
 systemctl is-active --quiet ubuntu-work-lan-allow.service
 REMOTE

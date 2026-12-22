@@ -1,6 +1,9 @@
 deploy-ubuntu-work-profile:
     ./scripts/deploy-ubuntu-work-profile.sh
 
+rollback-ubuntu-work-lan-allow:
+    ./scripts/rollback-ubuntu-work-lan-allow.sh
+
 sync-ubuntu-work-brave-settings:
     ./scripts/sync-ubuntu-work-brave-settings.sh
 

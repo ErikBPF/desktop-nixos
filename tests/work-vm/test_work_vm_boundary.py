@@ -239,6 +239,26 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
     assert "ip daddr 192.168.4.0/24 accept" in deploy
     assert 'nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept"' in deploy
     assert 'nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept"' in deploy
+    assert "Status update: (Disconnected|Unable)" in deploy
+    assert "deferred 192.168.4.0/24 nft rule checks" in deploy
+
+
+def test_ubuntu_work_guest_lan_exception_has_rollback():
+    path = Path("scripts/rollback-ubuntu-work-lan-allow.sh")
+    justfile = read("justfile")
+
+    assert path.exists()
+    assert path.stat().st_mode & 0o111
+    script = path.read_text()
+    assert "ubuntu-work-lan-allow.service" in script
+    assert "systemctl disable --now ubuntu-work-lan-allow.service" in script
+    assert "rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow" in script
+    assert "ip route del 192.168.4.0/24 via 192.168.122.1 dev enp1s0 table 65743" in script
+    assert "nft delete rule inet cloudflare-warp" in script
+    assert 'echo "rollback: WARP input grant for 192.168.4.0/24 is still present" >&2' in script
+    assert 'echo "rollback: WARP output grant for 192.168.4.0/24 is still present" >&2' in script
+    assert "rollback-ubuntu-work-lan-allow:" in justfile
+    assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():
