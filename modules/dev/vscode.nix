@@ -18,6 +18,9 @@ _: {
         userSettings = ./vscode-settings.json;
         extensions = with pkgs.vscode-marketplace; [
           charliermarsh.ruff
+          ms-vscode.remote-explorer
+          ms-vscode-remote.remote-ssh
+          ms-vscode-remote.remote-ssh-edit
           enkia.tokyo-night
           jnoortheen.nix-ide
           ms-python.black-formatter
