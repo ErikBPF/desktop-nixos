@@ -293,9 +293,17 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     script = path.read_text()
     assert "ubuntu-work-lan-allow.service" in script
     assert "systemctl disable --now ubuntu-work-lan-allow.service" in script
-    assert "rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow" in script
-    assert "test ! -e /usr/local/sbin/ubuntu-work-rollback-lan-allow" in script
-    assert "ubuntu-work-rollback-lan-allow" in read("scripts/deploy-ubuntu-work-profile.sh")
+    assert 'HELPER_PATH="${UBUNTU_WORK_HELPER:-/usr/local/sbin/ubuntu-work-lan-allow}"' in script
+    assert 'ROLLBACK_PATH="${UBUNTU_WORK_ROLLBACK:-/usr/local/sbin/ubuntu-work-rollback-lan-allow}"' in script
+    assert 'UNIT_PATH="${UBUNTU_WORK_UNIT:-/etc/systemd/system/ubuntu-work-lan-allow.service}"' in script
+    assert 'sudo rm -f "$UNIT_PATH" "$HELPER_PATH"' in script
+    assert 'sudo rm -f "$ROLLBACK_PATH"' in script
+    assert 'test ! -e "$ROLLBACK_PATH"' in script
+    deploy = read("scripts/deploy-ubuntu-work-profile.sh")
+    assert "ubuntu-work-rollback-lan-allow" in deploy
+    assert deploy.index("/usr/local/sbin/ubuntu-work-rollback-lan-allow") < deploy.index(
+        "systemctl enable --now ubuntu-work-lan-allow.service"
+    )
     assert "PROTO=197" in script
     assert 'ip route del "$LAN" proto "$PROTO" table 65743' in script
     assert "nft delete rule inet cloudflare-warp" in script
@@ -322,7 +330,7 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "refusing LAN-sourced SSH ($client_ip) while WARP is connected" in script
     assert "while the WARP firewall is loaded; use an independent management path" in script
     assert "ubuntu-work-console" in script
-    assert 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]' in script
+    assert 'if [[ "${BASH_SOURCE[0]:-$0}" == "${0}" ]]' in script
 
     tagged = subprocess.run(
         ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',
@@ -353,18 +361,29 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert legacy.stdout.split() == ["7"]
 
     bash = shutil.which("bash")
-    console = subprocess.run(
-        [bash, "-c", f'source "{guest_path}"; unset SSH_CONNECTION; guard_ssh_source'],
-        text=True,
-        capture_output=True,
-    )
-    assert console.returncode == 0
-
     with tempfile.TemporaryDirectory() as tmp:
-        bin_dir = Path(tmp)
+        tmp_path = Path(tmp)
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
         fake_warp = bin_dir / "warp-cli"
         fake_warp.write_text("#!/bin/sh\necho 'Status update: Connected'\n")
         fake_warp.chmod(0o755)
+        fake_systemctl = bin_dir / "systemctl"
+        fake_systemctl.write_text(
+            "#!/bin/sh\ncase \"$1\" in is-enabled|is-active) exit 1;; *) exit 0;; esac\n"
+        )
+        fake_systemctl.chmod(0o755)
+        fake_sudo = bin_dir / "sudo"
+        fake_sudo.write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  rm) shift; exec rm \"$@\" ;;\n"
+            "  /usr/sbin/nft|/usr/sbin/ip) exit 0 ;;\n"
+            "  *) exit 0 ;;\n"
+            "esac\n"
+        )
+        fake_sudo.chmod(0o755)
+
         connected = subprocess.run(
             [bash, "-c", f'source "{guest_path}"; guard_ssh_source'],
             text=True,
@@ -377,6 +396,44 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
         )
         assert connected.returncode != 0
         assert "refusing LAN-sourced SSH" in connected.stderr
+
+        streamed = subprocess.run(
+            [bash, "-s"],
+            input=guest_path.read_text(),
+            text=True,
+            capture_output=True,
+            env=dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                SSH_CONNECTION="192.168.4.1 50000 192.168.122.74 22",
+            ),
+        )
+        assert streamed.returncode != 0
+        assert "refusing LAN-sourced SSH" in streamed.stderr
+
+        helper_file = tmp_path / "ubuntu-work-lan-allow"
+        rollback_file = tmp_path / "ubuntu-work-rollback-lan-allow"
+        unit_file = tmp_path / "ubuntu-work-lan-allow.service"
+        for file in (helper_file, rollback_file, unit_file):
+            file.write_text("fixture\n")
+        console_env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            UBUNTU_WORK_HELPER=str(helper_file),
+            UBUNTU_WORK_ROLLBACK=str(rollback_file),
+            UBUNTU_WORK_UNIT=str(unit_file),
+        )
+        console_env.pop("SSH_CONNECTION", None)
+        console_run = subprocess.run(
+            [bash, str(guest_path)],
+            text=True,
+            capture_output=True,
+            env=console_env,
+        )
+        assert console_run.returncode == 0, console_run.stderr
+        assert not helper_file.exists()
+        assert not rollback_file.exists()
+        assert not unit_file.exists()
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():

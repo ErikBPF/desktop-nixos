@@ -54,6 +54,10 @@ ssh "${ssh_options[@]}" "$target" '
 
 # Connected WARP reloads its nftables firewall and drops local-network rules.
 # Re-apply the 192.168.4.0/24 grant and route replies outside the WARP table.
+# Install the independent guest recovery entrypoint before enabling the helper.
+ssh "${ssh_options[@]}" "$target" \
+  'sudo install -m 0755 /dev/stdin /usr/local/sbin/ubuntu-work-rollback-lan-allow && sudo test -x /usr/local/sbin/ubuntu-work-rollback-lan-allow' \
+  < "$repo_root/scripts/rollback-ubuntu-work-lan-allow-guest.sh"
 ssh "${ssh_options[@]}" "$target" 'bash -s' <<'REMOTE'
 set -euo pipefail
 route_state() {
@@ -207,7 +211,3 @@ if [ "$nft_verified" -ne 1 ]; then
 fi
 systemctl is-active --quiet ubuntu-work-lan-allow.service
 REMOTE
-
-ssh "${ssh_options[@]}" "$target" \
-  'sudo install -m 0755 /dev/stdin /usr/local/sbin/ubuntu-work-rollback-lan-allow' \
-  < "$repo_root/scripts/rollback-ubuntu-work-lan-allow-guest.sh"

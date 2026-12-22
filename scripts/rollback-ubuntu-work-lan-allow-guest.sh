@@ -9,6 +9,9 @@ PROTO=197
 DEV=enp1s0
 GW=192.168.122.1
 TAG='comment "ubuntu-work-lan-allow"'
+HELPER_PATH="${UBUNTU_WORK_HELPER:-/usr/local/sbin/ubuntu-work-lan-allow}"
+ROLLBACK_PATH="${UBUNTU_WORK_ROLLBACK:-/usr/local/sbin/ubuntu-work-rollback-lan-allow}"
+UNIT_PATH="${UBUNTU_WORK_UNIT:-/etc/systemd/system/ubuntu-work-lan-allow.service}"
 
 nft_chain_output() {
   local chain="$1" output
@@ -96,7 +99,7 @@ main() {
   guard_ssh_source
 
   sudo systemctl disable --now ubuntu-work-lan-allow.service 2>/dev/null || true
-  sudo rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow
+  sudo rm -f "$UNIT_PATH" "$HELPER_PATH"
   sudo systemctl daemon-reload
   sudo /usr/sbin/ip route del "$LAN" proto "$PROTO" table 65743 2>/dev/null || true
 
@@ -110,9 +113,8 @@ main() {
     done
   done
 
-  test ! -e /usr/local/sbin/ubuntu-work-lan-allow
-  test ! -e /usr/local/sbin/ubuntu-work-rollback-lan-allow
-  test ! -e /etc/systemd/system/ubuntu-work-lan-allow.service
+  test ! -e "$HELPER_PATH"
+  test ! -e "$UNIT_PATH"
   if systemctl is-enabled --quiet ubuntu-work-lan-allow.service 2>/dev/null; then
     echo "rollback: ubuntu-work-lan-allow.service is still enabled" >&2
     exit 1
@@ -163,8 +165,10 @@ main() {
       exit 1
     fi
   done
+  sudo rm -f "$ROLLBACK_PATH"
+  test ! -e "$ROLLBACK_PATH"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-$0}" == "${0}" ]]; then
   main "$@"
 fi
