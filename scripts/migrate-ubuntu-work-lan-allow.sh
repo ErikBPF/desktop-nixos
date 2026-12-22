@@ -77,7 +77,7 @@ legacy_handles() {
 
 classify_route() {
   local output="$1" lines count line
-  lines="$(printf '%s\n' "$output" | awk -v lan="$LAN" '$1 == lan')"
+  lines="$(printf '%s\n' "$output" | awk -v lan="$LAN" '($1 == lan || $2 == lan)')"
   count="$(printf '%s\n' "$lines" | awk 'NF {n++} END {print n+0}')"
   if [[ "$count" -eq 0 ]]; then
     printf 'missing\n'

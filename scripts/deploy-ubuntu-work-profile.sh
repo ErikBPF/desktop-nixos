@@ -71,7 +71,7 @@ route_state() {
     return 1
   fi
   printf '%s\n' "$output" | awk -v lan="192.168.4.0/24" -v gw="192.168.122.1" -v dev="enp1s0" -v proto="197" '
-    $1 == lan {
+    ($1 == lan || $2 == lan) {
       via=devok=hasproto=badproto=0
       for (i = 1; i < NF; i++) {
         if ($i == "via" && $(i + 1) == gw) via=1
@@ -170,7 +170,7 @@ has_tagged_rule() {
 }
 
 while :; do
-  routes="$("$IP" route show table "$TABLE" | awk -v lan="$LAN" '$1 == lan')"
+  routes="$("$IP" route show table "$TABLE" | awk -v lan="$LAN" '($1 == lan || $2 == lan)')"
   if [ -z "$routes" ]; then
     "$IP" route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO" || true
   elif ! route_has_desired_owned "$routes"; then

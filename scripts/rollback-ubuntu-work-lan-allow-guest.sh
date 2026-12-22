@@ -133,7 +133,7 @@ main() {
     exit 1
   fi
   route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v gw="$GW" -v dev="$DEV" -v proto="$PROTO" '
-    $1 == lan {
+    ($1 == lan || $2 == lan) {
       via=devok=hasproto=pt=0
       for (i = 1; i < NF; i++) {
         if ($i == "via" && $(i + 1) == gw) via=1
