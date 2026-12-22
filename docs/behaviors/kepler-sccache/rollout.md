@@ -1,6 +1,6 @@
 # Distributed sccache enrollment
 
-**Status:** Operator rollout pending. No target is enrolled by default.
+**Status:** Workers enrolled. Kepler client activation awaits maintenance boot.
 
 1. Review the companion change to `homelab-iac/tailscale/acl/policy.hujson`.
    Its operator applies the policy. Kepler must reach Orion on TCP 10600
@@ -21,7 +21,8 @@
    `:10501`. Capture stdout directly. Regenerate tokens on address changes.
 4. Encrypt each host's mapping with explicit verified host-specific age
    recipients using `sops encrypt --age "$recipient" --input-type yaml --output-type yaml /dev/stdin`.
-   The default creation rule covers another file. Verify host decryption
+   Run from a private directory outside the checkout because the default
+   creation rule covers another file. Verify host decryption
    and encrypted metadata without logging values. Only encrypted files go
    under `secrets/sops/`. Destroy temporary plaintext after verification.
 
