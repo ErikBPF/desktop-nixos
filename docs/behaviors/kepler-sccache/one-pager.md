@@ -1,7 +1,7 @@
 # Rust builds from Kepler
 
-**Status:** Implemented in source. Distributed execution awaits credential
-enrollment, network policy rollout, host activation and a live compile.
+**Status:** Orion and Apollo served distributed Rust builds on 2026-12-22.
+Kepler is staged for the next maintenance boot.
 
 ## Outcome
 
@@ -75,3 +75,22 @@ This verifies the shared cache independently of worker enrollment.
 To recover from a cache service regression, revert the directory exception
 through the Orion deployment path and bypass the wrapper until writes work.
 Keep the existing cache objects.
+
+## Worker enrollment, 2026-12-22
+
+Orion generation 84 runs the scheduler and one worker. Apollo generation 46
+runs the other worker. Each host has its own SOPS recipient verified against
+the pinned SSH identity and the active SOPS import configuration. Each worker
+JWT is bound to its own Tailscale address. The scheduler signing key stays on
+Orion. The shared cache fix landed in desktop-nixos #667.
+
+All three dry builds and deployment previews passed. A disposable client
+on Kepler used its decrypted credential in a private memory-backed directory
+with the repository launcher. A cold single-crate build ran on Orion. After
+Apollo joined, a new 12-crate build reported ten successful compilations on
+Orion and two on Apollo with zero distribution or cache errors. This proves
+placement for these inputs. It does not measure general speedup.
+
+Generation 179 is the default Kepler boot entry. The running system was
+left untouched. After the maintenance reboot, verify the installed Cargo
+subcommand in a fresh login using the [rollout checks](rollout.md).
