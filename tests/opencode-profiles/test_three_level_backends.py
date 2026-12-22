@@ -38,6 +38,30 @@ class ThreeLevelBackends(unittest.TestCase):
                 self.assertEqual(profile["default_agent"], "pilot-l1")
                 self.assertEqual(sorted(profile["agents"]), ["pilot-l1", "pilot-l2", "pilot-l3"])
 
+    def test_dispatch_and_review_instructions(self):
+        """Check the role handoffs in coordinate-work.feature on both backends."""
+        for name, profile in self.profiles.items():
+            with self.subTest(name):
+                agents = profile["agents"]
+                l1, l2, l3 = (
+                    " ".join(agents[f"pilot-l{i}"]["system"].split())
+                    for i in (1, 2, 3)
+                )
+                for tool in ("dispatch_slice", "slice_status"):
+                    self.assertIn(tool, l1)
+                    for layer in agents:
+                        rules = profile["permissions"] + agents[layer]["permissions"]
+                        self.assertEqual(rule(rules, tool, "*"),
+                                         "allow" if layer == "pilot-l1" else "deny")
+                self.assertIn("Delegate repository work", l1)
+                self.assertIn("Idle alone is not acceptance", l1)
+                self.assertIn("before redispatching", l1)
+                self.assertIn("pilot-l3", l2)
+                for stage in ("/pl", "/ip", "/rv", ".feature"):
+                    self.assertIn(stage, l2)
+                for token in ("RED", "GREEN", "review", "L2"):
+                    self.assertIn(token, l3)
+
     def test_profiles_load_workspace_agents_md_by_absolute_path(self):
         # OPENCODE_DISABLE_PROJECT_CONFIG hides project config *and* project
         # AGENTS.md discovery, so each profile must carry the absolute path.
@@ -89,9 +113,6 @@ class ThreeLevelBackends(unittest.TestCase):
                         self.assertEqual(rule(effective[layer], "shell", "git status"), "allow")
                         self.assertEqual(rule(effective[layer], "shell", "rm -rf /"), "allow")
                         self.assertEqual(rule(effective[layer], "subagent", "*"), "allow")
-                self.assertEqual(rule(effective["pilot-l1"], "dispatch_slice", "*"), "allow")
-                self.assertEqual(rule(effective["pilot-l2"], "dispatch_slice", "*"), "deny")
-                self.assertEqual(rule(effective["pilot-l3"], "dispatch_slice", "*"), "deny")
                 self.assertFalse(any(item["action"] == "edit" for item in raw["pilot-l3"]))
                 self.assertEqual(rule(profile["permissions"], "read", "/run/secrets/opencode/work_key"), "allow")
                 self.assertEqual(rule(profile["permissions"], "read",

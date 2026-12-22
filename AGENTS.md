@@ -1,40 +1,9 @@
-## Behavioral guidelines
+# Working in desktop-nixos
 
-These bias toward caution over speed; for trivial tasks, use judgment.
-
-### Think before coding
-
-- State assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them — don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-### Simplicity first
-
-Minimum code that solves the problem; nothing speculative. No features
-beyond what was asked, no abstractions for single-use code, no
-"flexibility" that wasn't requested, no error handling for impossible
-scenarios. Ask: "Would a senior engineer say this is overcomplicated?"
-If yes, simplify.
-
-### Surgical changes
-
-Every changed line should trace directly to the request.
-
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- Remove imports/options/modules that **your** change made unused; mention
-  (don't delete) pre-existing dead code.
-
-### Goal-driven execution
-
-Transform tasks into verifiable goals and loop until verified. In this
-repo, verification means the **Verify changes** section below: lint +
-fmt-check, `just dry <host>` / toplevel `--dry-run` for touched hosts, eval
-spot-checks for refactors that must be behavior-preserving, and post-switch
-service checks for deploys. For multi-step work, state a brief plan with a
-verify step per item.
+This file adds flake-specific rules to the [shared agent policy](modules/dev/agent-policy.md).
+Use the [verification commands](#verify-changes) below and the
+[local testing guidance](#per-slice-tdd-mechanics-nixos-flake-variant).
+For behavior-preserving refactors, compare evaluated values before and after.
 
 ## Architecture orientation (read before editing modules)
 
@@ -119,8 +88,8 @@ commit messages or PR bodies in this repo. Commits should read as if a human
 authored them; the only signature is the configured `git user.name` /
 `user.email`.
 
-The universal **Defensive Commit Rules** from `~/.claude/CLAUDE.md` apply
-here. The items below extend (not relax) them with repo-specific patterns.
+Keep any user-defined defensive commit rules. The exclusions below apply
+to this repository.
 
 ## Repo-specific never-commit patterns
 
@@ -477,40 +446,32 @@ klipper-biqu), then bump the input / sync, then deploy from `desktop-nixos`.
 
 ## Instruction file layering
 
-This repo uses three instruction surfaces for AI coding agents:
+Home Manager distributes [the shared policy](modules/dev/agent-policy.md).
+Edit its source for cross-repository workflow changes. Keep only local
+commands, ownership and exceptions in this file. `CLAUDE.md` links here.
 
-| Tool | Project instructions | Global instructions |
-|------|----------------------|---------------------|
-| opencode | `AGENTS.md` (repo root) | `~/.config/opencode/AGENTS.md` (Home Manager via `opencode-flake`; source: `modules/dev/opencode-agents.md`) |
-| Codex | `AGENTS.md` (repo root) | `~/.codex/AGENTS.md` (Home Manager via `codex-flake`) |
-| Claude Code | `CLAUDE.md` symlink to `AGENTS.md` | `~/.claude/CLAUDE.md` (hand-managed defensive commit rules) |
+| Profile | Global instructions | Delivery |
+| --- | --- | --- |
+| Codex | `~/.codex/AGENTS.md` | [Codex module](modules/dev/codex.nix) appends the shared policy to its defaults. |
+| OpenCode | `~/.config/opencode/AGENTS.md` | [OpenCode module](modules/dev/opencode.nix) combines [OpenCode defaults](modules/dev/opencode-agents.md) and the shared policy. |
+| Claude Code | `~/.claude/CLAUDE.md` | [Claude module](modules/dev/claude-code.nix) imports the managed `AGENT_POLICY.md`. Owners of symlinked instructions manage their own import. |
 
-opencode loads both local `AGENTS.md` and global
-`~/.config/opencode/AGENTS.md`. It skips `~/.claude/CLAUDE.md` because
-`OPENCODE_DISABLE_CLAUDE_CODE=1` is set declaratively.
-
-The canonical workflow is the spicyphus per-slice loop below. BMAD is dormant;
-invoke or reinstall it only when explicitly requested.
-
-## Workflow routing
-
-Use `/pl` → `/ip` → implementation → `/rv`, starting at the first applicable
-step. Preserve and ground the human seed throughout. RFC → ADR → spec applies
-only when the user explicitly requests it; prepare those artifacts for human
-feedback once the work is ready, rather than making them routine prerequisites.
-For substantial work, preserve the first draft, obtain a fresh review without a
-fixed delay, then rewrite from the observed outcome and verify seed integrity.
+Change the declarative source and verify the rendered profile before an
+authorized switch. Never edit generated instructions in the Nix store.
+Managed workspace sessions set `OPENCODE_DISABLE_CLAUDE_CODE=1`.
+BMAD stays dormant here. Invoke or reinstall it only on explicit request.
 
 ## Per-slice TDD mechanics (nixos-flake variant)
 
-Spicyphus per-slice loop is canonical here, per global `AGENTS.md`. This
-section pins repo specifics; overrides global defaults only where this
-flake has firmer convention.
+Keep `.feature` contracts beside their definitions under the shared placement
+rules. For example, [profile instructions](modules/dev/profile-instructions.feature)
+sit beside the Home Manager module. The Markdown records below serve a
+different purpose.
 
 **Per-slice artifacts live under** `docs/behaviors/<slice-slug>/`:
 
 - `behavior.md` — seed, human-only, kept
-- `test-contract.md` — refine (architect, GLM)
+- `test-contract.md` — refined test plan (architect)
 - `lessons.md` — postmortem, human, kept
 
 If a slice spans sister repos, `behavior.md` lives in the **leaf** repo the
@@ -519,41 +480,26 @@ change lands in first (per `Rule of thumb` above); this flake's
 
 **Test framework by surface (red/green gate):**
 
-- Nix expressions (`modules/**`, `flake.nix`): red/green = `just dry <host>`
-  for every touched host. The
-  just recipe is authoritative (per `Recipe wins` rule); raw
-  `nixos-rebuild … --target-host` is **forbidden** (see `Remote actions`).
-- Full-system module changes: dry-build first (`just dry <host>`), inspect
+- For Nix expressions, assert the affected evaluated value or exercise the
+  generated behavior. Also dry-build every touched host using the alternatives
+  in [Verify changes](#verify-changes). A successful dry build alone cannot
+  establish a scenario's RED or GREEN. Use the documented recipes for remote
+  actions.
+- For authorized full-system deployments, dry-build first (`just dry <host>`), inspect
   diff, `just switch-<host>`, then post-switch verify per the existing
   `Verify changes` section.
-- Shell scripts under `modules/**`: `shellcheck` then `bats` for behavior
-  lock. Repo has no `bats` today — when a first `behavior.md` calls for it,
-  add `bats` as a flake devshell input **before** writing tests after `/ip`
-  establishes the need; no speculative infra.
+- For shell scripts under `modules/**`, run `shellcheck` and exercise the
+  behavior with `bats`. Both tools ship in the [development shell](modules/dev-shell.nix).
 
-**Multi-agent dispatch for nixos-flake slices:**
+On the [managed OpenCode backends](docs/reference/opencode-profiles.md#three-level-agents),
+L1 dispatches independent slices to L2. L2 checks assumptions, drafts
+`test-contract.md` against the human seed and assigns execution and fresh
+review to separate L3 workers. On direct profiles with `@architect` and
+`@general`, use the architect for planning and one general agent per
+independent slice. Helpers inherit the selected gateway and model.
 
-- Architect: grill, draft `test-contract.md`, run seed-integrity diff.
-  Helpers inherit the selected home/work gateway and model; home defaults to DeepSeek V4.1 Flash and work to
-  GLM 5.3 Flash through the Home Manager OpenCode configuration.
-- General: write red tests + green implementation with the same inherited
-  gateway and model. Source-of-trUTH: agent edits `modules/**` + `flake.nix` only —
-  never edits `/nix/store` or remote host files (re-iterate the `Remote
-  actions → repo → deploy` rule).
-- Verify: `just dry <host>` MUST pass before green claim; use CI or the
-  documented remote-check flow for the final full-flake gate before PR.
-- Parallel dispatch: spawn 1..N `@general` agents in one message for
-  independent impl slices (each owns one module/sub-feature).
+Limit delegated flake implementation edits to `modules/**` and `flake.nix`.
+Never edit remote host files or the Nix store.
 
-**Self-improve cap:** 3 retries per global rule; after exhaustion, halt +
-report blockers to user. Do not silently edit `behavior.md` to fix infra
-failures — re-seed if behavior was wrong, fix infra if behavior was right
-but the build broke.
-
-**HM rebuild is the deploy step for ethos + agent routing changes:** edit
-`modules/dev/opencode-agents.md` (ethos) and `modules/dev/opencode.nix`
-(opencode.json + the per-agent `agent` block), then `just switch endeavour` so
-the `/nix/store` copy + `~/.config/opencode/AGENTS.md` symlink refresh.
-Never hand-edit `~/.config/opencode/AGENTS.md` or
-`~/.config/opencode/opencode.json` directly — both are `/nix/store`
-symlinks managed by Home-Manager via `opencode-flake`.
+Verify each affected host before claiming success. Use PR CI for the full
+flake gate. The remote check recipe requires a revision already on main.

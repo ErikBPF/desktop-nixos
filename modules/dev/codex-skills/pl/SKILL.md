@@ -17,9 +17,10 @@ prepare a requested RFC when ready for human feedback.
 3. Use `$party` for bounded elicitation; preserve disagreement, not false consensus.
 4. Use `$map` for decisions, dependencies, unknowns, risks and next frontier.
    Reuse existing artifacts.
-5. Read [references/bdd-feature.md](references/bdd-feature.md). Write concrete,
-   observable agreed examples in the owning repository's `.feature` contract.
-   Unanswered questions must not become scenarios.
+5. For behavior changes, follow [feature placement](references/bdd-feature.md).
+   For each level, record the owner, definition path and active `.feature` path
+   relative to the owning repo. Write agreed scenarios there. Keep open
+   questions separate and pass paths and scenario titles to `$ip`.
 6. Use `$grill` on unresolved decisions and the final contract; apply accepted
    improvements and update the map. Stop after two critique rounds unless new
    evidence appears. If a capability is unavailable, apply and name its fallback.

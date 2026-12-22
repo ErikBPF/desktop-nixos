@@ -53,7 +53,9 @@ nested review tree.
    changing accepted behavior, backdating tests or inventing certainty.
 6. Rerun bound `.feature` scenarios, focused tests, slice verification commands,
    the relevant suite and repository checks after final edits, using each slice's
-   declared shell and toolchain.
+   declared shell and toolchain. Check placement and confirm discovery of each
+   changed scenario. Verify owner and affected handoff tests actually ran.
+   Flag skipped, missing or duplicated scenarios.
 7. Repeat once only if final validation exposes new evidence. Otherwise stop
    and report the remaining blocker.
 

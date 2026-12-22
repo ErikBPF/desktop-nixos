@@ -68,12 +68,14 @@ test("dispatch uses the backend L2 model and reports idle outcome", async () => 
     assert.deepEqual(child.model, { providerID: "litellm", id: "deepseek-v4.1-flash", variant: "high" });
     assert.equal(child.location.directory, "/project");
     assert.equal(f.prompts[0].sessionID, sessionID);
+    assert.equal(f.prompts[0].text, "Do scoped work");
     assert.notEqual(f.prompts[0].resume, false);
     child.outcome = "failed";
     f.waiters.get(sessionID)();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.notices.length, 1);
     assert.equal(f.notices[0].sessionID, "l1");
+    assert.equal(f.notices[0].delivery, "queue");
     assert.match(f.notices[0].text, /failed/);
     assert.match(f.notices[0].text, /Verified slice result/);
     assert.doesNotMatch(f.notices[0].text, /accepted/);
@@ -105,7 +107,7 @@ test("without an override dispatch fails closed", async () => {
 });
 
 test("malformed model overrides are rejected", async () => {
-  for (const raw of ("missing-slash", "litellm/", "litellm/deepseek#", "a/b#high#extra")) {
+  for (const raw of ["missing-slash", "litellm/", "litellm/deepseek#", "a/b#high#extra"]) {
     await withL2Model(raw, async () => {
       const f = fixture();
       const cleanup = await plugin.setup(f.ctx);
@@ -133,5 +135,26 @@ test("only invoking L1 can dispatch or inspect its associated L2 sessions", asyn
     const status = await f.tools.get("slice_status").execute({ sessionID }, caller);
     assert.equal(JSON.parse(status.content).sessionID, sessionID);
     await cleanup();
+  });
+});
+
+test("L1 can recover an uncertain dispatch by ID without starting a second job", async () => {
+  await withL2Model("work/deepseek-v4.1-flash", async () => {
+    const f = fixture();
+    f.ctx.session.prompt = async () => { throw new Error("lost acknowledgement"); };
+    const disconnect = await plugin.setup(f.ctx);
+    const result = await f.tools.get("dispatch_slice").execute({ title: "Retry", task: "work" }, caller);
+    const { sessionID, outcome } = JSON.parse(result.content);
+    assert.match(outcome, /uncertain/);
+    await disconnect();
+
+    const reconnect = await plugin.setup(f.ctx);
+    f.sessions.get(sessionID).outcome = "idle";
+    const status = await f.tools.get("slice_status").execute({ sessionID }, caller);
+    assert.deepEqual(JSON.parse(status.content), {
+      sessionID, outcome: "idle", report: "Verified slice result",
+    });
+    assert.equal(f.sessions.size, 2);
+    await reconnect();
   });
 });
