@@ -272,7 +272,6 @@ verify-kepler-after-esp-migration:
       done
       for unit in \
         podman-compose-infra.service \
-        podman-compose-buzz.service \
         podman-compose-monitoring.service \
         podman-compose-sync.service \
         podman-compose-security.service \

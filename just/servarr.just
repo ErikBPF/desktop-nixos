@@ -107,7 +107,7 @@ servarr-rollout-status target commit="":
     export XDG_RUNTIME_DIR="/run/user/$(id -u)"
     systemctl --user is-active servarr-pull.service >/dev/null || die "servarr-pull inactive"
     case "$target" in
-      kepler) stacks=(infra buzz monitoring sync security) ;;
+      kepler) stacks=(infra monitoring sync security) ;;
       orion) stacks=(shared monitoring sync) ;;
       voyager) stacks=(offsite) ;;
       *) die "host outside exact-pin rollout" ;;
@@ -132,7 +132,7 @@ servarr-rollout-status target commit="":
         ')"
         container_key="$(jq -r '.name + "/" + .state' <<<"$record")"
         case "$container_key" in
-          */running/healthy/0|*/running/none/0|buzz-minio-init/exited/none/0|restic-rest-init/exited/none/0) ;;
+          */running/healthy/0|*/running/none/0|restic-rest-init/exited/none/0) ;;
           *) die "rollout container unhealthy" ;;
         esac
         jq -r '.fingerprint | @tsv' <<<"$record" >>"$runtime"

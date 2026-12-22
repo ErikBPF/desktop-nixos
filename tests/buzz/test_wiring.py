@@ -20,10 +20,8 @@ def test_buzz_is_enabled_for_desktops():
     assert 'BUZZ_RELAY_URL = "wss://buzz.homelab.pastelariadev.com";' in module
 
 
-def test_kepler_exposes_buzz_only_on_tailscale():
-    host = (ROOT / "modules/hosts/kepler/default.nix").read_text()
+def test_kepler_closes_retired_buzz_port():
     networking = (ROOT / "modules/hosts/kepler/networking.nix").read_text()
-    compose = (ROOT / "modules/hosts/kepler/compose.nix").read_text()
 
     match = re.search(
         r"firewall\.interfaces\.tailscale0\.allowedTCPPorts = \[([^\]]*)\];",
@@ -31,9 +29,25 @@ def test_kepler_exposes_buzz_only_on_tailscale():
     )
     assert match is not None
     ports = set(match.group(1).split())
-    assert {"9187", "3000", "8085", "8087"} <= ports
+    assert {"9187", "8085", "8087"} <= ports
     assert "interfaces.wt0" not in networking
-    assert '"buzz"' in compose
+    assert "3000" not in ports
+
+
+def test_kepler_does_not_start_retired_buzz_stack():
+    compose = (ROOT / "modules/hosts/kepler/compose.nix").read_text()
+    assert '"buzz"' not in compose
+    assert '"infra"' in compose and '"sync"' in compose
+
+
+def test_kepler_verification_excludes_only_the_retired_stack():
+    rollout = (ROOT / "just/servarr.just").read_text()
+    recovery = (ROOT / "just/kepler.just").read_text()
+    assert "buzz" not in rollout
+    assert "podman-compose-buzz.service" not in recovery
+    for stack in ("infra", "monitoring", "security", "sync"):
+        assert stack in rollout.split("kepler) stacks=(", 1)[1].split(")", 1)[0].split()
+        assert f"podman-compose-{stack}.service" in recovery
 
 
 def test_kepler_retires_buzz_scrape_but_keeps_postgres():

@@ -29,14 +29,12 @@ Feature: Kepler returns safely after a cold restart
     Examples:
       | stack       | available storage | result  |
       | infra       | /fast and /bulk    | started |
-      | buzz        | /fast and /bulk    | started |
       | monitoring  | neither pool       | started |
       | sync        | /fast and /bulk    | started |
       | security    | /fast              | started |
       | whisper-gpu | /fast              | started |
       | qwen4b-gpu  | /fast              | started |
       | infra       | /fast only         | blocked |
-      | buzz        | /bulk only         | blocked |
       | sync        | neither pool       | blocked |
       | security    | neither pool       | blocked |
       | whisper-gpu | neither pool       | blocked |
@@ -113,7 +111,6 @@ Feature: Kepler returns safely after a cold restart
     Given every Kepler bind mount and named volume is inventoried
     When cold-restart resilience is accepted
     Then each state owner is classified as rebuildable, accepted-loss, or restore-tested
-    And local and offsite Buzz restore evidence is no more than nine days old
     And reboot survival alone is not accepted as restore proof
 
   Scenario: Repeat verification without mutation
@@ -124,3 +121,9 @@ Feature: Kepler returns safely after a cold restart
 
 # Contract only: unautomated until scenarios are bound to runnable checks and
 # observed failing before implementation.
+
+  Scenario: Retired Buzz relay stays out of startup and verification
+    Given Servarr no longer ships the Kepler Buzz relay
+    When Kepler starts and its rollout is verified
+    Then no Buzz Compose service is required
+    And the remaining infrastructure, monitoring, security and sync stacks are checked
