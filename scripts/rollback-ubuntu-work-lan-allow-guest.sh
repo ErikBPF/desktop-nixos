@@ -46,7 +46,13 @@ tagged_handles() {
   else
     legacy="ip daddr $LAN accept"
   fi
-  printf '%s\n' "$output" | awk -v needle="$legacy $TAG" 'index($0, needle) {print $NF}'
+  printf '%s\n' "$output" | awk -v needle="$legacy $TAG" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == needle) print $NF
+    }'
 }
 
 legacy_grants() {

@@ -51,8 +51,16 @@ rule_for() {
 }
 
 has_tagged_grant() {
-  local chain="$1" output="$2"
-  printf '%s\n' "$output" | grep -F "$(rule_for "$chain") $TAG" >/dev/null
+  local chain="$1" output="$2" want
+  want="$(rule_for "$chain") $TAG"
+  printf '%s\n' "$output" | awk -v want="$want" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == want) found=1
+    }
+    END {exit !found}'
 }
 
 legacy_handles() {

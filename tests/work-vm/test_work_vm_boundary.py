@@ -244,6 +244,17 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
     assert "FIB table does not exist" in deploy
     assert "route_has_desired_owned" in deploy
     assert "route_has_proto" in deploy
+    assert "has_tagged_grant" in deploy
+    assert "tagged_grant_present" in deploy
+    assert "if (line == want) found=1" in deploy
+    assert "if [[ \"$preflight_route\" == \"conflict\" ]]" in deploy
+    assert deploy.index("if [[ \"$preflight_route\" == \"conflict\" ]]") < deploy.index(
+        "systemctl enable --now ubuntu-work-lan-allow.service"
+    )
+    assert deploy.index("if [[ \"$preflight_route\" == \"conflict\" ]]") < deploy.index(
+        "sudo tee /usr/local/sbin/ubuntu-work-lan-allow"
+    )
+    assert "WARP table 65743 route conflict before activation; refusing deploy" in deploy
     assert "WARP table 65743 route invalid" in deploy
     assert 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
     assert 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
@@ -268,6 +279,7 @@ def test_ubuntu_work_guest_migrates_legacy_lan_access_explicitly():
     assert "ambiguous or foreign route exists for $LAN; refusing migration" in script
     assert "legacy untagged WARP $chain grant remains" in script
     assert 'if (line == legacy) print $NF' in script
+    assert "if (line == want) found=1" in script
     assert "migrate-ubuntu-work-lan-allow:" in justfile
     assert "scripts/migrate-ubuntu-work-lan-allow.sh" in justfile
 
@@ -333,9 +345,15 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert 'if [[ "${BASH_SOURCE[0]:-$0}" == "${0}" ]]' in script
 
     tagged = subprocess.run(
-        ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',
-         "index($0, needle) {print $NF}"],
+        ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"', r'''
+          {
+            line=$0
+            sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+            if (line == needle) print $NF
+          }'''],
         input='\t\tiifname "enp1s0" ip saddr 192.168.4.0/24 accept # handle 12\n'
+              '\t\ttcp dport 443 ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow" # handle 55\n'
               '\t\tip saddr 192.168.4.0/24 accept # handle 7\n'
               '\t\tip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow" # handle 69\n',
         text=True,

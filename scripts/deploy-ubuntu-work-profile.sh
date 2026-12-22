@@ -89,6 +89,32 @@ route_state() {
       else if (!ok) print "missing"
     }'
 }
+has_tagged_grant() {
+  local chain="$1" output="$2" want
+  if [[ "$chain" == "input" ]]; then
+    want='ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"'
+  else
+    want='ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"'
+  fi
+  printf '%s\n' "$output" | awk -v want="$want" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == want) found=1
+    }
+    END {exit !found}'
+}
+tagged_grant_present() {
+  local chain="$1" output
+  output="$(sudo /usr/sbin/nft -a list chain inet cloudflare-warp "$chain" 2>/dev/null)" || return 1
+  has_tagged_grant "$chain" "$output"
+}
+preflight_route="$(route_state)"
+if [[ "$preflight_route" == "conflict" ]]; then
+  echo ":: WARP table 65743 route conflict before activation; refusing deploy" >&2
+  exit 1
+fi
 sudo tee /usr/local/sbin/ubuntu-work-lan-allow >/dev/null <<'SCRIPT'
 #!/bin/sh
 set -eu
@@ -126,6 +152,23 @@ route_has_proto() {
     END {exit !found}'
 }
 
+has_tagged_rule() {
+  chain="$1"
+  if [ "$chain" = input ]; then
+    want="ip saddr $LAN accept $TAG"
+  else
+    want="ip daddr $LAN accept $TAG"
+  fi
+  "$NFT" -a list chain inet cloudflare-warp "$chain" 2>/dev/null | awk -v want="$want" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == want) found=1
+    }
+    END {exit !found}'
+}
+
 while :; do
   routes="$("$IP" route show table "$TABLE" | awk -v lan="$LAN" '$1 == lan')"
   if [ -z "$routes" ]; then
@@ -137,10 +180,10 @@ while :; do
   fi
 
   if "$NFT" list chain inet cloudflare-warp input >/dev/null 2>&1; then
-    if ! "$NFT" list chain inet cloudflare-warp input | grep -F "ip saddr $LAN accept $TAG" >/dev/null; then
+    if ! has_tagged_rule input; then
       "$NFT" insert rule inet cloudflare-warp input ip saddr "$LAN" accept comment "ubuntu-work-lan-allow" || true
     fi
-    if ! "$NFT" list chain inet cloudflare-warp output | grep -F "ip daddr $LAN accept $TAG" >/dev/null; then
+    if ! has_tagged_rule output; then
       "$NFT" insert rule inet cloudflare-warp output ip daddr "$LAN" accept comment "ubuntu-work-lan-allow" || true
     fi
   fi
@@ -185,8 +228,7 @@ if [ "$route_ready" -ne 1 ]; then
 fi
 nft_verified=0
 for _ in $(seq 1 20); do
-  if sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null &&
-    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null; then
+  if tagged_grant_present input && tagged_grant_present output; then
     nft_verified=1
     break
   fi
@@ -204,8 +246,14 @@ if [ "$nft_verified" -ne 1 ]; then
       ;;
     *)
       printf '%s\n' "$warp_status" >&2
-      sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
-      sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
+      if ! tagged_grant_present input; then
+        echo ":: tagged WARP input grant for 192.168.4.0/24 is missing" >&2
+        exit 1
+      fi
+      if ! tagged_grant_present output; then
+        echo ":: tagged WARP output grant for 192.168.4.0/24 is missing" >&2
+        exit 1
+      fi
       ;;
   esac
 fi
