@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Run before reverting the Ubuntu work LAN-allow change. Remove the guest
-# helper, owned route, and firewall grants, then verify normal WARP policy.
+# helper, owned route, and tagged firewall grants, then verify normal WARP policy.
 target="${UBUNTU_WORK_SSH_TARGET:-erik@192.168.122.74}"
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10)
 
@@ -10,6 +10,8 @@ ssh "${ssh_options[@]}" "$target" 'bash -s' <<'REMOTE'
 set -euo pipefail
 LAN=192.168.4.0/24
 PROTO=197
+DEV=enp1s0
+GW=192.168.122.1
 TAG='comment "ubuntu-work-lan-allow"'
 
 nft_chain_output() {
@@ -38,19 +40,29 @@ ip_table_output() {
   return 1
 }
 
-grant_handles() {
+tagged_handles() {
   local chain="$1" output="$2" legacy
   if [[ "$chain" == "input" ]]; then
     legacy="ip saddr $LAN accept"
   else
     legacy="ip daddr $LAN accept"
   fi
-  printf '%s\n' "$output" | awk -v needle="$legacy $TAG" -v legacy="$legacy" '
+  printf '%s\n' "$output" | awk -v needle="$legacy $TAG" 'index($0, needle) {print $NF}'
+}
+
+legacy_grants() {
+  local chain="$1" output="$2" legacy
+  if [[ "$chain" == "input" ]]; then
+    legacy="ip saddr $LAN accept"
+  else
+    legacy="ip daddr $LAN accept"
+  fi
+  printf '%s\n' "$output" | awk -v legacy="$legacy" '
     {
       line=$0
       sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-      if (index($0, needle) || line == legacy) print $NF
+      if (line == legacy) print $NF
     }'
 }
 
@@ -63,7 +75,7 @@ for chain in input output; do
   if ! output="$(nft_chain_output "$chain")"; then
     exit 1
   fi
-  handles="$(grant_handles "$chain" "$output")"
+  handles="$(tagged_handles "$chain" "$output")"
   for handle in $handles; do
     sudo /usr/sbin/nft delete rule inet cloudflare-warp "$chain" handle "$handle" || true
   done
@@ -82,17 +94,33 @@ fi
 if ! route_output="$(ip_table_output)"; then
   exit 1
 fi
-if printf '%s\n' "$route_output" | awk -v lan="$LAN" -v proto="proto $PROTO" '$1 == lan && index($0, proto) {found=1} END {exit !found}'; then
+route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v path="via $GW dev $DEV" -v proto="proto $PROTO" '
+  $1 == lan {
+    if (index($0, path) && index($0, proto)) owned=1
+    else if (index($0, path)) ambiguous=1
+  }
+  END {
+    if (owned) print "owned"
+    else if (ambiguous) print "ambiguous"
+  }')"
+if [[ "$route_state" == "owned" ]]; then
   echo "rollback: helper route for 192.168.4.0/24 is still present" >&2
+  exit 1
+fi
+if [[ "$route_state" == "ambiguous" ]]; then
+  echo "rollback: unmarked legacy route for 192.168.4.0/24 is still present" >&2
   exit 1
 fi
 for chain in input output; do
   if ! chain_output="$(nft_chain_output "$chain")"; then
     exit 1
   fi
-  remaining="$(grant_handles "$chain" "$chain_output")"
-  if [[ -n "$remaining" ]]; then
+  if [[ -n "$(tagged_handles "$chain" "$chain_output")" ]]; then
     echo "rollback: WARP $chain grant for 192.168.4.0/24 is still present" >&2
+    exit 1
+  fi
+  if [[ -n "$(legacy_grants "$chain" "$chain_output")" ]]; then
+    echo "rollback: legacy untagged WARP $chain grant remains; clean up explicitly before rollback" >&2
     exit 1
   fi
 done

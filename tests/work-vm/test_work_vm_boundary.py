@@ -234,18 +234,34 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
     assert 'route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"' in deploy
     assert 'ip saddr "$LAN" accept' in deploy
     assert 'ip daddr "$LAN" accept' in deploy
-    assert 'remove_legacy_rules input "ip saddr $LAN accept"' in deploy
-    assert 'remove_legacy_rules output "ip daddr $LAN accept"' in deploy
     assert "systemctl enable --now ubuntu-work-lan-allow.service" in deploy
     assert 'TAG=\'comment "ubuntu-work-lan-allow"\'' in deploy
     assert 'comment "ubuntu-work-lan-allow"' in deploy
-    assert '$1 == lan {found=1} END {exit !found}' in deploy
+    assert 'path="via 192.168.122.1 dev enp1s0"' in deploy
+    assert 'if (index($0, path)) ok=1' in deploy
+    assert 'else conflict=1' in deploy
+    assert "WARP table 65743 route invalid" in deploy
     assert 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
     assert 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
-    assert "legacy untagged WARP input grant remains" in deploy
-    assert "legacy untagged WARP output grant remains" in deploy
     assert "Status update: (Disconnected|Unable)" in deploy
     assert "deferred 192.168.4.0/24 nft rule checks" in deploy
+
+
+def test_ubuntu_work_guest_migrates_legacy_lan_access_explicitly():
+    path = Path("scripts/migrate-ubuntu-work-lan-allow.sh")
+    justfile = read("justfile")
+
+    assert path.exists()
+    assert path.stat().st_mode & 0o111
+    script = path.read_text()
+    assert "tagged WARP grants missing; deploy ubuntu-work-profile before migrating" in script
+    assert 'ip route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"' in script
+    assert 'ip route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"' in script
+    assert "conflicting foreign route exists for $LAN; refusing migration" in script
+    assert "legacy untagged WARP $chain grant remains" in script
+    assert 'if (line == legacy) print $NF' in script
+    assert "migrate-ubuntu-work-lan-allow:" in justfile
+    assert "scripts/migrate-ubuntu-work-lan-allow.sh" in justfile
 
 
 def test_ubuntu_work_guest_lan_exception_has_rollback():
@@ -268,23 +284,19 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "ip_table_output" in script
     assert "FIB table does not exist" in script
     assert '"No such file or directory"' in script
-    assert "grant_handles" in script
-    assert 'index($0, needle) || line == legacy' in script
-    assert 'sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)' in script
+    assert "tagged_handles" in script
+    assert "legacy_grants" in script
+    assert 'if (line == legacy) print $NF' in script
     assert "helper route for 192.168.4.0/24 is still present" in script
+    assert "unmarked legacy route for 192.168.4.0/24 is still present" in script
     assert 'echo "rollback: WARP $chain grant for 192.168.4.0/24 is still present" >&2' in script
+    assert "legacy untagged WARP $chain grant remains" in script
     assert "rollback-ubuntu-work-lan-allow:" in justfile
     assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
 
-    program = r'''{
-      line=$0
-      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-      if (index($0, needle) || line == legacy) print $NF
-    }'''
-    extracted = subprocess.run(
+    tagged = subprocess.run(
         ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',
-         "-v", "legacy=ip saddr 192.168.4.0/24 accept", program],
+         "index($0, needle) {print $NF}"],
         input='\t\tiifname "enp1s0" ip saddr 192.168.4.0/24 accept # handle 12\n'
               '\t\tip saddr 192.168.4.0/24 accept # handle 7\n'
               '\t\tip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow" # handle 69\n',
@@ -292,7 +304,23 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
         capture_output=True,
         check=True,
     )
-    assert extracted.stdout.split() == ["7", "69"]
+    assert tagged.stdout.split() == ["69"]
+    legacy = subprocess.run(
+        ["awk", "-v", "legacy=ip saddr 192.168.4.0/24 accept", r'''
+          {
+            line=$0
+            sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+            if (line == legacy) print $NF
+          }'''],
+        input='\t\tiifname "enp1s0" ip saddr 192.168.4.0/24 accept # handle 12\n'
+              '\t\tip saddr 192.168.4.0/24 accept # handle 7\n'
+              '\t\tip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow" # handle 69\n',
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert legacy.stdout.split() == ["7"]
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():

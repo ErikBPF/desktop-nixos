@@ -1,6 +1,9 @@
 deploy-ubuntu-work-profile:
     ./scripts/deploy-ubuntu-work-profile.sh
 
+migrate-ubuntu-work-lan-allow:
+    ./scripts/migrate-ubuntu-work-lan-allow.sh
+
 rollback-ubuntu-work-lan-allow:
     ./scripts/rollback-ubuntu-work-lan-allow.sh
 
