@@ -16,7 +16,15 @@ sudo /usr/sbin/ip route del 192.168.4.0/24 via 192.168.122.1 dev enp1s0 table 65
 for spec in "input:ip saddr 192.168.4.0/24 accept" "output:ip daddr 192.168.4.0/24 accept"; do
   chain="${spec%%:*}"
   match="${spec#*:}"
-  handles="$(sudo /usr/sbin/nft -a list chain inet cloudflare-warp "$chain" 2>/dev/null | awk -v match="$match" 'index($0, match) {print $NF}')"
+  if output="$(sudo /usr/sbin/nft -a list chain inet cloudflare-warp "$chain" 2>&1)"; then
+    :
+  elif [[ "$output" == *"No such file or directory"* ]]; then
+    continue
+  else
+    printf '%s\n' "$output" >&2
+    exit 1
+  fi
+  handles="$(printf '%s\n' "$output" | awk -v needle="$match" 'index($0, needle) {print $NF}')"
   for handle in $handles; do
     sudo /usr/sbin/nft delete rule inet cloudflare-warp "$chain" handle "$handle" || true
   done

@@ -244,6 +244,8 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
 
 
 def test_ubuntu_work_guest_lan_exception_has_rollback():
+    import subprocess
+
     path = Path("scripts/rollback-ubuntu-work-lan-allow.sh")
     justfile = read("justfile")
 
@@ -255,10 +257,23 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow" in script
     assert "ip route del 192.168.4.0/24 via 192.168.122.1 dev enp1s0 table 65743" in script
     assert "nft delete rule inet cloudflare-warp" in script
+    assert 'elif [[ "$output" == *"No such file or directory"* ]]; then' in script
+    assert "-v needle=\"$match\"" in script
+    assert "index($0, needle)" in script
     assert 'echo "rollback: WARP input grant for 192.168.4.0/24 is still present" >&2' in script
     assert 'echo "rollback: WARP output grant for 192.168.4.0/24 is still present" >&2' in script
     assert "rollback-ubuntu-work-lan-allow:" in justfile
     assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
+
+    extracted = subprocess.run(
+        ["awk", "-v", "needle=ip saddr 192.168.4.0/24 accept",
+         "index($0, needle) {print $NF}"],
+        input="\t\tip saddr 192.168.4.0/24 accept # handle 69\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert extracted.stdout.strip() == "69"
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():
