@@ -50,3 +50,28 @@ See the [contract](test-contract.md) and [rollout](rollout.md).
 To recover, return to ordinary Cargo, stop the isolated daemon and revert
 host enrollment before withdrawing distributed network access. The existing
 WebDAV service and Nix builders remain independent.
+
+## Shared cache rollout, 2026-12-21
+
+The approved ACL plan from homelab-iac #233 changed one resource. The
+post-apply plan was clean. Kepler generation 178 remains staged for the next
+maintenance boot. Endeavour activated generation 251. Challenger was offline.
+
+A real Cargo build against Orion exposed a second failure after the WebDAV
+protocol fix. The first project saw two cache write errors. The nginx journal
+reported a read-only filesystem, even though nginx owned the cache directory.
+The service mount namespace confirmed that ProtectSystem=strict covered the
+path. The new module test failed with an empty ReadWritePaths list.
+
+Orion generation 82 grants nginx write access to the shared cache directory
+and retains strict protection. The test now passes, as do the 38 HTTP checks,
+six Python tests and two launcher tests. The dry activation showed an nginx
+and Home Manager restart with no kernel change. The live service namespace
+now mounts the directory read-write. Two disposable offline Cargo projects
+using the staged Kepler settings produced two misses, then a shared dependency
+hit and one miss after restarting the client daemon, with zero cache errors.
+This verifies the shared cache independently of worker enrollment.
+
+To recover from a cache service regression, revert the directory exception
+through the Orion deployment path and bypass the wrapper until writes work.
+Keep the existing cache objects.

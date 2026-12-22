@@ -31,6 +31,8 @@ def cache_config(module=None, fleet=None):
       in {
         extra = leaf.config.services.nginx.virtualHosts.sccache-cache.locations."/".extraConfig;
         listen = leaf.config.services.nginx.virtualHosts.sccache-cache.listen;
+        root = leaf.config.services.nginx.virtualHosts.sccache-cache.locations."/".root;
+        writable = leaf.config.systemd.services.nginx.serviceConfig.ReadWritePaths or [];
         ports = leaf.config.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
       }
     """ % (json.dumps(json.dumps(fleet)), json.dumps(str(module)))
@@ -47,6 +49,9 @@ class CacheWriterContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.config = cache_config()
+
+    def test_nginx_can_write_only_the_cache_root_for_webdav(self):
+        self.assertEqual(self.config["writable"], [self.config["root"]])
 
     def test_only_accepted_remote_writers_can_mutate(self):
         block = re.search(r"limit_except\s+GET\s*\{([^}]*)\}", self.config["extra"])
