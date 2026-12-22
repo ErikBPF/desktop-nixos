@@ -207,3 +207,7 @@ if [ "$nft_verified" -ne 1 ]; then
 fi
 systemctl is-active --quiet ubuntu-work-lan-allow.service
 REMOTE
+
+ssh "${ssh_options[@]}" "$target" \
+  'sudo install -m 0755 /dev/stdin /usr/local/sbin/ubuntu-work-rollback-lan-allow' \
+  < "$repo_root/scripts/rollback-ubuntu-work-lan-allow-guest.sh"

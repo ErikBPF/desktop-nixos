@@ -273,17 +273,29 @@ def test_ubuntu_work_guest_migrates_legacy_lan_access_explicitly():
 
 
 def test_ubuntu_work_guest_lan_exception_has_rollback():
+    import os
+    import shutil
     import subprocess
+    import tempfile
 
-    path = Path("scripts/rollback-ubuntu-work-lan-allow.sh")
+    wrapper_path = Path("scripts/rollback-ubuntu-work-lan-allow.sh")
+    guest_path = Path("scripts/rollback-ubuntu-work-lan-allow-guest.sh")
+    path = guest_path
     justfile = read("justfile")
 
+    assert wrapper_path.exists()
+    assert wrapper_path.stat().st_mode & 0o111
+    wrapper = wrapper_path.read_text()
+    assert 'script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"' in wrapper
+    assert 'rollback-ubuntu-work-lan-allow-guest.sh' in wrapper
     assert path.exists()
     assert path.stat().st_mode & 0o111
     script = path.read_text()
     assert "ubuntu-work-lan-allow.service" in script
     assert "systemctl disable --now ubuntu-work-lan-allow.service" in script
     assert "rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow" in script
+    assert "test ! -e /usr/local/sbin/ubuntu-work-rollback-lan-allow" in script
+    assert "ubuntu-work-rollback-lan-allow" in read("scripts/deploy-ubuntu-work-profile.sh")
     assert "PROTO=197" in script
     assert 'ip route del "$LAN" proto "$PROTO" table 65743' in script
     assert "nft delete rule inet cloudflare-warp" in script
@@ -303,11 +315,14 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "legacy untagged WARP $chain grant remains" in script
     assert "rollback-ubuntu-work-lan-allow:" in justfile
     assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
-    assert 'client_ip="${SSH_CONNECTION%% *}"' in script
-    assert '[[ "$client_ip" == 192.168.4.* ]]' in script
+    assert 'client_ip="$(ssh_client_ip)"' in script
+    assert 'local ssh_connection="${SSH_CONNECTION:-}"' in script
+    assert 'if [[ "$client_ip" == 192.168.4.* ]]' not in script
+    assert 'if [[ "$client_ip" != 192.168.4.* ]]' in script
     assert "refusing LAN-sourced SSH ($client_ip) while WARP is connected" in script
     assert "while the WARP firewall is loaded; use an independent management path" in script
     assert "ubuntu-work-console" in script
+    assert 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]' in script
 
     tagged = subprocess.run(
         ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',
@@ -336,6 +351,32 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
         check=True,
     )
     assert legacy.stdout.split() == ["7"]
+
+    bash = shutil.which("bash")
+    console = subprocess.run(
+        [bash, "-c", f'source "{guest_path}"; unset SSH_CONNECTION; guard_ssh_source'],
+        text=True,
+        capture_output=True,
+    )
+    assert console.returncode == 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_dir = Path(tmp)
+        fake_warp = bin_dir / "warp-cli"
+        fake_warp.write_text("#!/bin/sh\necho 'Status update: Connected'\n")
+        fake_warp.chmod(0o755)
+        connected = subprocess.run(
+            [bash, "-c", f'source "{guest_path}"; guard_ssh_source'],
+            text=True,
+            capture_output=True,
+            env=dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                SSH_CONNECTION="192.168.4.1 50000 192.168.122.74 22",
+            ),
+        )
+        assert connected.returncode != 0
+        assert "refusing LAN-sourced SSH" in connected.stderr
 
 
 def test_ubuntu_work_warp_connect_is_scoped_to_the_vm():
