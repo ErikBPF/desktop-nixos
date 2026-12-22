@@ -64,6 +64,7 @@ LAN=192.168.4.0/24
 TABLE=65743
 DEV=enp1s0
 GW=192.168.122.1
+TAG='comment "ubuntu-work-lan-allow"'
 NFT=/usr/sbin/nft
 IP=/usr/sbin/ip
 
@@ -73,11 +74,11 @@ while :; do
   fi
 
   if "$NFT" list chain inet cloudflare-warp input >/dev/null 2>&1; then
-    if ! "$NFT" list chain inet cloudflare-warp input | grep -F "ip saddr $LAN accept" >/dev/null; then
-      "$NFT" insert rule inet cloudflare-warp input ip saddr "$LAN" accept || true
+    if ! "$NFT" list chain inet cloudflare-warp input | grep -F "ip saddr $LAN accept $TAG" >/dev/null; then
+      "$NFT" insert rule inet cloudflare-warp input ip saddr "$LAN" accept comment "ubuntu-work-lan-allow" || true
     fi
-    if ! "$NFT" list chain inet cloudflare-warp output | grep -F "ip daddr $LAN accept" >/dev/null; then
-      "$NFT" insert rule inet cloudflare-warp output ip daddr "$LAN" accept || true
+    if ! "$NFT" list chain inet cloudflare-warp output | grep -F "ip daddr $LAN accept $TAG" >/dev/null; then
+      "$NFT" insert rule inet cloudflare-warp output ip daddr "$LAN" accept comment "ubuntu-work-lan-allow" || true
     fi
   fi
 
@@ -110,8 +111,8 @@ done
 sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null
 nft_verified=0
 for _ in $(seq 1 20); do
-  if sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null &&
-    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null; then
+  if sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null &&
+    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null; then
     nft_verified=1
     break
   fi
@@ -129,8 +130,8 @@ if [ "$nft_verified" -ne 1 ]; then
       ;;
     *)
       printf '%s\n' "$warp_status" >&2
-      sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept" >/dev/null
-      sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept" >/dev/null
+      sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
+      sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
       ;;
   esac
 fi

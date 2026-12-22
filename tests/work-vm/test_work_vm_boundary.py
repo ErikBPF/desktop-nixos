@@ -234,11 +234,11 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
     assert 'ip saddr "$LAN" accept' in deploy
     assert 'ip daddr "$LAN" accept' in deploy
     assert "systemctl enable --now ubuntu-work-lan-allow.service" in deploy
+    assert 'TAG=\'comment "ubuntu-work-lan-allow"\'' in deploy
+    assert 'comment "ubuntu-work-lan-allow"' in deploy
     assert "192.168.4.0/24 via 192.168.122.1 dev enp1s0" in deploy
-    assert "ip saddr 192.168.4.0/24 accept" in deploy
-    assert "ip daddr 192.168.4.0/24 accept" in deploy
-    assert 'nft list chain inet cloudflare-warp input 2>/dev/null | grep -F "ip saddr 192.168.4.0/24 accept"' in deploy
-    assert 'nft list chain inet cloudflare-warp output 2>/dev/null | grep -F "ip daddr 192.168.4.0/24 accept"' in deploy
+    assert 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
+    assert 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
     assert "Status update: (Disconnected|Unable)" in deploy
     assert "deferred 192.168.4.0/24 nft rule checks" in deploy
 
@@ -257,18 +257,22 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow" in script
     assert "ip route del 192.168.4.0/24 via 192.168.122.1 dev enp1s0 table 65743" in script
     assert "nft delete rule inet cloudflare-warp" in script
-    assert 'elif [[ "$output" == *"No such file or directory"* ]]; then' in script
+    assert 'TAG=\'comment "ubuntu-work-lan-allow"\'' in script
+    assert "nft_chain_output" in script
+    assert "ip_table_output" in script
+    assert "FIB table does not exist" in script
+    assert '"No such file or directory"' in script
     assert "-v needle=\"$match\"" in script
     assert "index($0, needle)" in script
-    assert 'echo "rollback: WARP input grant for 192.168.4.0/24 is still present" >&2' in script
-    assert 'echo "rollback: WARP output grant for 192.168.4.0/24 is still present" >&2' in script
+    assert 'echo "rollback: WARP $chain grant for 192.168.4.0/24 is still present" >&2' in script
     assert "rollback-ubuntu-work-lan-allow:" in justfile
     assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
 
     extracted = subprocess.run(
-        ["awk", "-v", "needle=ip saddr 192.168.4.0/24 accept",
+        ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',
          "index($0, needle) {print $NF}"],
-        input="\t\tip saddr 192.168.4.0/24 accept # handle 69\n",
+        input='\t\tiifname "enp1s0" ip saddr 192.168.4.0/24 accept # handle 12\n'
+              '\t\tip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow" # handle 69\n',
         text=True,
         capture_output=True,
         check=True,
