@@ -56,6 +56,17 @@ ssh "${ssh_options[@]}" "$target" '
 # Re-apply the 192.168.4.0/24 grant and route replies outside the WARP table.
 ssh "${ssh_options[@]}" "$target" 'bash -s' <<'REMOTE'
 set -euo pipefail
+has_legacy_grant() {
+  local chain="$1" legacy="$2"
+  sudo /usr/sbin/nft -a list chain inet cloudflare-warp "$chain" 2>/dev/null | awk -v legacy="$legacy" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == legacy) found=1
+    }
+    END {exit !found}'
+}
 sudo tee /usr/local/sbin/ubuntu-work-lan-allow >/dev/null <<'SCRIPT'
 #!/bin/sh
 set -eu
@@ -64,13 +75,31 @@ LAN=192.168.4.0/24
 TABLE=65743
 DEV=enp1s0
 GW=192.168.122.1
+PROTO=197
 TAG='comment "ubuntu-work-lan-allow"'
 NFT=/usr/sbin/nft
 IP=/usr/sbin/ip
 
+remove_legacy_rules() {
+  chain="$1"
+  legacy="$2"
+  output="$("$NFT" -a list chain inet cloudflare-warp "$chain" 2>/dev/null || true)"
+  [ -n "$output" ] || return 0
+  handles="$(printf '%s\n' "$output" | awk -v legacy="$legacy" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (line == legacy) print $NF
+    }')"
+  for handle in $handles; do
+    "$NFT" delete rule inet cloudflare-warp "$chain" handle "$handle" || true
+  done
+}
+
 while :; do
-  if ! "$IP" route show table "$TABLE" | grep -F "$LAN via $GW dev $DEV" >/dev/null; then
-    "$IP" route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE" || true
+  if ! "$IP" route show table "$TABLE" | awk -v lan="$LAN" '$1 == lan {found=1} END {exit !found}'; then
+    "$IP" route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO" || true
   fi
 
   if "$NFT" list chain inet cloudflare-warp input >/dev/null 2>&1; then
@@ -80,6 +109,8 @@ while :; do
     if ! "$NFT" list chain inet cloudflare-warp output | grep -F "ip daddr $LAN accept $TAG" >/dev/null; then
       "$NFT" insert rule inet cloudflare-warp output ip daddr "$LAN" accept comment "ubuntu-work-lan-allow" || true
     fi
+    remove_legacy_rules input "ip saddr $LAN accept"
+    remove_legacy_rules output "ip daddr $LAN accept"
   fi
 
   sleep 2
@@ -103,16 +134,18 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now ubuntu-work-lan-allow.service
 sudo systemctl restart ubuntu-work-lan-allow.service
 for _ in $(seq 1 20); do
-  if sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null; then
+  if sudo /usr/sbin/ip route show table 65743 | awk -v lan="192.168.4.0/24" '$1 == lan {found=1} END {exit !found}'; then
     break
   fi
   sleep 0.5
 done
-sudo /usr/sbin/ip route show table 65743 | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null
+sudo /usr/sbin/ip route show table 65743 | awk -v lan="192.168.4.0/24" '$1 == lan {found=1} END {exit !found}'
 nft_verified=0
 for _ in $(seq 1 20); do
   if sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null &&
-    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null; then
+    sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null &&
+    ! has_legacy_grant input 'ip saddr 192.168.4.0/24 accept' &&
+    ! has_legacy_grant output 'ip daddr 192.168.4.0/24 accept'; then
     nft_verified=1
     break
   fi
@@ -132,6 +165,14 @@ if [ "$nft_verified" -ne 1 ]; then
       printf '%s\n' "$warp_status" >&2
       sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>/dev/null | grep -F 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
       sudo /usr/sbin/nft list chain inet cloudflare-warp output 2>/dev/null | grep -F 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' >/dev/null
+      if has_legacy_grant input 'ip saddr 192.168.4.0/24 accept'; then
+        echo ":: legacy untagged WARP input grant remains" >&2
+        exit 1
+      fi
+      if has_legacy_grant output 'ip daddr 192.168.4.0/24 accept'; then
+        echo ":: legacy untagged WARP output grant remains" >&2
+        exit 1
+      fi
       ;;
   esac
 fi

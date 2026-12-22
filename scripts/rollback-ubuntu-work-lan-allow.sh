@@ -2,13 +2,14 @@
 set -euo pipefail
 
 # Run before reverting the Ubuntu work LAN-allow change. Remove the guest
-# helper, route override, and firewall grants, then verify normal WARP policy.
+# helper, owned route, and firewall grants, then verify normal WARP policy.
 target="${UBUNTU_WORK_SSH_TARGET:-erik@192.168.122.74}"
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10)
 
 ssh "${ssh_options[@]}" "$target" 'bash -s' <<'REMOTE'
 set -euo pipefail
 LAN=192.168.4.0/24
+PROTO=197
 TAG='comment "ubuntu-work-lan-allow"'
 
 nft_chain_output() {
@@ -37,20 +38,32 @@ ip_table_output() {
   return 1
 }
 
+grant_handles() {
+  local chain="$1" output="$2" legacy
+  if [[ "$chain" == "input" ]]; then
+    legacy="ip saddr $LAN accept"
+  else
+    legacy="ip daddr $LAN accept"
+  fi
+  printf '%s\n' "$output" | awk -v needle="$legacy $TAG" -v legacy="$legacy" '
+    {
+      line=$0
+      sub(/[[:space:]]*# handle [0-9]+[[:space:]]*$/, "", line)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (index($0, needle) || line == legacy) print $NF
+    }'
+}
+
 sudo systemctl disable --now ubuntu-work-lan-allow.service 2>/dev/null || true
 sudo rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow
 sudo systemctl daemon-reload
-sudo /usr/sbin/ip route del 192.168.4.0/24 via 192.168.122.1 dev enp1s0 table 65743 2>/dev/null || true
+sudo /usr/sbin/ip route del "$LAN" proto "$PROTO" table 65743 2>/dev/null || true
 
-for spec in \
-  "input:ip saddr $LAN accept $TAG" \
-  "output:ip daddr $LAN accept $TAG"; do
-  chain="${spec%%:*}"
-  match="${spec#*:}"
+for chain in input output; do
   if ! output="$(nft_chain_output "$chain")"; then
     exit 1
   fi
-  handles="$(printf '%s\n' "$output" | awk -v needle="$match" 'index($0, needle) {print $NF}')"
+  handles="$(grant_handles "$chain" "$output")"
   for handle in $handles; do
     sudo /usr/sbin/nft delete rule inet cloudflare-warp "$chain" handle "$handle" || true
   done
@@ -69,15 +82,16 @@ fi
 if ! route_output="$(ip_table_output)"; then
   exit 1
 fi
-if printf '%s\n' "$route_output" | grep -F "192.168.4.0/24 via 192.168.122.1 dev enp1s0" >/dev/null; then
-  echo "rollback: WARP table route for 192.168.4.0/24 is still present" >&2
+if printf '%s\n' "$route_output" | awk -v lan="$LAN" -v proto="proto $PROTO" '$1 == lan && index($0, proto) {found=1} END {exit !found}'; then
+  echo "rollback: helper route for 192.168.4.0/24 is still present" >&2
   exit 1
 fi
 for chain in input output; do
   if ! chain_output="$(nft_chain_output "$chain")"; then
     exit 1
   fi
-  if printf '%s\n' "$chain_output" | grep -F "$TAG" >/dev/null; then
+  remaining="$(grant_handles "$chain" "$chain_output")"
+  if [[ -n "$remaining" ]]; then
     echo "rollback: WARP $chain grant for 192.168.4.0/24 is still present" >&2
     exit 1
   fi
