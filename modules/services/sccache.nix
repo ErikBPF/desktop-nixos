@@ -2,6 +2,7 @@
   inherit (config) fleet;
   orionTs = fleet.hosts.orion.tailscaleIp;
   cachePort = 4321;
+  cacheDir = "/var/cache/sccache-shared";
   writerRules = builtins.concatStringsSep "\n" (
     map (address: "allow ${address};") [
       fleet.hosts.endeavour.tailscaleIp
@@ -26,7 +27,9 @@ in {
       lib.mkEnableOption "host a shared sccache WebDAV cache on the tailnet";
 
     config = lib.mkIf config.services.sccacheCache.enable {
-      systemd.tmpfiles.rules = ["d /var/cache/sccache-shared 0750 nginx nginx -"];
+      systemd.tmpfiles.rules = ["d ${cacheDir} 0750 nginx nginx -"];
+      # nginx runs with ProtectSystem=strict, even when the directory is nginx-owned.
+      systemd.services.nginx.serviceConfig.ReadWritePaths = [cacheDir];
 
       services.nginx = {
         enable = true;
@@ -43,7 +46,7 @@ in {
             }
           ];
           locations."/" = {
-            root = "/var/cache/sccache-shared";
+            root = cacheDir;
             extraConfig = ''
               client_max_body_size 1024m;
               dav_methods PUT DELETE MKCOL COPY MOVE;
