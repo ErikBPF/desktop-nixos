@@ -46,3 +46,4 @@ def test_work_vm_aliases_jump_through_endeavour_elsewhere():
     assert "ProxyJump endeavour" in text
     assert "Host ubuntu-work-socks" in text
     assert "DynamicForward 127.0.0.1:1080" in text
+    assert "ExitOnForwardFailure yes" in text
