@@ -94,10 +94,19 @@ fi
 if ! route_output="$(ip_table_output)"; then
   exit 1
 fi
-route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v path="via $GW dev $DEV" -v proto="proto $PROTO" '
+route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v gw="$GW" -v dev="$DEV" -v proto="$PROTO" '
   $1 == lan {
-    if (index($0, path) && index($0, proto)) owned=1
-    else if (index($0, path)) ambiguous=1
+    via=devok=hasproto=pt=0
+    for (i = 1; i < NF; i++) {
+      if ($i == "via" && $(i + 1) == gw) via=1
+      if ($i == "dev" && $(i + 1) == dev) devok=1
+      if ($i == "proto") {
+        hasproto=1
+        if ($(i + 1) == proto) pt=1
+      }
+    }
+    if (pt) owned=1
+    else if (!hasproto && via && devok) ambiguous=1
   }
   END {
     if (owned) print "owned"

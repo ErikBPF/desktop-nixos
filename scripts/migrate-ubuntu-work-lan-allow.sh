@@ -67,6 +67,28 @@ legacy_handles() {
     }'
 }
 
+classify_route() {
+  local output="$1" lines count line
+  lines="$(printf '%s\n' "$output" | awk -v lan="$LAN" '$1 == lan')"
+  count="$(printf '%s\n' "$lines" | awk 'NF {n++} END {print n+0}')"
+  if [[ "$count" -eq 0 ]]; then
+    printf 'missing\n'
+    return 0
+  fi
+  if [[ "$count" -ne 1 ]]; then
+    printf 'mixed\n'
+    return 0
+  fi
+  line="$(printf '%s\n' "$lines" | awk '{$1=$1; print}')"
+  if [[ "$line" == "$LAN via $GW dev $DEV proto $PROTO" ]]; then
+    printf 'owned\n'
+  elif [[ "$line" == "$LAN via $GW dev $DEV" ]]; then
+    printf 'legacy\n'
+  else
+    printf 'foreign\n'
+  fi
+}
+
 input_output=""
 output_output=""
 if ! input_output="$(nft_chain_output input)"; then
@@ -82,33 +104,22 @@ fi
 if ! route_output="$(ip_table_output)"; then
   exit 1
 fi
-route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v path="via $GW dev $DEV" -v proto="proto $PROTO" '
-  $1 == lan {
-    if (index($0, path) && index($0, proto)) owned=1
-    else if (index($0, path)) legacy=1
-    else foreign=1
-  }
-  END {
-    if (owned && legacy) print "owned-legacy"
-    else if (owned) print "owned"
-    else if (legacy && !foreign) print "legacy"
-    else if (foreign) print "foreign"
-  }')"
+route_state="$(classify_route "$route_output")"
 case "$route_state" in
   owned)
     ;;
   legacy)
     sudo /usr/sbin/ip route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"
     ;;
-  "")
+  missing)
     sudo /usr/sbin/ip route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"
     ;;
-  owned-legacy)
-    echo "migrate: both owned and legacy routes exist for $LAN" >&2
+  mixed)
+    echo "migrate: multiple routes exist for $LAN; refusing migration" >&2
     exit 1
     ;;
   foreign)
-    echo "migrate: conflicting foreign route exists for $LAN; refusing migration" >&2
+    echo "migrate: ambiguous or foreign route exists for $LAN; refusing migration" >&2
     exit 1
     ;;
   *)
@@ -116,6 +127,15 @@ case "$route_state" in
     exit 1
     ;;
 esac
+
+if ! route_output="$(ip_table_output)"; then
+  exit 1
+fi
+route_state="$(classify_route "$route_output")"
+if [[ "$route_state" != "owned" ]]; then
+  echo "migrate: route migration incomplete: $route_state" >&2
+  exit 1
+fi
 
 for chain in input output; do
   if ! output="$(nft_chain_output "$chain")"; then
@@ -127,25 +147,6 @@ for chain in input output; do
   done
 done
 
-if ! route_output="$(ip_table_output)"; then
-  exit 1
-fi
-route_state="$(printf '%s\n' "$route_output" | awk -v lan="$LAN" -v path="via $GW dev $DEV" -v proto="proto $PROTO" '
-  $1 == lan {
-    if (index($0, path) && index($0, proto)) owned=1
-    else if (index($0, path)) legacy=1
-    else foreign=1
-  }
-  END {
-    if (owned && !legacy && !foreign) print "owned"
-    else if (legacy) print "legacy"
-    else if (foreign) print "foreign"
-    else print "missing"
-  }')"
-if [[ "$route_state" != "owned" ]]; then
-  echo "migrate: route migration incomplete: $route_state" >&2
-  exit 1
-fi
 for chain in input output; do
   if ! output="$(nft_chain_output "$chain")"; then
     exit 1

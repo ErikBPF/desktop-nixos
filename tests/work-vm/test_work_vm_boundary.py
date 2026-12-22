@@ -237,9 +237,13 @@ def test_ubuntu_work_guest_allows_lan_host_access_through_warp_firewall():
     assert "systemctl enable --now ubuntu-work-lan-allow.service" in deploy
     assert 'TAG=\'comment "ubuntu-work-lan-allow"\'' in deploy
     assert 'comment "ubuntu-work-lan-allow"' in deploy
-    assert 'path="via 192.168.122.1 dev enp1s0"' in deploy
-    assert 'if (index($0, path)) ok=1' in deploy
-    assert 'else conflict=1' in deploy
+    assert '-v gw="192.168.122.1" -v dev="enp1s0" -v proto="197"' in deploy
+    assert 'if ($i == "via" && $(i + 1) == gw) via=1' in deploy
+    assert 'if ($i == "dev" && $(i + 1) == dev) devok=1' in deploy
+    assert 'if (via && devok && !badproto) ok=1' in deploy
+    assert "FIB table does not exist" in deploy
+    assert "route_has_desired_owned" in deploy
+    assert "route_has_proto" in deploy
     assert "WARP table 65743 route invalid" in deploy
     assert 'ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
     assert 'ip daddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"' in deploy
@@ -255,9 +259,13 @@ def test_ubuntu_work_guest_migrates_legacy_lan_access_explicitly():
     assert path.stat().st_mode & 0o111
     script = path.read_text()
     assert "tagged WARP grants missing; deploy ubuntu-work-profile before migrating" in script
+    assert "classify_route" in script
     assert 'ip route replace "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"' in script
     assert 'ip route add "$LAN" via "$GW" dev "$DEV" table "$TABLE" proto "$PROTO"' in script
-    assert "conflicting foreign route exists for $LAN; refusing migration" in script
+    assert '[[ "$line" == "$LAN via $GW dev $DEV proto $PROTO" ]]' in script
+    assert '[[ "$line" == "$LAN via $GW dev $DEV" ]]' in script
+    assert "multiple routes exist for $LAN; refusing migration" in script
+    assert "ambiguous or foreign route exists for $LAN; refusing migration" in script
     assert "legacy untagged WARP $chain grant remains" in script
     assert 'if (line == legacy) print $NF' in script
     assert "migrate-ubuntu-work-lan-allow:" in justfile
@@ -287,6 +295,8 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "tagged_handles" in script
     assert "legacy_grants" in script
     assert 'if (line == legacy) print $NF' in script
+    assert 'if (pt) owned=1' in script
+    assert 'else if (!hasproto && via && devok) ambiguous=1' in script
     assert "helper route for 192.168.4.0/24 is still present" in script
     assert "unmarked legacy route for 192.168.4.0/24 is still present" in script
     assert 'echo "rollback: WARP $chain grant for 192.168.4.0/24 is still present" >&2' in script
