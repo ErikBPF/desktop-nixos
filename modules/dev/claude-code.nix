@@ -21,11 +21,14 @@
       file.".claude/skills/rv".source = ./codex-skills/rv;
     };
 
-    home.activation.includeClaudeAgentPolicy = lib.hm.dag.entryAfter ["writeBoundary"] ''
+    home.activation.includeClaudeAgentPolicy = lib.hm.dag.entryAfter ["linkGeneration"] ''
       claude_instructions="$HOME/.claude/CLAUDE.md"
-      if [[ -f "$claude_instructions" ]] &&
-        ! ${lib.getExe pkgs.gnugrep} -Fxq '@AGENT_POLICY.md' "$claude_instructions"; then
-        run ${lib.getExe pkgs.gnused} -i '1i@AGENT_POLICY.md' "$claude_instructions"
+      if [[ ! -L "$claude_instructions" && ( ! -e "$claude_instructions" || -f "$claude_instructions" ) ]]; then
+        if [[ ! -s "$claude_instructions" ]]; then
+          run tee -a "$claude_instructions" <<< '@AGENT_POLICY.md' >/dev/null
+        elif ! ${lib.getExe pkgs.gnugrep} -Eq '^@AGENT_POLICY[.]md[[:space:]]*$' "$claude_instructions"; then
+          run ${lib.getExe pkgs.gnused} -i '1i@AGENT_POLICY.md' "$claude_instructions"
+        fi
       fi
     '';
 

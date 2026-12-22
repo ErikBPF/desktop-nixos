@@ -21,7 +21,7 @@ replace the conversation or an appropriate wider test suite.
   isolation or partitioning, boundaries, and explicitly rejected syntax or
   scope.
 - Prefer explicit example tables and literal expected values.
-- Keep implementation details out of steps.
+- Describe mechanics and defaults through observable results.
 - Reuse existing steps before adding narrowly named new ones.
 - A scenario is an automated test only when bound to runnable steps and observed
   failing before implementation. Otherwise label it as an unautomated contract.
@@ -48,7 +48,22 @@ Feature: <user-visible capability>
     Then <observable result>
 ```
 
-Place the file beside existing acceptance features. If none exist, the plan
-must name its intended runner and step-binding location before implementation.
-In a coordination repository, place the executable feature in the repository
-that owns the behavior and link it from the cross-repository proposal.
+## Choose the active path
+
+Find the owner and existing rule first. Use separate behavior-named files
+per level, even in a shared directory. The paths below illustrate a session service.
+
+| Level | Definition | Adjacent contract |
+| --- | --- | --- |
+| Component purpose | `sessions/component.yaml` | `sessions/resume-work.feature` |
+| Module promise | `sessions/api/session.proto` | `sessions/api/reject-expired-sessions.feature` |
+| Implementation default | `sessions/src/expiry.py` | `sessions/src/idle-timeout.feature` |
+
+Cover all levels for substantial behavior. Small changes cover at least the
+module and every affected level. Pin defaults at implementation level.
+
+Inspect runner discovery. If it only reads `features/*.feature`, use
+`features/idle-timeout.feature` and record the adjacent path as a future
+target. Move files, discovery and bindings together when migration is in scope.
+Keep one authoritative copy. Link component contracts from coordination docs.
+Where no runner exists, mark the draft and name the planned binding.

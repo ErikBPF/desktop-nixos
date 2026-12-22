@@ -8,13 +8,16 @@ description: Turn accepted behavior into a repository-grounded vertical implemen
 Plan; do not implement. Human seed and accepted `/pl` outcomes suffice;
 RFC/ADR/spec is explicit-request-only. Preserve seed integrity and test gates.
 
-1. Read the seed, accepted planning artifact and applicable `.feature` contract
-   completely. Disputed destination or behavior returns to `$pl`.
+1. Read the seed, accepted plan and applicable contracts. Resolve each
+   `.feature` path from `$pl` in the owning repo. Check the runner's paths
+   and filters. Plan discovery and binding changes together for any move.
+   Disputed destination or behavior returns to `$pl`.
 2. Trace callers, flow, ownership, conventions, tests, deployment and rollback.
 3. Compare public test seams: coverage, omissions, cost. Record the fewest useful.
 4. Map scenarios to vertical slices that own what they grade. Each specifies:
-   - observable result and scenario;
-   - RED test/bound scenario, command and expected failure;
+   - observable result, owning module, active `.feature` path and scenario title;
+   - binding or test path, RED command, expected assertion and any handoff test;
+   - how to confirm each intended case ran once, or who owns a missing binding;
    - minimum GREEN surface;
    - an exact verification command and the success-only marker it prints only
      after every assertion passes (zero exit plus marker); a criterion that

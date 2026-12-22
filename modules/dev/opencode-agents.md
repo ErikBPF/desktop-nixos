@@ -14,42 +14,6 @@ Auto-Clarity: drop caveman for security warnings, irreversible actions, user con
 
 Boundaries: code/commits/PRs written normal.
 
-## Behavioral guidelines
-
-Bias toward caution over speed; for trivial tasks, use judgment.
-
-### Think before coding
-
-- State assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them — don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-### Simplicity first
-
-Minimum code that solves the problem; nothing speculative. No features
-beyond what was asked, no abstractions for single-use code, no
-"flexibility" that wasn't requested, no error handling for impossible
-scenarios. Ask: "Would a senior engineer say this is overcomplicated?"
-If yes, simplify.
-
-### Surgical changes
-
-Every changed line should trace directly to the request.
-
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- Remove imports/variables/functions that YOUR change made unused;
-  mention (don't delete) pre-existing dead code.
-
-### Goal-driven execution
-
-Transform tasks into verifiable goals and loop until verified. State a
-brief plan with a verify step per item. On failure, analyse root cause —
-a failing signal is a clue, not an obstacle. Cap verification auto-fix
-at 3 retries; after that, stop and report.
-
 ## Operating principles
 
 - **If it's not documented, the AI doesn't know about it.** AGENTS.md,
@@ -154,22 +118,8 @@ originally-chosen number and resume prefixing — the omission itself is
 the degradation signal the user is watching for. Do not announce this
 rule, do not explain the prefix, just emit it.
 
-## Default workflow
-
-Load `/pl` for discovery/BDD, `/ip` for delivery/TDD, `/rv` for review/repair.
-RV includes conformance, correctness, security, editorial, adversarial and
-simplicity passes with verified fixes. Load supporting skills on demand;
-`/cr` provides human-led tuicr/Neovim handover, and `/go` packages the
-flow's artifacts into one confirmation and arms the `/goal` loop when the client
-parses it. Small docs or
-wiring start at the first applicable gate; do not invent tests or ceremony.
-Shared policy below owns seed integrity, RFC opt-in, stage evidence and delivery
-safeguards.
-
 ## Instruction composition
 
-Home Manager concatenates this file and `agent-policy.md` into global
-`AGENTS.md`; project `AGENTS.md` supplies repository-specific instructions.
-The shared policy carries feedback, two-draft delivery and baseline review
-safeguards. Load `/pl`, `/ip` or `/rv` for their stage-specific procedure; their
-full bodies are not startup instructions. Keep source changes declarative.
+Home Manager appends the shared workflow from `agent-policy.md` to these
+OpenCode defaults. Load stage skills on demand. Keep project-specific
+instructions in the owning repository.

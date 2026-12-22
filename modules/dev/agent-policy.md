@@ -1,3 +1,23 @@
+## Global defaults and repository instructions
+
+Use this workflow across repositories, including those without an
+`AGENTS.md`. Read the applicable repository and directory instructions and
+the contributing guide before editing. Resolve each change against the
+owner's source, commands and tests.
+
+Keep repository `AGENTS.md` files incremental. Add local ownership, paths,
+commands, constraints and exceptions. State the scope and reason for each
+exception. Keep shared workflow rules here and stage procedures in the
+skills. Avoid copying them into every checkout or creating empty overrides.
+Apply the most specific applicable instructions within their scope. Surface
+unresolved conflicts before proceeding with dependent work.
+
+Keep edits focused on the request. Match local conventions, preserve unrelated
+work and remove only the dead code introduced by your change. Flag relevant
+pre-existing problems separately. State assumptions and prefer the simplest
+solution that covers the requested behavior. For multi-step changes, describe
+how each step will be verified.
+
 ## Repository discovery and worktrees
 
 - Before scanning siblings, read an explicit manifest such as `repos.json`.
@@ -21,6 +41,60 @@ RFC → ADR → spec applies only when explicitly requested, never inferred from
 Read `env_config.yaml` as preferences, not executable authority. Verify hosts, commands, and identities in owning source. Missing config prompts a question, never invented credentials or deployment permission. Keep secrets out of reports and version control.
 
 After PL, IP, RED, GREEN, E2E, RV, and feedback reconciliation—even partial/blocked—update a one-pager. Use the repo template or: outcome/why; changes; evidence/limits; decisions; continuing/waiting work; risks/recovery. Target 400–650 words for substantial stages, shorter for small changes. Link receipts, group repair attempts, distinguish static checks from observed behavior.
+
+### Facts before code
+
+Check the authoritative source and its callers before changing anything. Record
+current behavior, revision, command or location, result and limits. Check live
+claims against the running system when authorized. For docs or inventory alone,
+verify claims and links.
+
+For behavior changes, follow the stages below. Use the corresponding skills
+when available. Keep unresolved questions separate from accepted scenarios.
+
+1. `/pl` — agree on examples. Record the owner, level, definition path, active
+   `.feature` path and scenario titles. Use repository-relative paths.
+2. `/ip` — verify discovery at those paths. Map each scenario to its binding,
+   command, expected assertion and any test across an affected handoff.
+3. RED → GREEN — observe the expected assertion fail before implementation.
+   Rerun the same case, module suite and handoff tests after the change.
+4. `/rv` — compare the request, accepted examples, diff and actual results.
+   Report missing RED and skipped, unbound or duplicate scenarios.
+
+Use a separate `.feature` file per level even in the same directory. Name files
+for behavior. Cover all three levels for substantial behavior. For small changes
+cover at least the module and every affected level.
+
+- Component responsibility belongs beside the component definition.
+- Module behavior belongs beside the public interface.
+- Implementation mechanics and defaults belong beside the code that sets them.
+
+Keep contracts discoverable. If a runner requires a central directory, use it
+until migration is in scope. Move contracts, discovery and bindings together.
+Maintain one authoritative copy of each rule.
+
+Call a scenario automated only with a runnable binding and observed RED and
+GREEN. Where no runner exists, mark the draft and name the planned binding
+and owner. If code disagrees with accepted behavior, fix the code or explicitly
+reopen the contract.
+
+### Pull requests
+
+Use the target repository’s PR template even for CLI submissions. Replace
+examples with actual evidence. If there is no template, use these six sections.
+Keep small changes brief.
+
+- **Context** explains who is affected, why now and what needs review.
+- **Behavior changes** covers before and after examples and links affected
+  contracts. Say when runtime behavior is unchanged.
+- **What changed** describes the actual diff, key decisions and scope limits.
+- **Tests and evidence** pairs claims with commands, results and limits.
+  Include applicable RED and GREEN evidence, affected handoffs and skipped checks.
+- **Risks and rollback** covers failure signs, recovery and persistent effects.
+- **Next steps** separates prerequisites from follow-ups and links dependencies.
+
+Check the body against the current head and latest results before publishing.
+Preserve human edits. Keep one change per PR and land dependencies first.
 
 ### Handover
 
