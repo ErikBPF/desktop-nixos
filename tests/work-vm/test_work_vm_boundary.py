@@ -303,6 +303,11 @@ def test_ubuntu_work_guest_lan_exception_has_rollback():
     assert "legacy untagged WARP $chain grant remains" in script
     assert "rollback-ubuntu-work-lan-allow:" in justfile
     assert "scripts/rollback-ubuntu-work-lan-allow.sh" in justfile
+    assert 'client_ip="${SSH_CONNECTION%% *}"' in script
+    assert '[[ "$client_ip" == 192.168.4.* ]]' in script
+    assert "refusing LAN-sourced SSH ($client_ip) while WARP is connected" in script
+    assert "while the WARP firewall is loaded; use an independent management path" in script
+    assert "ubuntu-work-console" in script
 
     tagged = subprocess.run(
         ["awk", "-v", 'needle=ip saddr 192.168.4.0/24 accept comment "ubuntu-work-lan-allow"',

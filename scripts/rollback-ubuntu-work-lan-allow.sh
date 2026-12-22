@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Run before reverting the Ubuntu work LAN-allow change. Remove the guest
 # helper, owned route, and tagged firewall grants, then verify normal WARP policy.
+# A 192.168.4.x SSH source needs these grants, so run from an independent path
+# such as `just ubuntu-work-console` unless WARP is disconnected without a
+# loaded firewall.
 target="${UBUNTU_WORK_SSH_TARGET:-erik@192.168.122.74}"
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10)
 
@@ -65,6 +68,26 @@ legacy_grants() {
       if (line == legacy) print $NF
     }'
 }
+
+client_ip="${SSH_CONNECTION%% *}"
+if [[ "$client_ip" == 192.168.4.* ]]; then
+  warp_status="$(warp-cli --accept-tos status 2>&1 || true)"
+  case "$warp_status" in
+    *"Status update: Disconnected"*|*"Status update: Unable"*) ;;
+    *)
+      echo "rollback: refusing LAN-sourced SSH ($client_ip) while WARP is connected; use an independent management path such as just ubuntu-work-console" >&2
+      exit 1
+      ;;
+  esac
+  if chain_output="$(sudo /usr/sbin/nft list chain inet cloudflare-warp input 2>&1)"; then
+    echo "rollback: refusing LAN-sourced SSH ($client_ip) while the WARP firewall is loaded; use an independent management path such as just ubuntu-work-console" >&2
+    exit 1
+  fi
+  if [[ "$chain_output" != *"No such file or directory"* ]]; then
+    printf 'rollback: unable to inspect the WARP firewall: %s\n' "$chain_output" >&2
+    exit 1
+  fi
+fi
 
 sudo systemctl disable --now ubuntu-work-lan-allow.service 2>/dev/null || true
 sudo rm -f /etc/systemd/system/ubuntu-work-lan-allow.service /usr/local/sbin/ubuntu-work-lan-allow
