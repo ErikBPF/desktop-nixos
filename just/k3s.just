@@ -163,31 +163,48 @@ restart-k3s-worker target:
 verify-k3s-observability:
     #!/usr/bin/env bash
     set -euo pipefail
-    ssh -p 2222 erik@{{ip_kepler}} '
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -p 2222 erik@{{ip_kepler}} '
       set -euo pipefail
       for attempt in $(seq 1 60); do
         states=$(sudo systemctl is-active microvm@cp-1.service microvm@cp-2.service microvm@cp-3.service || true)
-        if [ "$(printf '%s\n' "$states" | grep -c '^active$')" -eq 3 ]; then
+        if [ "$(printf "%s\n" "$states" | grep -c "^active$")" -eq 3 ]; then
           break
         fi
         if [ "$attempt" -eq 60 ]; then
-          printf '%s\n' "$states" >&2
+          printf "%s\n" "$states" >&2
           exit 1
         fi
         sleep 5
       done
       for node in 11 12 13; do
-        ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null root@10.250.0.$node \
-          "systemctl is-active k3s.service k3s-manifest-reconcile.service"
+        echo "Checking cp-${node#1}"
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 root@10.250.0.$node \
+          "systemctl is-active k3s.service && systemctl is-active k3s-manifest-reconcile.service"
         curl --fail --silent --show-error --max-time 5 http://10.250.0.$node:2381/metrics \
           | grep -c "^etcd_server_has_leader 1$" | grep -qx 1
       done
     '
-    response=$(kubectl --context homelab -n monitoring exec \
-      statefulset/prometheus-monitoring-kube-prometheus-prometheus -c prometheus -- \
-      wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22etcd%22%7D')
-    printf '%s\n' "$response" | jq -c '.data.result[]? | {instance: .metric.instance, value: .value[1]}'
-    test "$(printf '%s\n' "$response" | jq '[.data.result[]? | select(.value[1] == "1")] | length')" -eq 3
+    contexts=$(kubectl config get-contexts -o name)
+    context=homelab
+    if ! grep -Fxq homelab <<<"$contexts" && [[ -r "$HOME/.kube/homelab-lan.yaml" ]]; then
+      export KUBECONFIG="$HOME/.kube/homelab-lan.yaml"
+      context=homelab-lan
+    fi
+    # Prometheus images need no shell or HTTP client. Use a private local port.
+    log=$(mktemp)
+    kubectl --context "$context" -n monitoring port-forward --address 127.0.0.1 \
+      statefulset/prometheus-monitoring-kube-prometheus-prometheus :9090 >"$log" 2>&1 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; rm -f "$log"' EXIT
+    for _ in {1..100}; do
+      port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) -> 9090$/\1/p' "$log")
+      if [[ -n "$port" ]] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    if [[ -z "$port" ]]; then cat "$log" >&2; exit 1; fi
+    curl -fsS --max-time 10 --get --data-urlencode 'query=up{job="etcd"}' \
+      "http://127.0.0.1:$port/api/v1/query" |
+      jq -e '[.data.result[] | select(.value[1] == "1") | .metric.instance] | sort == ["cp-1","cp-2","cp-3"]'
 
 # Grow existing k3s root images to the sizes declared in k3s-cluster.nix.
 # Offline + grow-only: shrinking or an unexpected filesystem aborts.
