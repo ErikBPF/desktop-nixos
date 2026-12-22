@@ -88,13 +88,14 @@ _: {
       mode = "0600";
     };
     environment.systemPackages = [console browser browserDesktop];
-    programs.ssh.extraConfig = ''
-      Host ubuntu-work
-        HostName 192.168.122.74
-        User erik
-        Port 22
-        ForwardAgent no
-    '';
+
+    # Fleet hosts jump to the work VM through this host; allow only local
+    # forwarding to the guest sshd and rely on tailnet ACLs for origin.
+    services.openssh.settings = {
+      AllowTcpForwarding = lib.mkForce "local";
+      PermitOpen = "192.168.122.74:22";
+    };
+
     systemd.tmpfiles.rules = [
       "z /var/lib/libvirt/images/nstech-tools.iso 0600 root root - -"
     ];

@@ -35,3 +35,15 @@ def test_read_only_config_is_replaced_atomically():
     text = SSH_MODULE.read_text()
     assert "mktemp ~/.ssh/config.XXXXXX" in text
     assert 'mv -f "$config_tmp" ~/.ssh/config' in text
+
+
+def test_work_vm_aliases_jump_through_endeavour_elsewhere():
+    text = SSH_MODULE.read_text()
+
+    assert 'onEndeavour = (osConfig.networking.hostName or "") == "endeavour"' in text
+    assert "Host ubuntu-work" in text
+    assert "HostName 192.168.122.74" in text
+    assert "ProxyJump endeavour" in text
+    assert "Host ubuntu-work-socks" in text
+    assert "DynamicForward 127.0.0.1:1080" in text
+    assert "ExitOnForwardFailure yes" in text

@@ -81,8 +81,8 @@ def test_ubuntu_work_vm_has_stable_ssh_and_console_entrypoints():
     assert "192.168.122.74" in module
     assert "52:54:00:3d:d6:e9" in module
     assert "$VIRSH net-update default add-last ip-dhcp-host" in module
-    assert "Host ubuntu-work" in module
-    assert "HostName 192.168.122.74" in module
+    assert 'AllowTcpForwarding = lib.mkForce "local";' in module
+    assert 'PermitOpen = "192.168.122.74:22";' in module
     assert 'name = "ubuntu-work-console";' in module
     assert "virsh --connect qemu:///system console ubuntu-work" in module
     assert "ubuntu-work-view" not in module
