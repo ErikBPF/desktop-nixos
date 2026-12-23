@@ -218,3 +218,11 @@ alone provided neither cc nor flock. With mkShell and util-linux,
 `nix develop -i -k HOME -c bats tests/sccache-security/offload.bats` passed
 all 26 cases using the pinned GCC 16.2 wrapper. This changes the development
 shell, not the system compiler.
+
+At `43e96ed7`, the native hardening test failed. Both launchers now
+preserve Nix hardening settings, and native drivers run locally when either
+setting is present. The isolated shell passed 27 Bats tests including a
+comparison against direct GCC with stack protection selected. The Rust
+probe still ran remotely in Aster's shell. Native worker probes ran only
+after clearing hardening and timestamp settings in the disposable fixture.
+Do not remove project settings to make a build eligible.

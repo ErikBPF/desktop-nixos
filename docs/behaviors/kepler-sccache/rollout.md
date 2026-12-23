@@ -53,7 +53,8 @@ Then follow step 6 in a fresh session. Steps 1–5 are for initial enrollment.
    `--target-dir warm` in a fresh directory. A scheduler response alone is
    insufficient. Build again with `RUSTC_WRAPPER= cargo build --offline --target-dir private`
    and check there is no new compiler request from this build.
-7. In a disposable shell without `SOURCE_DATE_EPOCH` or custom include
+7. In a disposable shell without `SOURCE_DATE_EPOCH`, `NIX_HARDENING_ENABLE`,
+   `NIX_HARDENING_DISABLE` or custom include
    paths, compile unique C and C++ inputs with `"$RUSTC_WRAPPER" cc -c probe.c`
    and `"$RUSTC_WRAPPER" c++ -c probe.cpp`. Inspect the corresponding
    `$XDG_RUNTIME_DIR/sccache-cc-*.sock` using the same stats command.

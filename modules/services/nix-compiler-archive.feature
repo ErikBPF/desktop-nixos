@@ -63,3 +63,9 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given a project links cc to the store's g++ driver
     When the project invokes cc
     Then the original alias runs locally without packaging a different compiler
+
+  Scenario: A Nix shell specifies native hardening
+    Given the shell requests a stack protector or disables a hardening flag
+    When ordinary Cargo or explicit offload runs the native compiler
+    Then the original compiler applies the policy locally
+    And its stack protection matches direct GCC

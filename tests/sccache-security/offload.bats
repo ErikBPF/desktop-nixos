@@ -3,7 +3,7 @@
 setup() {
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR" SCCACHE_CONF="$BATS_TEST_TMPDIR/config"
   export PATH="$BATS_TEST_TMPDIR:$PATH" SCCACHE_WEBDAV_ENDPOINT=http://localhost:4321/
-  unset SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
+  unset NIX_HARDENING_ENABLE NIX_HARDENING_DISABLE SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
   export SECRET_CANARY=private OFFLOAD_WRAPPER=/wrapper/bin/sccache
   script="$BATS_TEST_DIRNAME/../../modules/services/_cargo-offload.sh"
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
@@ -358,4 +358,28 @@ SCRIPT
   run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$BATS_TEST_TMPDIR/cc" -fsyntax-only "$BATS_TEST_TMPDIR/example.c"
   [ "$status" -eq 0 ]
   [ ! -e "$BATS_TEST_TMPDIR/queries" ]
+}
+
+@test "Nix hardening matches direct GCC and stays local through both launchers" {
+  native_fixture
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  export OFFLOAD_WRAPPER="$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh"
+  cat >"$BATS_TEST_TMPDIR/cargo" <<'SCRIPT'
+#!/usr/bin/env bash
+exec bash -euo pipefail "$RUSTC_WRAPPER" "$@"
+SCRIPT
+  export NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu=1
+  args=("$root/bin/cc" -E -dM -x c /dev/null)
+  for policy in NIX_HARDENING_ENABLE=stackprotector NIX_HARDENING_DISABLE=stackprotector; do
+    run env "$policy" "${args[@]}"
+    [ "$status" -eq 0 ]
+    expected=$output
+    if [[ $policy == NIX_HARDENING_ENABLE=* ]]; then [[ $expected == *"__SSP_STRONG__"* ]]; fi
+    for launcher in "$OFFLOAD_WRAPPER" "$script"; do
+      run env "$policy" bash -euo pipefail "$launcher" "${args[@]}"
+      [ "$status" -eq 0 ]
+      [ "$output" = "$expected" ]
+      [ ! -e "$BATS_TEST_TMPDIR/queries" ]
+    done
+  done
 }
