@@ -11,13 +11,18 @@ backup() {
   restic -r "$source_repo" backup --stdin --stdin-filename "$1" --tag "$2" >/dev/null
 }
 echo unrelated | backup other.sql configs
-printf '%010000d' 1 | backup postgres.sql postgres
+dump() { printf '%010000d\n-- PostgreSQL database cluster dump complete\n--\n\n' 1; }
+echo partial | backup postgres.sql postgres
 copy() { RESTIC_FROM_REPOSITORY="$source_repo" RESTIC_FROM_PASSWORD=$RESTIC_PASSWORD bash scripts/postgres-copy.sh "$@"; }
+if RESTIC_REPOSITORY="$work/invalid" copy init; then echo 'accepted incomplete first snapshot' >&2; exit 1; fi
+test ! -e "$work/invalid/config"
+sleep 1
+dump | backup postgres.sql postgres
 copy init
 copy sync
 copy sync
 restic snapshots --json | jq -e 'length==1 and .[0].paths==["/postgres.sql"]' >/dev/null
-restic dump latest /postgres.sql | cmp - <(printf '%010000d' 1)
+restic dump latest /postgres.sql | cmp - <(dump)
 sleep 1
 # Publish a partial dump between selection and transfer.
 restic() {
@@ -32,6 +37,11 @@ unset -f restic
 test "$(restic snapshots --json | jq length)" = 1
 if copy sync; then echo 'accepted truncated dump' >&2; exit 1; fi
 test "$(restic snapshots --json | jq length)" = 1
+
+sleep 1
+dump | backup postgres.sql postgres
+copy sync
+test "$(restic snapshots --json | jq length)" = 2
 
 # Stop before accessing an unmounted disk or a different subvolume.
 mkdir "$work/bin"

@@ -28,8 +28,11 @@ or `systemctl status postgres-init-orion`. If initialization succeeded
 and transfer was interrupted, retry with `just postgres-recovery copy-media`
 or `just postgres-recovery copy-orion`. Never initialize over an existing repo.
 
-Daily copies require a recent source dump at least 80% of the largest retained
-source size. Investigate a legitimate reduction before changing that threshold.
+Daily copies require a recent source dump. In chronological order, check each
+candidate's final chunks for the pg_dumpall cluster footer and require at least
+80% of the largest previously accepted size in retained history. Skip invalid
+history and fail if the newest dump is invalid. Only selected IDs are copied.
+A footer alone cannot establish database integrity. Investigate a legitimate reduction before changing that threshold.
 At 64 GiB repository size or below 80 GiB free, writes stop at the next admission
 check. This is not a filesystem quota. No automated deletion runs here.
 A full disk may require `restic --no-lock` for read-only recovery with no competing writers.
