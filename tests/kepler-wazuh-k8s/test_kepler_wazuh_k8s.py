@@ -13,20 +13,23 @@ def test_wazuh_node_kernel_setting_is_host_owned():
 
 
 def test_load_balancer_follows_node_addresses():
-    expression = """host: builtins.map (count: (host.extendModules {
+    expression = """host: builtins.map (count: let cfg = (host.extendModules {
       modules = [({lib, ...}: { kepler.k3s.workerCount = lib.mkForce count; })];
-    }).config.services.nginx.streamConfig) [1 4]"""
+    }).config; in {
+      stream = cfg.services.nginx.streamConfig;
+      relay = cfg.systemd.services.wazuh-syslog.serviceConfig.ExecStart or "";
+    }) [1 4]"""
     streams = json.loads(subprocess.check_output(
         ["nix", "eval", "--json", ".#nixosConfigurations.kepler", "--apply", expression],
         cwd=ROOT, text=True,
     ))
-    for count, stream in zip((1, 4), streams, strict=True):
+    for count, config in zip((1, 4), streams, strict=True):
+        stream = config["stream"]
         for name, port, addresses in [
             ("apiserver", 6443, range(11, 14)),
             ("ingress", 30444, range(21, 21 + count)),
             ("wazuh-agent", 31514, range(21, 21 + count)),
             ("wazuh-registration", 31515, range(21, 21 + count)),
-            ("wazuh-syslog", 30514, range(21, 21 + count)),
         ]:
             block = stream.split(f"upstream k3s-{name} {{", 1)[1].split("}", 1)[0]
             assert [line.strip() for line in block.strip().splitlines()] == [
@@ -36,7 +39,10 @@ def test_load_balancer_follows_node_addresses():
         assert "listen 443; proxy_pass k3s-ingress;" in stream
         assert "listen 192.168.10.250:1514; proxy_pass k3s-wazuh-agent;" in stream
         assert "listen 192.168.10.250:1515; proxy_pass k3s-wazuh-registration;" in stream
-        assert "listen 192.168.10.250:5514 udp; proxy_pass k3s-wazuh-syslog;" in stream
+        assert "5514" not in stream and "30514" not in stream
+        assert config["relay"].split()[2:] == [
+            "192.168.10.250", "10.250.0.1", *[f"10.250.0.{i}" for i in range(21, 21 + count)]
+        ]
 
 
 def test_kepler_firewall_retains_wazuh_public_ports():

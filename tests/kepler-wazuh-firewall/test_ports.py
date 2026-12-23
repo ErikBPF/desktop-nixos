@@ -8,7 +8,7 @@ COMPOSE = (Path(__file__).parents[2] / "modules/hosts/kepler/compose.nix").read_
 def test_kepler_opens_wazuh_agent_and_syslog_ports():
     assert "1514 # Wazuh agent events" in NETWORKING
     assert "1515 # Wazuh agent enrollment" in NETWORKING
-    assert "5514 # UniFi SIEM syslog" in NETWORKING
+    assert "interfaces.${uplink}.allowedUDPPorts = [5514];" in NETWORKING
 
 
 def test_kepler_manages_security_stack():

@@ -570,7 +570,6 @@ in {
         }
       ];
       networking.firewall.allowedTCPPorts = [6443 443 1514 1515];
-      networking.firewall.allowedUDPPorts = [5514];
 
       services.nginx = {
         enable = true;
@@ -621,6 +620,18 @@ in {
 
       systemd.services =
         {
+          wazuh-syslog = {
+            description = "Forward UniFi syslog to the ready Wazuh worker";
+            wantedBy = ["multi-user.target"];
+            wants = ["network-online.target"];
+            after = ["network-online.target"];
+            serviceConfig = {
+              ExecStart = "${pkgs.python3}/bin/python3 ${./_wazuh-syslog.py} ${ingressVip} ${hostIp} ${lib.concatMapStringsSep " " addressOf workerNames}";
+              DynamicUser = true;
+              Restart = "on-failure";
+              RestartSec = "5s";
+            };
+          };
           # Pool-import restarts propagate through mounts to every guest.
           zfs-import-fast-pool.restartIfChanged = false;
           zfs-import-bulk-pool.restartIfChanged = false;
