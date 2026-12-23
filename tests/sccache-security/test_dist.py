@@ -29,6 +29,12 @@ class DistributedRust(unittest.TestCase):
             ))
         client, primary = hosts["kepler"], hosts["orion"]
         self.assertTrue(client["command"])
+        defaults = client["defaults"]
+        self.assertTrue(defaults["RUSTC_WRAPPER"].endswith("/bin/sccache"))
+        self.assertEqual(defaults["CARGO_BUILD_JOBS"], "4")
+        self.assertEqual(defaults["CARGO_INCREMENTAL"], "0")
+        for worker in ("orion", "apollo"):
+            self.assertEqual(hosts[worker]["defaults"], {})
         self.assertEqual(client["directPut"], "true")
         self.assertEqual(client["ports"], [])
         self.assertEqual(primary["foreground"], "1")
