@@ -23,3 +23,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given Cargo passes a workspace wrapper before rustc
     When a build script supplies a generated setting
     Then the wrapper chain runs locally with the setting intact
+
+  Scenario: An integration test disables the Rust test harness
+    Given Cargo supplies the path to a package binary without the --test flag
+    When the test reads that path at compile time
+    Then the local compiler receives the binary path unchanged

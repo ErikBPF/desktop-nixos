@@ -10,6 +10,9 @@ if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
 # Cargo writes arbitrary build-script settings next to OUT_DIR. Preserve them
 # locally instead of silently dropping them or forwarding them to the pool.
 if [[ ${1##*/} == rustc ]]; then
+  # Harness-free tests lack --test. Cargo binary names can contain hyphens,
+  # so shell variable-name expansion alone would miss some paths.
+  if env -0 | grep -z '^CARGO_BIN_EXE_' >/dev/null; then exec "$@"; fi
   for arg in "$@"; do
     if [[ $arg == --test ]]; then exec "$@"; fi
   done
@@ -36,13 +39,13 @@ done
 # ldd cannot inspect a shell wrapper. Serialize only archive creation.
 prepare_gcc() (
   set -euo pipefail
-  exec 9>"$dir/lock"
-  flock 9
+  exec 9>"$dir/lock" || exit 1
+  flock 9 || exit 1
   if [[ -s $dir/toolchain.tar.gz ]]; then exit 0; fi
   trap 'rm -f "$dir/archive.tmp"' EXIT
   nix-store --query --requisites "$root" | cut -c2- | LC_ALL=C sort | \
     tar --sort=name --hard-dereference -C / --files-from=- -cf - | \
-    gzip -1n >"$dir/archive.tmp"
+    gzip -1n >"$dir/archive.tmp" || exit 1
   mv "$dir/archive.tmp" "$dir/toolchain.tar.gz"
 )
 
@@ -57,16 +60,19 @@ if [[ $resolved =~ ^(/nix/store/([a-z0-9]{32})-gcc-wrapper-[a-zA-Z0-9._+-]+)/bin
   hash=${BASH_REMATCH[2]}
   socket=$XDG_RUNTIME_DIR/sccache-cc-$hash.sock
   dir=$XDG_RUNTIME_DIR/kepler-cc-$hash
-  (umask 077; mkdir -p "$dir")
-  if [[ ! -s $dir/toolchain.tar.gz ]]; then prepare_gcc; fi
+  (umask 077; mkdir -p "$dir") || exec "$@"
+  if [[ ! -s $dir/toolchain.tar.gz ]] && ! prepare_gcc; then
+    echo "Cannot package Nix GCC, compiling locally" >&2
+    exec "$@"
+  fi
 
   # Any compile can auto-start a new daemon. Keep its private configuration
   # until that client exits, without holding the archive lock during compilation.
-  conf=$(mktemp "$dir/client.XXXXXXXX.toml")
+  conf=$(mktemp "$dir/client.XXXXXXXX.toml") || exec "$@"
   trap 'rm -f "$conf"' EXIT
-  cat "$SCCACHE_CONF" >"$conf"
+  cat "$SCCACHE_CONF" >"$conf" || { "$@"; exit; }
   for name in gcc g++ cc c++; do
-    cat >>"$conf" <<TOML
+    cat >>"$conf" <<TOML || { "$@"; exit; }
 
 [[dist.toolchains]]
 type = "path_override"

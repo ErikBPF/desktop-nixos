@@ -144,3 +144,30 @@ SCRIPT
   done
   [ "$(sort -u "$XDG_RUNTIME_DIR/clients" | wc -l)" -eq 2 ]
 }
+
+@test "a harness-free integration test retains the package binary path" {
+  touch "$SCCACHE_CONF"
+  cat >"$BATS_TEST_TMPDIR/rustc" <<'SCRIPT'
+#!/usr/bin/env bash
+printenv CARGO_BIN_EXE_my-app
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/rustc"
+  run env "CARGO_BIN_EXE_my-app=/bin/my-app" bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-type bin
+  [ "$status" -eq 0 ]
+  [ "$output" = /bin/my-app ]
+}
+
+@test "a failed store query publishes no archive and runs the original compiler" {
+  native_fixture
+  echo 'exit 1' >>"$BATS_TEST_TMPDIR/nix-store"
+  cat >"$BATS_TEST_TMPDIR/realpath" <<SCRIPT
+#!/usr/bin/env bash
+echo "$root/bin/gcc"
+SCRIPT
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "local $*"' >"$BATS_TEST_TMPDIR/cc"
+  chmod +x "$BATS_TEST_TMPDIR/"{cc,realpath}
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" cc -c example.c -o example.o
+  [ "$status" -eq 0 ]
+  [[ $output == *"local -c example.c -o example.o" ]]
+  [ -z "$(find "$XDG_RUNTIME_DIR" -name 'toolchain.tar.gz' -o -name archive.tmp)" ]
+}

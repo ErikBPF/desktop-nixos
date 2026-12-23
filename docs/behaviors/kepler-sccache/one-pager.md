@@ -136,3 +136,12 @@ Nine Bats and six Python tests passed, along with ShellCheck and
 profile link for C, ran C++ concurrently and preserved a generated value
 through a workspace wrapper. After native daemon shutdown, cc-rs recorded
 a remote compile. The fixture reported zero distribution failures.
+
+The follow-up review at `642a2dd5` found two more cases. Tests for both
+failed on that revision. Cargo integration targets with binary paths now
+stay local even without `--test`. A disposable `harness = false` target
+read the path of a hyphenated package binary and ran successfully. A
+failing store query that produced partial output now runs the original
+compiler with its arguments intact. It leaves no published or temporary
+archive. Preparation failures allow fallback, while a compiler error
+still propagates unchanged. All eleven Bats tests passed.

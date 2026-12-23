@@ -18,3 +18,9 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     When the compiling client must start a replacement daemon
     Then the client has a private archive override until it exits
     And the temporary configuration is removed on success or failure
+
+  Scenario: The compiler closure cannot be packaged
+    Given the selected compiler works locally
+    When the store query fails after producing partial output
+    Then the original compiler runs locally with the original arguments
+    And no incomplete archive is published
