@@ -17,13 +17,13 @@ age=$(( $(date +%s) - start ))
 (( age >= 0 && age < 108000 )) || { echo 'Stale PostgreSQL backup' >&2; exit 1; }
 candidates=$(jq -er '
   select(all(.[]; .paths == ["/postgres.sql"] and (.id | test("^[0-9a-f]{64}$"))))
-  | sort_by(.time)[] | [.id, (.original // .id), .summary.total_bytes_processed] | @tsv
+  | sort_by(.time)[] | [.id, (.original // .id), (.summary.total_bytes_processed | if type == "number" then . else 0 end)] | @tsv
 ' <<<"$snapshots")
 selected=()
 expected=()
 largest=0
 while read -r id original size; do
-  [[ $size =~ ^[0-9]+$ ]]
+  [[ $size =~ ^[0-9]+$ ]] || continue
   if (( size == 0 || size * 5 < largest * 4 )); then continue; fi
   # Include the previous chunk in case the ending crosses a blob boundary.
   blobs=$(read_source cat tree "$id" | jq -er '

@@ -18,7 +18,17 @@ if RESTIC_REPOSITORY="$work/invalid" copy init; then echo 'accepted incomplete f
 test ! -e "$work/invalid/config"
 sleep 1
 dump | backup postgres.sql postgres
-copy init
+restic() {
+  if [[ $1 == snapshots && ${2:-} == --tag ]]; then
+    command restic "$@" | jq 'sort_by(.time) | del(.[env.MISSING | tonumber].summary.total_bytes_processed)'
+  else
+    command restic "$@"
+  fi
+}
+export -f restic
+if MISSING=-1 RESTIC_REPOSITORY="$work/no-size" copy init; then echo 'accepted latest without size' >&2; exit 1; fi
+MISSING=0 copy init
+unset -f restic
 copy sync
 copy sync
 restic snapshots --json | jq -e 'length==1 and .[0].paths==["/postgres.sql"]' >/dev/null
