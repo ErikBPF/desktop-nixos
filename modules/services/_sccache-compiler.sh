@@ -14,7 +14,9 @@ for key in GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
   if [[ -v $key ]]; then exec "$@"; fi
 done
 case ${1##*/} in
-  rustc) ;;
+  rustc)
+    if [[ -v RUSTC_BOOTSTRAP ]]; then exec "$@"; fi
+    ;;
   cc|gcc|c++|g++)
     # sccache strips SOURCE_DATE_EPOCH before invoking the compiler.
     for key in NIX_HARDENING_ENABLE NIX_HARDENING_DISABLE SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH; do

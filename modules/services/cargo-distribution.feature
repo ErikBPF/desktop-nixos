@@ -54,3 +54,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given OUT_DIR is set and the build output cannot be inspected
     When rustc reads an overridden setting
     Then it receives the original environment locally
+
+  Scenario: A project selects Rust feature policy explicitly
+    Given RUSTC_BOOTSTRAP is set
+    When ordinary Cargo or explicit offload invokes rustc
+    Then the compiler runs locally with the requested policy intact

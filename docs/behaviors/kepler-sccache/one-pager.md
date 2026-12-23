@@ -226,3 +226,11 @@ comparison against direct GCC with stack protection selected. The Rust
 probe still ran remotely in Aster's shell. Native worker probes ran only
 after clearing hardening and timestamp settings in the disposable fixture.
 Do not remove project settings to make a build eligible.
+
+At `30747699`, wrapped Cargo rejected a never_type feature probe that
+direct rustc accepted with RUSTC_BOOTSTRAP=1. The new Bats test failed too.
+With explicit policy preserved locally, direct rustc, regular Cargo and
+explicit offload all rejected the probe with -1 (E0554) and accepted it
+with 1. Each Cargo run used a separate target directory. This tested the
+installed Rust toolchain only. All 28 isolated Bats cases and the worker
+smoke passed.
