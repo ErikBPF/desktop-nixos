@@ -60,3 +60,31 @@ Run `bash tests/postgres-copies.sh` with Restic 0.20, jq and GNU coreutils.
 Run `bash tests/postgres-rehearsal.sh` with Podman and a cached PostgreSQL
 18 image. Run `nix eval --impure --raw --file tests/postgres-protection.nix`
 for host wiring.
+
+## Interrupted Orion transfer
+
+If Discovery restarted during a transfer, first confirm that the repository
+already has a config. Retry with `just postgres-recovery copy-orion`.
+The transfer may finish with status 11 when Restic checks the repository.
+Check the lock timestamp and PID in the unit journal. Proceed only if the
+lock belongs to Discovery, predates its current boot, and no other client
+uses the destination. Never force an unlock or reinitialize the repository.
+
+Run this from the operator checkout. It uses the installed unit's Restic
+version, holds the same job lock and lets Restic remove only stale locks.
+The lock is also held during the media restore rehearsal. Wait for that
+unit to finish if the command reports a busy lock.
+
+```bash
+ssh discovery 'bash -s' <<'SH'
+set -euo pipefail
+bin=$(systemctl show postgres-copy-orion.service -p Environment --value |
+  tr ': ' '\n' | grep -Ex '/nix/store/[a-z0-9]{32}-restic-[0-9.]+/bin')
+sudo -n flock -n /run/postgres-copies.lock "$bin/restic" \
+  --repo sftp:postgres-orion:/backup/repo \
+  --password-file /run/secrets/restic_postgres_orion_password unlock
+SH
+```
+
+Run `just postgres-recovery copy-orion` again. Verify the service exits
+successfully and the timestamp advances in Prometheus.
