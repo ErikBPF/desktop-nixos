@@ -57,12 +57,10 @@ SCRIPT
 }
 
 native_fixture() {
-  root=/nix/store/0123456789abcdfghijklmnpqrsvwxyz-gcc-wrapper-15.3.0
-  cat >"$BATS_TEST_TMPDIR/realpath" <<SCRIPT
-#!/usr/bin/env bash
-echo "$root/bin/gcc"
-SCRIPT
-  chmod +x "$BATS_TEST_TMPDIR/realpath"
+  local gcc
+  gcc=$(realpath "$(command -v cc)")
+  root=${gcc%/bin/gcc}
+  [[ $root == /nix/store/*-gcc-wrapper-* ]]
   echo "fake-client-config" >"$SCCACHE_CONF"
   echo "test compiler" >"$BATS_TEST_TMPDIR/wrapper"
   cat >"$BATS_TEST_TMPDIR/nix-store" <<'SCRIPT'
@@ -122,7 +120,6 @@ SCRIPT
 
 @test "profile symlinks preserve the cc alias inside the store" {
   native_fixture
-  unlink "$BATS_TEST_TMPDIR/realpath"
   ln -s "$root/bin/gcc" "$BATS_TEST_TMPDIR/cc"
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
 #!/usr/bin/env bash
@@ -168,11 +165,11 @@ SCRIPT
 @test "a failed store query publishes no archive and runs the original compiler" {
   native_fixture
   echo 'exit 1' >>"$BATS_TEST_TMPDIR/nix-store"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "local $*"' >"$BATS_TEST_TMPDIR/cc"
-  chmod +x "$BATS_TEST_TMPDIR/"{cc,realpath}
-  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" cc -c example.c -o example.o
+  echo 'int answer(void) { return 42; }' >"$BATS_TEST_TMPDIR/example.c"
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$root/bin/cc" -c "$BATS_TEST_TMPDIR/example.c" -o "$BATS_TEST_TMPDIR/example.o"
   [ "$status" -eq 0 ]
-  [[ $output == *"local -c example.c -o example.o" ]]
+  [ -s "$BATS_TEST_TMPDIR/example.o" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/queries")" = "$root" ]
   [ -z "$(find "$XDG_RUNTIME_DIR" -name 'toolchain.tar.gz' -o -name archive.tmp)" ]
 }
 
@@ -343,4 +340,22 @@ SCRIPT
   run env TAR_OPTIONS=--exclude=wrapper bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$root/bin/cc" -c example.c
   [ "$status" -eq 0 ]
   [ "$(tar -xOzf "$XDG_RUNTIME_DIR"/kepler-cc-*/toolchain.tar.gz)" = "test compiler" ]
+}
+
+@test "missing build output retains Cargo override settings locally" {
+  touch "$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'printenv OVERRIDE_SETTING' >"$BATS_TEST_TMPDIR/rustc"
+  chmod +x "$BATS_TEST_TMPDIR/rustc"
+  run env OUT_DIR="$BATS_TEST_TMPDIR/out" OVERRIDE_SETTING=local bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-type lib
+  [ "$status" -eq 0 ]
+  [ "$output" = local ]
+}
+
+@test "a cc alias for g++ runs the selected driver without packaging" {
+  native_fixture
+  ln -s "$root/bin/g++" "$BATS_TEST_TMPDIR/cc"
+  echo 'template<class T> struct RequiresCpp {};' >"$BATS_TEST_TMPDIR/example.c"
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$BATS_TEST_TMPDIR/cc" -fsyntax-only "$BATS_TEST_TMPDIR/example.c"
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/queries" ]
 }

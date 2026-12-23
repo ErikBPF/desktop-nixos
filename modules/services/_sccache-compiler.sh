@@ -34,9 +34,15 @@ if [[ ${1##*/} == rustc ]]; then
   for arg in "$@"; do
     if [[ $arg == --test ]]; then exec "$@"; fi
   done
-  if [[ -n ${OUT_DIR:-} && -f $OUT_DIR/../output ]] &&
-      grep -Eq '^cargo::?rustc-env=' "$OUT_DIR/../output"; then
-    exec "$@"
+  if [[ -n ${OUT_DIR:-} ]]; then
+    # Cargo links overrides can supply rustc-env without a build report.
+    report=$OUT_DIR/../output
+    [[ -f $report && -r $report ]] || exec "$@"
+    if grep -Eq '^cargo::?rustc-env=' "$report"; then
+      exec "$@"
+    elif [[ $? != 1 ]]; then
+      exec "$@"
+    fi
   fi
 fi
 
@@ -91,6 +97,8 @@ esac
 if [[ $resolved =~ ^(/nix/store/([a-z0-9]{32})-gcc-wrapper-[a-zA-Z0-9._+-]+)/bin/(cc|gcc|c\+\+|g\+\+)$ ]]; then
   root=${BASH_REMATCH[1]}
   hash=${BASH_REMATCH[2]}
+  driver=$root/bin/${compiler##*/}
+  [[ -x $driver && $driver -ef $compiler ]] || exec "$@"
   socket=$XDG_RUNTIME_DIR/sccache-cc-$hash.sock
   dir=$XDG_RUNTIME_DIR/kepler-cc-$hash
   (umask 077; mkdir -p "$dir") || exec "$@"
@@ -116,7 +124,7 @@ TOML
   done
   shift
   "${clean[@]}" SCCACHE_SERVER_UDS="$socket" SCCACHE_CONF="$conf" \
-    sccache "$root/bin/${compiler##*/}" "$@"
+    sccache "$driver" "$@"
 else
   if [[ ${compiler##*/} != rustc ]]; then exec "$@"; fi
   exec "${clean[@]}" SCCACHE_SERVER_UDS="$socket" sccache "$@"

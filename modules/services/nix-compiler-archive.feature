@@ -58,3 +58,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
   Scenario: A shell excludes files from personal archives
     When the compiler wrapper packages GCC
     Then the compiler archive includes the closure regardless of inherited tar exclusions
+
+  Scenario: A compiler alias selects a different store driver
+    Given a project links cc to the store's g++ driver
+    When the project invokes cc
+    Then the original alias runs locally without packaging a different compiler

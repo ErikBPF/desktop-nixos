@@ -49,3 +49,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given LIBRARY_PATH is the only search path containing the library
     When Rust links the executable
     Then the local compiler retains the original library path
+
+  Scenario: Cargo supplies build settings without a build script report
+    Given OUT_DIR is set and the build output cannot be inspected
+    When rustc reads an overridden setting
+    Then it receives the original environment locally

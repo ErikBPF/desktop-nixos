@@ -203,3 +203,11 @@ a dependency under packaged explicit offload compiled, linked and ran a C
 fixture with a header and library supplied only through Nix flags. Archive
 creation ignores TAR_OPTIONS and GZIP. All 24 Bats cases and the worker
 smoke passed. The selector check covers Kepler's native host only.
+
+At `e241178b` two Bats tests failed for an absent Cargo report and a cc
+alias pointing to g++. The wrapper now falls back locally on unavailable
+build reports or mismatched executable identity. The Nix shell tests use
+its real GCC wrapper for alias identity and failed-query compilation.
+A disposable Cargo links override supplied an env! value without executing
+its build script. The binary ran successfully. All 26 Bats cases and the
+worker smoke passed, including distribution through a matching cc alias.
