@@ -145,3 +145,12 @@ failing store query that produced partial output now runs the original
 compiler with its arguments intact. It leaves no published or temporary
 archive. Preparation failures allow fallback, while a compiler error
 still propagates unchanged. All eleven Bats tests passed.
+
+At `b65f7aba`, the next three regression assertions failed. Library-only
+integration targets can lack both a test flag and package binaries. Cargo's
+temporary-directory marker now keeps these targets local. The rustup proxy
+is resolved in the original environment, and explicit offload preserves the
+toolchain selection for Cargo. All fourteen Bats tests passed. A disposable
+library-only integration test read its temporary directory at compile time.
+A separate offline build with rustup 1.29.3 selected a linked Rust 1.98.1
+toolchain in a temporary rustup home without a default toolchain.

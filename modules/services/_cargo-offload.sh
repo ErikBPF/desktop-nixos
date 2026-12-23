@@ -12,4 +12,7 @@ if ! "${clean[@]}" sccache --dist-status | jq -e '.SchedulerStatus[1].num_server
   echo "No sccache workers available. Use RUSTC_WRAPPER= cargo for local builds." >&2
   exit 1
 fi
+for key in RUSTUP_HOME RUSTUP_TOOLCHAIN; do
+  if [[ -v $key ]]; then clean+=("$key=${!key}"); fi
+done
 exec "${clean[@]}" RUSTC_WRAPPER="$OFFLOAD_WRAPPER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo "$@"

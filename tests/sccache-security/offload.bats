@@ -171,3 +171,42 @@ SCRIPT
   [[ $output == *"local -c example.c -o example.o" ]]
   [ -z "$(find "$XDG_RUNTIME_DIR" -name 'toolchain.tar.gz' -o -name archive.tmp)" ]
 }
+
+@test "a library-only harness-free test keeps its temporary directory" {
+  touch "$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'printenv CARGO_TARGET_TMPDIR' >"$BATS_TEST_TMPDIR/rustc"
+  chmod +x "$BATS_TEST_TMPDIR/rustc"
+  run env CARGO_TARGET_TMPDIR="$BATS_TEST_TMPDIR/target/tmp" bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-type bin
+  [ "$status" -eq 0 ]
+  [ "$output" = "$BATS_TEST_TMPDIR/target/tmp" ]
+}
+
+@test "rustup resolves the selected compiler before sanitizing the worker environment" {
+  touch "$SCCACHE_CONF"
+  export RUSTUP_HOME="$BATS_TEST_TMPDIR/custom home" RUSTUP_TOOLCHAIN=nightly
+  mkdir -p "$RUSTUP_HOME/nightly"
+  cat >"$BATS_TEST_TMPDIR/rustup" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ $* == 'which rustc' ]] || exit 1
+echo "$RUSTUP_HOME/$RUSTUP_TOOLCHAIN/rustc"
+SCRIPT
+  ln -s rustup "$BATS_TEST_TMPDIR/rustc"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "nightly $*"' >"$RUSTUP_HOME/nightly/rustc"
+  cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ -z ${SECRET_CANARY:-} && -z ${RUSTUP_HOME:-} ]] || exit 1
+exec "$@"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/rustup" "$RUSTUP_HOME/nightly/rustc"
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-type lib
+  [ "$status" -eq 0 ]
+  [ "$output" = 'nightly --crate-type lib' ]
+}
+
+@test "explicit offload preserves Cargo's rustup selection" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$RUSTUP_HOME $RUSTUP_TOOLCHAIN"' >"$BATS_TEST_TMPDIR/cargo"
+  run env RUSTUP_HOME=/example RUSTUP_TOOLCHAIN=nightly bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = '/example nightly' ]
+}

@@ -28,3 +28,14 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given Cargo supplies the path to a package binary without the --test flag
     When the test reads that path at compile time
     Then the local compiler receives the binary path unchanged
+
+  Scenario: A library-only integration target disables the test harness
+    Given Cargo supplies a test temporary directory without package binary paths
+    When the integration target reads its temporary directory at compile time
+    Then it compiles locally with the original directory
+
+  Scenario: A project selects a nondefault rustup toolchain
+    Given rustc is a rustup proxy with a custom rustup home
+    When Cargo builds with a selected toolchain
+    Then rustup resolves the selected compiler before environment filtering
+    And explicit cargo offload retains the same selection

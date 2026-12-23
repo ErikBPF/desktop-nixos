@@ -12,6 +12,7 @@ if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
 if [[ ${1##*/} == rustc ]]; then
   # Harness-free tests lack --test. Cargo binary names can contain hyphens,
   # so shell variable-name expansion alone would miss some paths.
+  if [[ -v CARGO_TARGET_TMPDIR ]]; then exec "$@"; fi
   if env -0 | grep -z '^CARGO_BIN_EXE_' >/dev/null; then exec "$@"; fi
   for arg in "$@"; do
     if [[ $arg == --test ]]; then exec "$@"; fi
@@ -51,6 +52,19 @@ prepare_gcc() (
 
 compiler=$1
 if [[ $compiler != */* ]]; then compiler=$(command -v -- "$compiler"); fi
+# Resolve rustup links (including hard links) in the caller's environment.
+# Do not substitute a different rustc for an explicit non-rustup compiler.
+if [[ ${compiler##*/} == rustc ]]; then
+  rustup=${compiler%/*}/rustup
+  if [[ ! $compiler -ef $rustup ]]; then rustup=$(command -v rustup || true); fi
+  if [[ -n $rustup && $compiler -ef $rustup ]]; then
+    selected=$("$rustup" which rustc) || exec "$@"
+    if [[ ! -x $selected || $selected -ef $compiler ]]; then exec "$@"; fi
+    shift
+    set -- "$selected" "$@"
+  fi
+fi
+
 case ${compiler##*/} in
   cc|gcc|c++|g++) resolved=$(realpath -m -- "$compiler") ;;
   *) resolved= ;;
