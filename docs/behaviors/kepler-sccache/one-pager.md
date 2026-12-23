@@ -211,3 +211,10 @@ its real GCC wrapper for alias identity and failed-query compilation.
 A disposable Cargo links override supplied an env! value without executing
 its build script. The binary ran successfully. All 26 Bats cases and the
 worker smoke passed, including distribution through a matching cc alias.
+
+CI run 51412459965 exposed an undeclared fixture dependency at `f1348a9f`.
+Kepler supplied a Nix compiler through the host PATH. The repository shell
+alone provided neither cc nor flock. With mkShell and util-linux,
+`nix develop -i -k HOME -c bats tests/sccache-security/offload.bats` passed
+all 26 cases using the pinned GCC 16.2 wrapper. This changes the development
+shell, not the system compiler.

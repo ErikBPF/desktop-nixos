@@ -4,12 +4,13 @@
     config,
     ...
   }: {
-    devShells.default = pkgs.mkShellNoCC {
+    devShells.default = pkgs.mkShell {
       packages = [
         pkgs.statix
         pkgs.just
         pkgs.alejandra
         pkgs.bats
+        pkgs.util-linux
         pkgs.shellcheck
         pkgs.jq
         pkgs.sops
