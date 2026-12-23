@@ -62,7 +62,8 @@ def main():
     for recipe in ("deploy-rs", "deploy-rs-preview"):
         result = subprocess.run(
             ["bash", "--noprofile", "--norc", "-c",
-             'nix() { printf \'%s\\n\' "$@"; }\nexport -f nix\n'
+             'nix() { if [[ $1 == eval ]]; then echo /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-discovery-test; else printf \'%s\\n\' "$@"; fi; }\nexport -f nix\n'
+             'ssh() { :; }\nexport -f ssh\n'
              'exec just --no-dotenv --shell bash --shell-arg -c "$@"',
               "hermes-orion-deploy", *overlay_overrides, recipe, "discovery",
              hosts["discovery"]["tailscaleIp"]],

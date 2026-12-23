@@ -15,7 +15,7 @@ def justfile_text():
     return "\n".join(p.read_text() for p in [JUSTFILE, *sorted((JUSTFILE.parent / "just").glob("*.just"))])
 
 
-def run_recipe(tmp_path, arguments, env=None):
+def run_recipe(tmp_path, arguments, env=None, expected_status=0):
     shutil.copy2(JUSTFILE, tmp_path / "justfile")
     shutil.copytree(JUSTFILE.parent / "just", tmp_path / "just")
     shutil.copy2(JUSTFILE.parent / "fleet.json", tmp_path / "fleet.json")
@@ -31,13 +31,15 @@ def run_recipe(tmp_path, arguments, env=None):
     nix = mock_bin / "nix"
     nix.write_text(
         f"#!{sys.executable}\n"
-        "import json, sys\n"
+        "import json, os, sys\n"
         "from pathlib import Path\n"
         "with Path('calls.jsonl').open('a') as calls:\n"
         "    calls.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         f"if any('home.activationPackage' in arg for arg in sys.argv): print({str(activation)!r})\n"
         f"if any(arg.endswith('.diskoScript') for arg in sys.argv): print({str(graph)!r})\n"
-        "sys.exit(0)\n"
+        "if sys.argv[1] == 'eval':\n"
+        "    print('192.0.2.40' if sys.argv[-1].endswith('.hostname') else '/nix/store/' + 'a'*32 + '-nixos-system-pathfinder-test')\n"
+        "sys.exit(int(os.environ.get('MOCK_NIX_EXIT', '0')))\n"
     )
     nix.chmod(0o755)
     shutil.copy2(nix, mock_bin / "nixos-rebuild")
@@ -67,7 +69,7 @@ def run_recipe(tmp_path, arguments, env=None):
         env=os.environ | {"PATH": f"{mock_bin}:{os.environ['PATH']}", "HOME": str(tmp_path)} | (env or {}),
         capture_output=True, text=True,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == expected_status, result.stderr
     return [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()]
 
 
@@ -305,3 +307,31 @@ def test_home_switch_is_independent_and_uses_normal_xdg_roots(tmp_path):
         assert f"--setenv={variable}={tmp_path / suffix}" in call
     assert "--setenv=HOME_MANAGER_BACKUP_EXT=backup" in call
     assert call[-1] == str(tmp_path / "activation/activate")
+
+@pytest.mark.parametrize("arguments,endpoint,port", [
+    (["deploy-preview", "pathfinder", "192.0.2.2", "2200", "tester"], "tester@192.0.2.2", "2200"),
+    (["deploy-rs-preview", "pathfinder"], "erik@192.0.2.40", "2222"),
+    (["deploy-rs-preview", "pathfinder", "alternate"], "erik@alternate", "2222"),
+])
+def test_compare_after_preview(tmp_path, arguments, endpoint, port):
+    calls = run_recipe(tmp_path, arguments)
+    assert any(".#nixosConfigurations.pathfinder.config.system.build.toplevel.outPath" in call for call in calls[1:])
+    ssh, = [json.loads(line) for line in (tmp_path / "transport.jsonl").read_text().splitlines()]
+    assert endpoint in ssh and ssh[ssh.index("-p") + 1] == port
+    # Execute the remote command with only the intended tool available.
+    for tool, command in [("nix", "store diff-closures"), ("nvd", "diff")]:
+        mock = tmp_path / tool
+        mock.write_text('#!/bin/sh\necho "$@"\n')
+        mock.chmod(0o755)
+        output = subprocess.check_output(["/bin/sh", "-c", ssh[-1]], env={"PATH": str(tmp_path)}, text=True)
+        assert output.strip() == f"{command} /run/current-system /nix/store/{'a'*32}-nixos-system-pathfinder-test"
+
+
+@pytest.mark.parametrize("arguments", [
+    ["deploy-preview", "pathfinder", "192.0.2.2"],
+    ["deploy-rs-preview", "pathfinder"],
+])
+def test_failed_preview_skips_comparison(tmp_path, arguments):
+    calls = run_recipe(tmp_path, arguments, {"MOCK_NIX_EXIT": "17"}, expected_status=17)
+    assert len(calls) == 1
+    assert not (tmp_path / "transport.jsonl").exists()

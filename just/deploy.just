@@ -105,6 +105,20 @@ deploy target ip port="2222" user="erik":
         --option builders-use-substitutes true \
         --max-jobs 0
 
+# Dry activation has copied the candidate to the target's store.
+_preview-diff target host port="2222" user="erik":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    host={{quote(host)}}
+    if [[ -z "$host" ]]; then
+      host=$(nix eval --raw {{quote(".#deploy.nodes." + target + ".hostname")}})
+    fi
+    candidate=$(nix eval --raw {{quote(".#nixosConfigurations." + target + ".config.system.build.toplevel.outPath")}})
+    [[ "$candidate" =~ ^/nix/store/[a-z0-9]{32}-nixos-system-[a-zA-Z0-9._+-]+$ ]] || { echo "Invalid system store path" >&2; exit 1; }
+    ssh -p {{quote(port)}} -- {{quote(user)}}@"$host" \
+      "if command -v nvd >/dev/null; then nvd diff /run/current-system $candidate; \
+       else nix store diff-closures /run/current-system $candidate; fi"
+
 # Show remote activation changes; dry activation can update directory metadata.
 deploy-preview target ip port="2222" user="erik":
     BUILDERS="$(just _builders {{target}})"; \
@@ -114,6 +128,7 @@ deploy-preview target ip port="2222" user="erik":
         --option builders "$BUILDERS" \
         --option builders-use-substitutes true \
         --max-jobs 0
+    just _preview-diff {{quote(target)}} {{quote(ip)}} {{quote(port)}} {{quote(user)}}
 
 # deploy-rs: subsequent switch WITH magic rollback (activate → re-check SSH →
 # auto-revert if the host lost reachability). Uses Orion as the only builder and
@@ -146,6 +161,7 @@ deploy-rs-preview target hostname="":
         -- --option builders "$BUILDERS" \
            --option builders-use-substitutes true \
            --max-jobs 0
+    just _preview-diff {{quote(target)}} {{quote(hostname)}}
 
 # Like deploy-rs, but --boot: set the new generation as the NEXT-BOOT target
 # WITHOUT live-activating. For GPU/driver hosts (kepler, discovery) where an
