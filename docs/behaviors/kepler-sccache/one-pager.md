@@ -32,7 +32,8 @@ the selected Nix GCC wrapper and its store dependencies under the user runtime
 directory. Concurrent C and C++ jobs share one archive per store hash. The
 GCC 15.3 fixture used about 140 MiB. The compiler archive contains no client
 configuration. Each compiling client keeps a private override until it exits.
-Other C compilers keep sccache's native packaging behavior.
+Unrecognized compiler names, native compilers outside the Nix GCC wrapper
+closure and builds with custom native search paths run locally.
 
 Orion schedules jobs and runs a worker. Apollo runs a worker. Each root
 overlay worker uses bubblewrap, a private 16 GiB tmpfs including a 4 GiB
@@ -154,3 +155,12 @@ toolchain selection for Cargo. All fourteen Bats tests passed. A disposable
 library-only integration test read its temporary directory at compile time.
 A separate offline build with rustup 1.29.3 selected a linked Rust 1.98.1
 toolchain in a temporary rustup home without a default toolchain.
+
+Review at `90e5fa18` identified renamed compilers and native SDK search
+paths. Three new tests failed before the fix. The wrapper now selects
+known drivers before filtering. Explicit offload retains the project
+compiler choice and native search paths for local build scripts. All
+seventeen Bats tests passed. In the disposable development shell, real
+C and C++ compiles found a fixture header using only the supplied paths,
+and a renamed Rust driver compiled a generated setting. Ordinary compiler
+probes continued to record worker successes without distribution failures.

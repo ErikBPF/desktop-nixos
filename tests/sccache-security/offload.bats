@@ -3,6 +3,7 @@
 setup() {
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR" SCCACHE_CONF="$BATS_TEST_TMPDIR/config"
   export PATH="$BATS_TEST_TMPDIR:$PATH" SCCACHE_WEBDAV_ENDPOINT=http://localhost:4321/
+  unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
   export SECRET_CANARY=private OFFLOAD_WRAPPER=/wrapper/bin/sccache
   script="$BATS_TEST_DIRNAME/../../modules/services/_cargo-offload.sh"
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
@@ -37,15 +38,16 @@ SCRIPT
 
 @test "the compiler keeps Cargo metadata and drops arbitrary session variables" {
   touch "$SCCACHE_CONF"
+  ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/rustc"
   export CARGO_PKG_NAME=example CARGO_REGISTRIES_PRIVATE_TOKEN=canary CARGO_PKG_TOKEN=canary
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
 #!/usr/bin/env bash
 [[ -z ${SECRET_CANARY:-} && -z ${CARGO_REGISTRIES_PRIVATE_TOKEN:-} && -z ${CARGO_PKG_TOKEN:-} ]] || exit 1
 echo "$SCCACHE_SERVER_UDS $CARGO_PKG_NAME $*"
 SCRIPT
-  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" echo --crate-name example
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-name example
   [ "$status" -eq 0 ]
-  [ "$output" = "$XDG_RUNTIME_DIR/sccache-offload.sock example echo --crate-name example" ]
+  [ "$output" = "$XDG_RUNTIME_DIR/sccache-offload.sock example rustc --crate-name example" ]
 }
 
 @test "without enrollment the default wrapper runs the compiler locally" {
@@ -209,4 +211,43 @@ SCRIPT
   run env RUSTUP_HOME=/example RUSTUP_TOOLCHAIN=nightly bash -euo pipefail "$script" offload build
   [ "$status" -eq 0 ]
   [ "$output" = '/example nightly' ]
+}
+
+@test "a renamed Rust compiler retains its generated setting" {
+  touch "$SCCACHE_CONF"
+  export OUT_DIR="$BATS_TEST_TMPDIR/build/out" GENERATED_SUFFIX=custom
+  mkdir -p "$OUT_DIR"
+  echo 'cargo::rustc-env=GENERATED_SUFFIX=custom' >"$OUT_DIR/../output"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$GENERATED_SUFFIX $*"' >"$BATS_TEST_TMPDIR/rustc-nightly"
+  chmod +x "$BATS_TEST_TMPDIR/rustc-nightly"
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc-nightly --crate-type lib
+  [ "$status" -eq 0 ]
+  [ "$output" = 'custom --crate-type lib' ]
+}
+
+@test "custom SDK header paths stay with the local compiler" {
+  native_fixture
+  mkdir "$BATS_TEST_TMPDIR/sdk"
+  echo sdk-only >"$BATS_TEST_TMPDIR/sdk/probe.h"
+  cat >"$BATS_TEST_TMPDIR/cc" <<'SCRIPT'
+#!/usr/bin/env bash
+cat "${CPATH:-${C_INCLUDE_PATH:-${CPLUS_INCLUDE_PATH:-}}}/probe.h"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/cc"
+  ln -s cc "$BATS_TEST_TMPDIR/c++"
+  for key in CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH; do
+    compiler=cc
+    if [[ $key == CPLUS_INCLUDE_PATH ]]; then compiler=c++; fi
+    run env "$key=$BATS_TEST_TMPDIR/sdk" bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$compiler" -c example.c
+    [ "$status" -eq 0 ]
+    [ "$output" = sdk-only ]
+  done
+}
+
+@test "explicit offload keeps custom include paths for local build scripts" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$CPATH $C_INCLUDE_PATH $CPLUS_INCLUDE_PATH"' >"$BATS_TEST_TMPDIR/cargo"
+  run env CPATH=/all C_INCLUDE_PATH=/c CPLUS_INCLUDE_PATH=/cpp bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = '/all /c /cpp' ]
 }

@@ -7,6 +7,18 @@ fi
 # Cargo nests a workspace wrapper before rustc. Preserve its environment.
 if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
 
+# Only filter compiler invocations whose input contract we know. Other
+# drivers and SDK-specific native builds need the caller's full environment.
+case ${1##*/} in
+  rustc) ;;
+  cc|gcc|c++|g++)
+    for key in CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
+      if [[ -v $key ]]; then exec "$@"; fi
+    done
+    ;;
+  *) exec "$@" ;;
+esac
+
 # Cargo writes arbitrary build-script settings next to OUT_DIR. Preserve them
 # locally instead of silently dropping them or forwarding them to the pool.
 if [[ ${1##*/} == rustc ]]; then
@@ -99,5 +111,6 @@ TOML
   "${clean[@]}" SCCACHE_SERVER_UDS="$socket" SCCACHE_CONF="$conf" \
     sccache "$root/bin/${compiler##*/}" "$@"
 else
+  if [[ ${compiler##*/} != rustc ]]; then exec "$@"; fi
   exec "${clean[@]}" SCCACHE_SERVER_UDS="$socket" sccache "$@"
 fi

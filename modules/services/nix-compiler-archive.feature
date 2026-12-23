@@ -24,3 +24,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     When the store query fails after producing partial output
     Then the original compiler runs locally with the original arguments
     And no incomplete archive is published
+
+  Scenario: A native dependency needs SDK headers
+    Given a header is available only through a custom include path
+    When Cargo invokes a native compiler
+    Then the compiler runs locally with its header search order intact

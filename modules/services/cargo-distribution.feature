@@ -39,3 +39,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     When Cargo builds with a selected toolchain
     Then rustup resolves the selected compiler before environment filtering
     And explicit cargo offload retains the same selection
+
+  Scenario: A project selects an unfamiliar compiler
+    Given a renamed Rust compiler needs a generated build setting
+    When Cargo invokes the compiler
+    Then the original command runs locally with its environment intact
