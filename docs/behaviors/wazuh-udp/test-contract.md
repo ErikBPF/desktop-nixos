@@ -11,3 +11,7 @@ The evaluated ExecStart ran in a disposable network namespace with the LAN inter
 Use the coordinated cutover in homelab-gitops docs/behaviors/wazuh-udp/test-contract.md. Deploying either side alone interrupts syslog. Live CEF decoding, warning rate and Orion reconnection remain unverified.
 
 The Kepler dry build, lint, structure and docs checks passed. The host formatter flagged nine baseline files. Review confirmed that `nix develop -c just check-fast` passes with the CI toolchain, including formatting. No unrelated files were reformatted.
+
+## PR 679 review
+
+At f96f391 a fixed-clock burst of 100 datagrams caused 100 readiness probes when every UDP send failed. The relay now permits one immediate recheck per outage, then waits for the normal three-second interval. A successful send restores the retry. The regression test observed two probes during the burst, one at the next interval and renewed retry after recovery.

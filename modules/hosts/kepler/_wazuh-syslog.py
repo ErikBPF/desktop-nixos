@@ -8,9 +8,10 @@ import time
 def make_forwarder(sender, workers):
     target = None
     refresh = 0
+    retry_available = True
 
     def route(data, source):
-        nonlocal target, refresh
+        nonlocal target, refresh, retry_available
         if source != "192.168.10.1":
             return
         # Bound probe traffic during bursts. UDP may lose packets until the next check.
@@ -33,7 +34,11 @@ def make_forwarder(sender, workers):
             except OSError as error:
                 print(f"Syslog send to {target} failed: {error}", file=sys.stderr)
                 target = None
-                refresh = 0
+                if retry_available:
+                    refresh = 0
+                    retry_available = False
+            else:
+                retry_available = True
 
     return route
 
