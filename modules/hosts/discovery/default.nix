@@ -32,6 +32,7 @@ in {
       m.nixos.discovery-harbor
       m.nixos.harbor-reader
       m.nixos.discovery-restic-voyager-check
+      m.nixos.postgres-copies
       m.nixos.discovery-telstar-capture
       # OCI cutover (2026-06-25): replace the live servarr Docker hermes with
       # the declarative hermes-flake OCI module (official image + Nix-rendered

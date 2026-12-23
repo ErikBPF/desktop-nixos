@@ -19,6 +19,7 @@ in {
       m.nixos.opencode-client
       m.nixos.systemd-boot-counting
       m.nixos.orion-hardware
+      m.nixos.postgres-copy-target
       m.nixos.orion-networking
       # desktop-ish concerns orion needs without the full profile-desktop:
       # qwerty-fr layout, steam-hardware udev (jovian), rootless podman,
