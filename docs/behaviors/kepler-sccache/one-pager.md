@@ -194,3 +194,12 @@ linked and ran with the rebuilt wrapper. Rust invocations with custom GCC
 search paths now stay local. Explicit offload stops before Cargo on failed
 or empty target discovery. Set RUSTC for a compiler configured only through
 Cargo. The 22 Bats cases, path dependency probe and pool smoke passed.
+
+At `6a8eb220`, two Bats tests reproduced missing Nix flags and an empty
+archive after an inherited tar exclusion. Passing flags alone still failed
+a real header lookup. Kepler's GCC and binutils wrappers also need the
+x86_64 host selectors to apply those flags. With the selectors retained,
+a dependency under packaged explicit offload compiled, linked and ran a C
+fixture with a header and library supplied only through Nix flags. Archive
+creation ignores TAR_OPTIONS and GZIP. All 24 Bats cases and the worker
+smoke passed. The selector check covers Kepler's native host only.

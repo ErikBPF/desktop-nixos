@@ -50,12 +50,14 @@ for key in CARGO CARGO_MANIFEST_DIR CARGO_MANIFEST_PATH CARGO_CRATE_NAME CARGO_B
     CARGO_PKG_VERSION_PATCH CARGO_PKG_VERSION_PRE CARGO_PKG_AUTHORS CARGO_PKG_DESCRIPTION \
     CARGO_PKG_HOMEPAGE CARGO_PKG_REPOSITORY CARGO_PKG_LICENSE CARGO_PKG_LICENSE_FILE \
     CARGO_PKG_RUST_VERSION CARGO_PKG_README CARGO_PRIMARY_PACKAGE OUT_DIR \
+    NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu NIX_BINTOOLS_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu \
     LD_LIBRARY_PATH NIX_CC NIX_BINTOOLS NIX_CFLAGS_COMPILE NIX_LDFLAGS; do
   if [[ -v $key ]]; then clean+=("$key=${!key}"); fi
 done
 
 # ldd cannot inspect a shell wrapper. Serialize only archive creation.
 prepare_gcc() (
+  unset TAR_OPTIONS GZIP
   set -euo pipefail
   exec 9>"$dir/lock" || exit 1
   flock 9 || exit 1

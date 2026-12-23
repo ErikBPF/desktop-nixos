@@ -319,3 +319,28 @@ SCRIPT
   [ "$status" -eq 0 ]
   [ "$output" = "/fixture main.rs -lfixture" ]
 }
+
+@test "explicit offload preserves named Nix inputs for local native drivers" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec "$CC"' >"$BATS_TEST_TMPDIR/cargo"
+  cat >"$BATS_TEST_TMPDIR/native" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ ! -v SECRET_CANARY && ! -v NIX_PRIVATE_NOTE ]] || exit 1
+[[ $NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu == 1 && $NIX_BINTOOLS_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu == 1 ]] || exit 1
+echo "$NIX_CC $NIX_BINTOOLS $NIX_CFLAGS_COMPILE $NIX_LDFLAGS"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/native"
+  run env CC=native NIX_PRIVATE_NOTE=canary NIX_CC=/cc NIX_BINTOOLS=/tools \
+    NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu=1 NIX_BINTOOLS_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu=1 \
+    NIX_CFLAGS_COMPILE="-isystem /headers" NIX_LDFLAGS="-L/libs -lfixture" bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = "/cc /tools -isystem /headers -L/libs -lfixture" ]
+}
+
+@test "inherited tar exclusions cannot remove compiler files" {
+  native_fixture
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$BATS_TEST_TMPDIR/sccache"
+  run env TAR_OPTIONS=--exclude=wrapper bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$root/bin/cc" -c example.c
+  [ "$status" -eq 0 ]
+  [ "$(tar -xOzf "$XDG_RUNTIME_DIR"/kepler-cc-*/toolchain.tar.gz)" = "test compiler" ]
+}

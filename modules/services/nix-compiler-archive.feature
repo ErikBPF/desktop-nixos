@@ -50,3 +50,11 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given explicit offload needs to validate target-specific compiler overrides
     When the selected compiler cannot report its target list
     Then offload reports the failure before starting Cargo
+
+  Scenario: A shell selects Nix compiler inputs
+    When explicit offload runs a local native driver
+    Then it receives the Nix compiler and linker flags without unrelated shell settings
+
+  Scenario: A shell excludes files from personal archives
+    When the compiler wrapper packages GCC
+    Then the compiler archive includes the closure regardless of inherited tar exclusions
