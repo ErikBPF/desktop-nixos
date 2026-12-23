@@ -41,13 +41,13 @@ in {
     laneSecretName = lane: field: "k3s-bootstrap-vault-approle-${lane}-${field}-id";
     laneSecretKey = lane: field: "k3s_bootstrap/vault_approle_${lib.replaceStrings ["-"] ["_"] lane}_${field}_id";
     laneSecretAttrs = lib.listToAttrs (lib.concatMap (lane:
-      map (field:
-        lib.nameValuePair (laneSecretName lane field) {
-          inherit sopsFile;
-          key = laneSecretKey lane field;
-          mode = "0400";
-        }) ["role" "secret"])
-    vaultLanes);
+        map (field:
+          lib.nameValuePair (laneSecretName lane field) {
+            inherit sopsFile;
+            key = laneSecretKey lane field;
+            mode = "0400";
+          }) ["role" "secret"])
+      vaultLanes);
     laneSecretsReady =
       lib.concatMapStrings (lane: " && test -s ${config.sops.secrets.${laneSecretName lane "role"}.path} && test -s ${config.sops.secrets.${laneSecretName lane "secret"}.path}")
       vaultLanes;

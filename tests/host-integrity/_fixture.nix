@@ -1,4 +1,6 @@
-{output ? "check"}: let
+{
+  output ? "check",
+}: let
   flake = builtins.getFlake (toString ../..);
   lib = flake.inputs.nixpkgs.lib;
   make = enabled: extraModules:

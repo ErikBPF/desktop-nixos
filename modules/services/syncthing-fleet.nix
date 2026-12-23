@@ -185,21 +185,22 @@
           id = deviceIDs."${peer}_id";
           addresses = ["tcp://${peer}:22000" "dynamic"];
         });
-        folders = lib.mapAttrs (id: f:
-          {
-            label = folderLabels.${id};
-            inherit (f) path;
-            devices =
-              if f.devices != null
-              then f.devices
-              else shareWith;
-          }
-          # Receivers keep version history so an upstream corruption/wipe
-          # doesn't silently overwrite the only off-host copy.
-          // lib.optionalAttrs (f.versioning != null) {
-            inherit (f) versioning;
-          })
-        folders;
+        folders =
+          lib.mapAttrs (id: f:
+            {
+              label = folderLabels.${id};
+              inherit (f) path;
+              devices =
+                if f.devices != null
+                then f.devices
+                else shareWith;
+            }
+            # Receivers keep version history so an upstream corruption/wipe
+            # doesn't silently overwrite the only off-host copy.
+            // lib.optionalAttrs (f.versioning != null) {
+              inherit (f) versioning;
+            })
+          folders;
       };
     };
   };
