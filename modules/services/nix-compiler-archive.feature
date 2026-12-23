@@ -8,3 +8,13 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given the previous daemon left its socket on disk
     When a native dependency is compiled again
     Then the restarted daemon loads the existing compiler archive
+
+  Scenario: A profile link selects the compiler
+    Given a profile links cc to the Nix GCC wrapper
+    When the compiler client runs
+    Then it uses the store toolchain and preserves the cc alias
+
+  Scenario: The native daemon exits just before compilation
+    When the compiling client must start a replacement daemon
+    Then the client has a private archive override until it exits
+    And the temporary configuration is removed on success or failure

@@ -4,6 +4,9 @@ if [[ -z ${XDG_RUNTIME_DIR:-} || -z ${SCCACHE_WEBDAV_ENDPOINT:-} || ! -r $SCCACH
   exec "$@"
 fi
 
+# Cargo nests a workspace wrapper before rustc. Preserve its environment.
+if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
+
 # Cargo writes arbitrary build-script settings next to OUT_DIR. Preserve them
 # locally instead of silently dropping them or forwarding them to the pool.
 if [[ ${1##*/} == rustc ]]; then
@@ -30,33 +33,40 @@ for key in CARGO CARGO_MANIFEST_DIR CARGO_MANIFEST_PATH CARGO_CRATE_NAME CARGO_B
   if [[ -v $key ]]; then clean+=("$key=${!key}"); fi
 done
 
-# Idle daemons leave their socket file behind. A filesystem check alone would
-# let the next invocation auto-start a daemon without the compiler archive.
-gcc_running() {
-  [[ -S $socket ]] && grep -Fq " $socket" /proc/net/unix
-}
-
-# ldd cannot discover a shell wrapper's runtime. Package the exact immutable
-# store closure once, keeping different development shells on separate sockets.
+# ldd cannot inspect a shell wrapper. Serialize only archive creation.
 prepare_gcc() (
   set -euo pipefail
-  umask 077
-  local dir=$XDG_RUNTIME_DIR/kepler-cc-$hash
-  mkdir -p "$dir"
   exec 9>"$dir/lock"
   flock 9
-  if gcc_running; then exit 0; fi
-  trap 'rm -f "$dir/client.toml" "$dir/archive.tmp"' EXIT
-  if [[ ! -s $dir/toolchain.tar.gz ]]; then
-    nix-store --query --requisites "$root" | cut -c2- | LC_ALL=C sort | \
-      tar --sort=name --hard-dereference -C / --files-from=- -cf - | \
-      gzip -1n >"$dir/archive.tmp"
-    mv "$dir/archive.tmp" "$dir/toolchain.tar.gz"
-  fi
-  # Only the daemon bootstrap needs the combined config. Remove it on exit.
-  cat "$SCCACHE_CONF" >"$dir/client.toml"
+  if [[ -s $dir/toolchain.tar.gz ]]; then exit 0; fi
+  trap 'rm -f "$dir/archive.tmp"' EXIT
+  nix-store --query --requisites "$root" | cut -c2- | LC_ALL=C sort | \
+    tar --sort=name --hard-dereference -C / --files-from=- -cf - | \
+    gzip -1n >"$dir/archive.tmp"
+  mv "$dir/archive.tmp" "$dir/toolchain.tar.gz"
+)
+
+compiler=$1
+if [[ $compiler != */* ]]; then compiler=$(command -v -- "$compiler"); fi
+case ${compiler##*/} in
+  cc|gcc|c++|g++) resolved=$(realpath -m -- "$compiler") ;;
+  *) resolved= ;;
+esac
+if [[ $resolved =~ ^(/nix/store/([a-z0-9]{32})-gcc-wrapper-[a-zA-Z0-9._+-]+)/bin/(cc|gcc|c\+\+|g\+\+)$ ]]; then
+  root=${BASH_REMATCH[1]}
+  hash=${BASH_REMATCH[2]}
+  socket=$XDG_RUNTIME_DIR/sccache-cc-$hash.sock
+  dir=$XDG_RUNTIME_DIR/kepler-cc-$hash
+  (umask 077; mkdir -p "$dir")
+  if [[ ! -s $dir/toolchain.tar.gz ]]; then prepare_gcc; fi
+
+  # Any compile can auto-start a new daemon. Keep its private configuration
+  # until that client exits, without holding the archive lock during compilation.
+  conf=$(mktemp "$dir/client.XXXXXXXX.toml")
+  trap 'rm -f "$conf"' EXIT
+  cat "$SCCACHE_CONF" >"$conf"
   for name in gcc g++ cc c++; do
-    cat >>"$dir/client.toml" <<TOML
+    cat >>"$conf" <<TOML
 
 [[dist.toolchains]]
 type = "path_override"
@@ -65,16 +75,9 @@ archive = "$dir/toolchain.tar.gz"
 archive_compiler_executable = "$root/bin/$name"
 TOML
   done
-  "${clean[@]}" SCCACHE_SERVER_UDS="$socket" SCCACHE_CONF="$dir/client.toml" \
-    sccache --dist-status >/dev/null 9>&-
-)
-
-compiler=$1
-if [[ $compiler != */* ]]; then compiler=$(command -v -- "$compiler"); fi
-if [[ $compiler =~ ^(/nix/store/([a-z0-9]{32})-gcc-wrapper-[a-zA-Z0-9._+-]+)/bin/(cc|gcc|c\+\+|g\+\+)$ ]]; then
-  root=${BASH_REMATCH[1]}
-  hash=${BASH_REMATCH[2]}
-  socket=$XDG_RUNTIME_DIR/sccache-cc-$hash.sock
-  if ! gcc_running; then prepare_gcc; fi
+  shift
+  "${clean[@]}" SCCACHE_SERVER_UDS="$socket" SCCACHE_CONF="$conf" \
+    sccache "$root/bin/${compiler##*/}" "$@"
+else
+  exec "${clean[@]}" SCCACHE_SERVER_UDS="$socket" sccache "$@"
 fi
-exec "${clean[@]}" SCCACHE_SERVER_UDS="$socket" sccache "$@"

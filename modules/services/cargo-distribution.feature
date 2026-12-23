@@ -18,3 +18,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given a build script emits a rustc-env directive
     When Cargo compiles the dependent Rust target
     Then it keeps the compilation local and preserves the generated setting
+
+  Scenario: A workspace wrapper invokes rustc
+    Given Cargo passes a workspace wrapper before rustc
+    When a build script supplies a generated setting
+    Then the wrapper chain runs locally with the setting intact

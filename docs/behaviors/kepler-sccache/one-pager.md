@@ -31,7 +31,7 @@ The [compiler wrapper](../../../modules/services/_sccache-compiler.sh) packages
 the selected Nix GCC wrapper and its store dependencies under the user runtime
 directory. Concurrent C and C++ jobs share one archive per store hash. The
 GCC 15.3 fixture used about 140 MiB. The compiler archive contains no client
-configuration. Bootstrap uses a private, temporary client configuration.
+configuration. Each compiling client keeps a private override until it exits.
 Other C compilers keep sccache's native packaging behavior.
 
 Orion schedules jobs and runs a worker. Apollo runs a worker. Each root
@@ -120,3 +120,19 @@ started it again and reported a remote C compile. All three client reports
 showed zero distribution failures. The local-only build saw its private
 canary. These results cover the fixture, not the entire Aster dependency
 graph, a production login or a guaranteed speedup.
+
+## PR #676 review
+
+The review of `db380c6c` identified three gaps. All three new Bats cases
+failed on that revision. A nested workspace wrapper now runs locally with
+the original arguments and generated settings. Profile symlinks resolve
+to the GCC store closure while preserving the requested compiler alias.
+Every native client retains its own mode-0600 override until exit, so
+daemon startup no longer depends on a separate liveness probe. The test
+checks cleanup for both success and compiler failure.
+
+Nine Bats and six Python tests passed, along with ShellCheck and
+`just check-fast`. With sccache 0.21.0, a disposable Cargo build used a
+profile link for C, ran C++ concurrently and preserved a generated value
+through a workspace wrapper. After native daemon shutdown, cc-rs recorded
+a remote compile. The fixture reported zero distribution failures.

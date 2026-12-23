@@ -54,7 +54,7 @@ SCRIPT
   [ "$output" = local ]
 }
 
-@test "cc and c++ share a closure archive and temporary credentials stay outside it" {
+native_fixture() {
   root=/nix/store/0123456789abcdfghijklmnpqrsvwxyz-gcc-wrapper-15.3.0
   echo "fake-client-config" >"$SCCACHE_CONF"
   echo "test compiler" >"$BATS_TEST_TMPDIR/wrapper"
@@ -64,17 +64,17 @@ echo "$3" >>"$XDG_RUNTIME_DIR/queries"
 echo "$XDG_RUNTIME_DIR/wrapper"
 SCRIPT
   chmod +x "$BATS_TEST_TMPDIR/nix-store"
+}
+
+@test "cc and c++ share a closure archive and temporary credentials stay outside it" {
+  native_fixture
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == --dist-status ]]; then
-  grep -q 'type = "path_override"' "$SCCACHE_CONF"
-  grep -Fq '/bin/c++"' "$SCCACHE_CONF"
-  grep -Fq '/bin/cc"' "$SCCACHE_CONF"
-  [[ $(stat -c %a "$SCCACHE_CONF") == 600 ]]
-else
-  [[ $SCCACHE_SERVER_UDS == */sccache-cc-*.sock ]]
-fi
+grep -q 'type = "path_override"' "$SCCACHE_CONF"
+grep -Fq '/bin/c++"' "$SCCACHE_CONF"
+grep -Fq '/bin/cc"' "$SCCACHE_CONF"
+[[ $SCCACHE_SERVER_UDS == */sccache-cc-*.sock ]]
 SCRIPT
   for name in cc c++; do
     run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$root/bin/$name" -c example.c
@@ -82,7 +82,7 @@ SCRIPT
   done
   [ "$(cat "$BATS_TEST_TMPDIR/queries")" = "$root" ]
   [ "$(tar -xOzf "$XDG_RUNTIME_DIR"/kepler-cc-*/toolchain.tar.gz)" = "test compiler" ]
-  [ -z "$(find "$XDG_RUNTIME_DIR" -name client.toml)" ]
+  [ -z "$(find "$XDG_RUNTIME_DIR" -name 'client*.toml')" ]
 }
 
 @test "keep build-script rustc-env inputs local and intact" {
@@ -99,4 +99,48 @@ SCRIPT
     run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc --crate-name example
     [ "$output" = fixture ]
   done
+}
+
+@test "a nested workspace wrapper receives generated settings" {
+  touch "$SCCACHE_CONF"
+  export OUT_DIR="$BATS_TEST_TMPDIR/build/out" GENERATED_SUFFIX=nested
+  mkdir -p "$OUT_DIR"
+  echo 'cargo::rustc-env=GENERATED_SUFFIX=nested' >"$OUT_DIR/../output"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec "$@"' >"$BATS_TEST_TMPDIR/workspace"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$GENERATED_SUFFIX $*"' >"$BATS_TEST_TMPDIR/rustc"
+  chmod +x "$BATS_TEST_TMPDIR"/{workspace,rustc}
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" workspace rustc --crate-name example
+  [ "$output" = "nested --crate-name example" ]
+}
+
+@test "profile symlinks preserve the cc alias inside the store" {
+  native_fixture
+  ln -s "$root/bin/gcc" "$BATS_TEST_TMPDIR/cc"
+  cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "$1"
+SCRIPT
+  run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$BATS_TEST_TMPDIR/cc" -c example.c
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$root/bin/cc" ]
+}
+
+@test "every compiling client can start a replacement daemon with its own override" {
+  native_fixture
+  cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
+#!/usr/bin/env bash
+set -eu
+# Simulate the daemon disappearing immediately after any status probe.
+if [[ $1 == --dist-status ]]; then exit 0; fi
+grep -Fq "compiler_executable = \"$1\"" "$SCCACHE_CONF"
+[[ $(stat -c %a "$SCCACHE_CONF") == 600 ]]
+echo "$SCCACHE_CONF" >>"${SCCACHE_SERVER_UDS%/*}/clients"
+exit "$2"
+SCRIPT
+  for code in 0 17; do
+    run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" "$root/bin/cc" "$code"
+    [ "$status" -eq "$code" ]
+    [ ! -e "$(tail -1 "$XDG_RUNTIME_DIR/clients")" ]
+  done
+  [ "$(sort -u "$XDG_RUNTIME_DIR/clients" | wc -l)" -eq 2 ]
 }
