@@ -1483,3 +1483,13 @@ discovery-activation-diagnostic:
     timeout 15 sudo docker image ls --format "{{"{{"}}.Repository{{"}}"}} {{"{{"}}.ID{{"}}"}}" | grep hermes || true
     df -h /var/lib/docker /nix /home
     REMOTE
+
+# Initialize only a new, empty target. Retry an interrupted copy with copy, never init.
+postgres-recovery action:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(action)}} in
+      copy-media|copy-orion|init-media|init-orion|rehearsal) ;;
+      *) exit 2 ;;
+    esac
+    ssh -p 2222 erik@{{ip_discovery}} "sudo -n systemctl start --no-block postgres-{{action}}.service"

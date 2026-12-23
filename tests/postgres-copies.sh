@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export RESTIC_PASSWORD=disposable RESTIC_CACHE_DIR="$work/cache"
+source_repo="$work/source"
+export RESTIC_REPOSITORY="$work/copy"
+restic -r "$source_repo" init >/dev/null
+backup() {
+  restic -r "$source_repo" backup --stdin --stdin-filename "$1" --tag "$2" >/dev/null
+}
+echo unrelated | backup other.sql configs
+printf '%010000d' 1 | backup postgres.sql postgres
+copy() { RESTIC_FROM_REPOSITORY="$source_repo" RESTIC_FROM_PASSWORD=$RESTIC_PASSWORD bash scripts/postgres-copy.sh "$@"; }
+copy init
+copy sync
+copy sync
+restic snapshots --json | jq -e 'length==1 and .[0].paths==["/postgres.sql"]' >/dev/null
+restic dump latest /postgres.sql | cmp - <(printf '%010000d' 1)
+sleep 1
+echo partial | backup postgres.sql postgres
+if copy sync; then echo 'accepted truncated dump' >&2; exit 1; fi
+test "$(restic snapshots --json | jq length)" = 1
+
+# Stop before accessing an unmounted disk or a different subvolume.
+mkdir "$work/bin"
+printf '#!/bin/sh\necho "d4511ef9-7f62-4f0f-86d2-ee015344c289 /models"\n' >"$work/bin/findmnt"
+chmod +x "$work/bin/findmnt"
+for disk in media orion; do
+  if PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh "$disk"; then exit 1; fi
+done
+printf '#!/bin/sh\necho "d4511ef9-7f62-4f0f-86d2-ee015344c289 /projects"\n' >"$work/bin/findmnt"
+printf '#!/bin/sh\necho 1024\n' >"$work/bin/df"
+chmod +x "$work/bin/df"
+if PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh orion; then exit 1; fi
+PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh orion read
