@@ -13,7 +13,17 @@ if ! "${clean[@]}" sccache --dist-status | jq -e '.SchedulerStatus[1].num_server
   exit 1
 fi
 for key in RUSTC RUSTC_WORKSPACE_WRAPPER RUSTUP_HOME RUSTUP_TOOLCHAIN \
-    CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
+    SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
   if [[ -v $key ]]; then clean+=("$key=${!key}"); fi
 done
+# cc-rs supports HOST_CC, TARGET_CC and both spellings of CC_<target>.
+# Target triples can include hyphens, which are not shell identifiers.
+# Keep these local to Cargo. The compiler wrapper selects worker inputs.
+while IFS= read -r -d '' entry; do
+  key=${entry%%=*}
+  if [[ $key =~ ^(HOST_|TARGET_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)$ ||
+        $key =~ ^(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)_[a-z0-9][a-z0-9_.]*[-_][a-z0-9][a-z0-9_.-]*$ ]]; then
+    clean+=("$entry")
+  fi
+done < <(env -0)
 exec "${clean[@]}" RUSTC_WRAPPER="$OFFLOAD_WRAPPER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo "$@"

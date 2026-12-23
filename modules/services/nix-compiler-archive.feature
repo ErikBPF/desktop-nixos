@@ -29,3 +29,14 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given a header is available only through a custom include path
     When Cargo invokes a native compiler
     Then the compiler runs locally with its header search order intact
+
+  Scenario: The project pins its build timestamp
+    Given SOURCE_DATE_EPOCH selects a reproducible timestamp
+    When a native compiler expands __DATE__ and __TIME__
+    Then the local compiler receives the original epoch
+
+  Scenario: Explicit offload selects the project's native driver
+    Given a build script selects a compiler for its target and an SDK include path
+    When Cargo runs through explicit offload
+    Then the selected driver and SDK path reach the build script
+    And compiler-selection variables are excluded from the worker environment

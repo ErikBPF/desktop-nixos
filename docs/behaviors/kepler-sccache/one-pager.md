@@ -33,7 +33,10 @@ directory. Concurrent C and C++ jobs share one archive per store hash. The
 GCC 15.3 fixture used about 140 MiB. The compiler archive contains no client
 configuration. Each compiling client keeps a private override until it exits.
 Unrecognized compiler names, native compilers outside the Nix GCC wrapper
-closure and builds with custom native search paths run locally.
+closure and builds with custom native search paths run locally. Native
+compiles with `SOURCE_DATE_EPOCH` also stay local because sccache 0.21
+strips that setting. This includes the Aster shell tested here. Its Rust
+libraries can still run remotely. Preserve the epoch for reproducible builds.
 
 Orion schedules jobs and runs a worker. Apollo runs a worker. Each root
 overlay worker uses bubblewrap, a private 16 GiB tmpfs including a 4 GiB
@@ -164,3 +167,12 @@ seventeen Bats tests passed. In the disposable development shell, real
 C and C++ compiles found a fixture header using only the supplied paths,
 and a renamed Rust driver compiled a generated setting. Ordinary compiler
 probes continued to record worker successes without distribution failures.
+
+At `9b383e04` a synthetic Nix wrapper lost the build epoch, and the explicit
+launcher lost native driver choices. The two new cases passed after keeping
+pinned native builds local and retaining compiler choices for Cargo build
+scripts, including hyphenated and normalized target triples. The fixture
+compiled `char stamp[] = __DATE__ " " __TIME__;` with epochs 1234567890
+and 0. The C and C++ object files contained the expected UTC date and
+time. With the epoch absent, the separate native worker probes still
+succeeded. All nineteen Bats cases passed.

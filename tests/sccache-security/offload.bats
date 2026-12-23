@@ -3,7 +3,7 @@
 setup() {
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR" SCCACHE_CONF="$BATS_TEST_TMPDIR/config"
   export PATH="$BATS_TEST_TMPDIR:$PATH" SCCACHE_WEBDAV_ENDPOINT=http://localhost:4321/
-  unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
+  unset SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
   export SECRET_CANARY=private OFFLOAD_WRAPPER=/wrapper/bin/sccache
   script="$BATS_TEST_DIRNAME/../../modules/services/_cargo-offload.sh"
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
@@ -58,6 +58,11 @@ SCRIPT
 
 native_fixture() {
   root=/nix/store/0123456789abcdfghijklmnpqrsvwxyz-gcc-wrapper-15.3.0
+  cat >"$BATS_TEST_TMPDIR/realpath" <<SCRIPT
+#!/usr/bin/env bash
+echo "$root/bin/gcc"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/realpath"
   echo "fake-client-config" >"$SCCACHE_CONF"
   echo "test compiler" >"$BATS_TEST_TMPDIR/wrapper"
   cat >"$BATS_TEST_TMPDIR/nix-store" <<'SCRIPT'
@@ -117,6 +122,7 @@ SCRIPT
 
 @test "profile symlinks preserve the cc alias inside the store" {
   native_fixture
+  unlink "$BATS_TEST_TMPDIR/realpath"
   ln -s "$root/bin/gcc" "$BATS_TEST_TMPDIR/cc"
   cat >"$BATS_TEST_TMPDIR/sccache" <<'SCRIPT'
 #!/usr/bin/env bash
@@ -162,10 +168,6 @@ SCRIPT
 @test "a failed store query publishes no archive and runs the original compiler" {
   native_fixture
   echo 'exit 1' >>"$BATS_TEST_TMPDIR/nix-store"
-  cat >"$BATS_TEST_TMPDIR/realpath" <<SCRIPT
-#!/usr/bin/env bash
-echo "$root/bin/gcc"
-SCRIPT
   printf '%s\n' '#!/usr/bin/env bash' 'echo "local $*"' >"$BATS_TEST_TMPDIR/cc"
   chmod +x "$BATS_TEST_TMPDIR/"{cc,realpath}
   run bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" cc -c example.c -o example.o
@@ -250,4 +252,33 @@ SCRIPT
   run env CPATH=/all C_INCLUDE_PATH=/c CPLUS_INCLUDE_PATH=/cpp bash -euo pipefail "$script" offload build
   [ "$status" -eq 0 ]
   [ "$output" = '/all /c /cpp' ]
+}
+
+@test "pinned native timestamps bypass the cache that strips the epoch" {
+  native_fixture
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$SOURCE_DATE_EPOCH $*"' >"$BATS_TEST_TMPDIR/cc"
+  chmod +x "$BATS_TEST_TMPDIR/cc"
+  run env SOURCE_DATE_EPOCH=1234567890 bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" cc -c clock.c
+  [ "$status" -eq 0 ]
+  [ "$output" = "1234567890 -c clock.c" ]
+}
+
+@test "explicit offload retains fixed timestamps and target-specific native drivers" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  cat >"$BATS_TEST_TMPDIR/cargo" <<'SCRIPT'
+#!/usr/bin/env bash
+set -eu
+[[ -z ${CC_SECRET:-} && -z ${SECRET_CANARY:-} ]]
+[[ $(printenv CC_x86_64-unknown-linux-gnu) == cross-cc ]]
+[[ $CXX_x86_64_unknown_linux_gnu == cross-cxx ]]
+[[ $HOST_CC == build-cc && $TARGET_CXX == target-cxx ]]
+"$CC" "$CXX"
+SCRIPT
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$1 $CPATH $SOURCE_DATE_EPOCH"' >"$BATS_TEST_TMPDIR/selected-cc"
+  chmod +x "$BATS_TEST_TMPDIR/selected-cc"
+  run env CC_SECRET=private CC=selected-cc CXX=selected-cxx CPATH=/sdk SOURCE_DATE_EPOCH=1234567890 \
+    CC_x86_64-unknown-linux-gnu=cross-cc CXX_x86_64_unknown_linux_gnu=cross-cxx \
+    HOST_CC=build-cc TARGET_CXX=target-cxx bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = "selected-cxx /sdk 1234567890" ]
 }
