@@ -28,6 +28,7 @@ def run_recipe(tmp_path, arguments, env=None, expected_status=0):
     activate.chmod(0o755)
     graph = tmp_path / "disko-script"
     graph.write_text("for dev in /dev/disk/by-id/nvme-Force_MP510_19458242000129183963;\n")
+    (tmp_path / "flake.nix").write_text("a")
     nix = mock_bin / "nix"
     nix.write_text(
         f"#!{sys.executable}\n"
@@ -37,8 +38,15 @@ def run_recipe(tmp_path, arguments, env=None, expected_status=0):
         "    calls.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         f"if any('home.activationPackage' in arg for arg in sys.argv): print({str(activation)!r})\n"
         f"if any(arg.endswith('.diskoScript') for arg in sys.argv): print({str(graph)!r})\n"
+        "source = Path('flake.nix')\n"
+        "if '--expr' in sys.argv and 'fetchGit' in sys.argv[-1]:\n"
+        "    print('/nix/store/' + source.read_text()*32 + '-source')\n"
+        "    sys.exit(0)\n"
+        "if 'dry-activate' in sys.argv or '--dry-activate' in sys.argv:\n"
+        "    source.write_text('b')\n"
         "if sys.argv[1] == 'eval':\n"
-        "    print('192.0.2.40' if sys.argv[-1].endswith('.hostname') else '/nix/store/' + 'a'*32 + '-nixos-system-pathfinder-test')\n"
+        "    rev = source.read_text() if sys.argv[-1].startswith('.#') else sys.argv[-1].split('/')[3][0]\n"
+        "    print('192.0.2.40' if sys.argv[-1].endswith('.hostname') else '/nix/store/' + rev*32 + '-nixos-system-pathfinder-test')\n"
         "sys.exit(int(os.environ.get('MOCK_NIX_EXIT', '0')))\n"
     )
     nix.chmod(0o755)
@@ -141,7 +149,7 @@ def test_ordinary_recipes_offer_the_builder_pool_without_local_fallback(tmp_path
 
 @pytest.mark.parametrize("name", ["deploy-rs", "deploy-rs-preview", "deploy-rs-boot"])
 def test_deploy_rs_realizes_tool_and_closure_through_same_pool(tmp_path, name):
-    call = run_recipe(tmp_path, [name, "orion"])[0]
+    call = next(c for c in run_recipe(tmp_path, [name, "orion"]) if c[0] == "run")
     outer, inner = call[:call.index("--")], call[call.index("--") + 1:]
     assert outer[outer.index("--max-jobs") + 1] == "0"
     assert "--builders-use-substitutes" in outer
@@ -315,7 +323,12 @@ def test_home_switch_is_independent_and_uses_normal_xdg_roots(tmp_path):
 ])
 def test_compare_after_preview(tmp_path, arguments, endpoint, port):
     calls = run_recipe(tmp_path, arguments)
-    assert any(".#nixosConfigurations.pathfinder.config.system.build.toplevel.outPath" in call for call in calls[1:])
+    assert (tmp_path / "flake.nix").read_text() == "b"
+    snapshot = f"/nix/store/{'a'*32}-source"
+    assert f"{snapshot}#pathfinder" in calls[1]
+    assert calls[-1][-1] == f"{snapshot}#nixosConfigurations.pathfinder.config.system.build.toplevel.outPath"
+    if arguments == ["deploy-rs-preview", "pathfinder"]:
+        assert calls[2][-1] == f"{snapshot}#deploy.nodes.pathfinder.hostname"
     ssh, = [json.loads(line) for line in (tmp_path / "transport.jsonl").read_text().splitlines()]
     assert endpoint in ssh and ssh[ssh.index("-p") + 1] == port
     # Execute the remote command with only the intended tool available.
@@ -333,5 +346,6 @@ def test_compare_after_preview(tmp_path, arguments, endpoint, port):
 ])
 def test_failed_preview_skips_comparison(tmp_path, arguments):
     calls = run_recipe(tmp_path, arguments, {"MOCK_NIX_EXIT": "17"}, expected_status=17)
-    assert len(calls) == 1
+    assert len(calls) == 2
+    assert calls[-1][0] in ("dry-activate", "run")
     assert not (tmp_path / "transport.jsonl").exists()
