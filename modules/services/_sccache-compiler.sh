@@ -10,7 +10,10 @@ if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
 # Only filter compiler invocations whose input contract we know. Other
 # drivers and SDK-specific native builds need the caller's full environment.
 # Rust can invoke the same native linker as C and C++.
-for key in GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
+for key in GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH \
+    NIX_CFLAGS_COMPILE_BEFORE NIX_CFLAGS_LINK NIX_CXXSTDLIB_COMPILE NIX_CXXSTDLIB_LINK \
+    NIX_LDFLAGS_BEFORE NIX_LDFLAGS_AFTER NIX_LDFLAGS_HARDEN NIX_DYNAMIC_LINKER \
+    NIX_IGNORE_LD_THROUGH_GCC NIX_SET_BUILD_ID NIX_DONT_SET_RPATH; do
   if [[ -v $key ]]; then exec "$@"; fi
 done
 case ${1##*/} in
@@ -60,7 +63,7 @@ for key in CARGO CARGO_MANIFEST_DIR CARGO_MANIFEST_PATH CARGO_CRATE_NAME CARGO_B
     CARGO_PKG_RUST_VERSION CARGO_PKG_README CARGO_PRIMARY_PACKAGE OUT_DIR \
     NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu NIX_BINTOOLS_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu \
     NIX_HARDENING_ENABLE NIX_HARDENING_DISABLE \
-    LD_LIBRARY_PATH NIX_CC NIX_BINTOOLS NIX_CFLAGS_COMPILE NIX_LDFLAGS; do
+    LD_LIBRARY_PATH NIX_CC NIX_BINTOOLS NIX_ENFORCE_NO_NATIVE NIX_CFLAGS_COMPILE NIX_LDFLAGS; do
   if [[ -v $key ]]; then clean+=("$key=${!key}"); fi
 done
 

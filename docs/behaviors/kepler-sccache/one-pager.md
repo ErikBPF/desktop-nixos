@@ -234,3 +234,11 @@ explicit offload all rejected the probe with -1 (E0554) and accepted it
 with 1. Each Cargo run used a separate target directory. This tested the
 installed Rust toolchain only. All 28 isolated Bats cases and the worker
 smoke passed.
+
+At `4159b4f3` the wrapper failed a native link test and a Rust binary
+lost the only search path to libkepler_fixture.a. Additional GCC and
+binutils controls from the installed wrappers' nix-support/add-flags.sh
+now select local execution. Both Cargo paths and direct rustc linked
+and ran with NIX_CFLAGS_LINK or NIX_LDFLAGS_BEFORE as the sole library
+path. The 29 isolated Bats tests and worker smoke passed. The link fixture
+exercises those two flags, not all possible linker policies.

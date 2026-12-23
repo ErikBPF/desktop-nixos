@@ -69,3 +69,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     When ordinary Cargo or explicit offload runs the native compiler
     Then the original compiler applies the policy locally
     And its stack protection matches direct GCC
+
+  Scenario: Nix supplies additional compiler or linker settings
+    Given a library is available only through NIX_CFLAGS_LINK or NIX_LDFLAGS_BEFORE
+    When ordinary Cargo or explicit offload links a program
+    Then the original compiler links locally with the Nix settings intact

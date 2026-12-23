@@ -398,3 +398,22 @@ SCRIPT
     done
   done
 }
+
+@test "both launchers link a library available only through Nix linker flags" {
+  native_fixture
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  export OFFLOAD_WRAPPER="$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec bash -euo pipefail "$RUSTC_WRAPPER" "$@"' >"$BATS_TEST_TMPDIR/cargo"
+  cd "$BATS_TEST_TMPDIR"
+  echo 'int fixture(void){ return 42; }' | "$root/bin/cc" -x c -c - -o fixture.o
+  ar rcs libkepler_fixture.a fixture.o
+  echo 'int fixture(void); int main(void){return fixture()!=42;}' >main.c
+  for key in NIX_CFLAGS_LINK NIX_LDFLAGS_BEFORE; do
+    for launcher in "$OFFLOAD_WRAPPER" "$script"; do
+      run env "$key=-L$PWD" bash -euo pipefail "$launcher" "$root/bin/cc" main.c -lkepler_fixture -o probe
+      [ "$status" -eq 0 ]
+      ./probe
+      [ ! -e "$BATS_TEST_TMPDIR/queries" ]
+    done
+  done
+}
