@@ -51,7 +51,7 @@ def test_orion_canary_uses_fresh_vault_enrollment():
     assert "docker.sock" not in source
     assert "podman.sock" not in source
     assert "networking.firewall.allowedTCPPorts = [6443 443 1514 1515];" in cluster
-    assert "networking.firewall.allowedUDPPorts = [5514];" in cluster
+    assert "networking.firewall.allowedUDPPorts = [5514];" not in cluster
 
 
 def test_live_canary_verifier_checks_runtime_and_attributed_alert():

@@ -80,12 +80,12 @@
           8765 # reserved for the docs-search MCP; no server runs here yet
           9000 # faster-whisper OpenAI API (LiteLLM on discovery)
         ];
+        interfaces.${uplink}.allowedUDPPorts = [5514]; # UniFi SIEM syslog
         allowedUDPPorts = [
           21027 # syncthing discovery
           111 # rpcbind UDP
           4000 # statd UDP
           4001 # lockd UDP
-          5514 # UniFi SIEM syslog
         ];
       };
     };
