@@ -74,3 +74,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given a library is available only through NIX_CFLAGS_LINK or NIX_LDFLAGS_BEFORE
     When ordinary Cargo or explicit offload links a program
     Then the original compiler links locally with the Nix settings intact
+
+  Scenario: A dependency uses quoted compiler flags
+    Given cc-rs shell parsing is enabled for a quoted SDK path containing spaces
+    When explicit offload starts Cargo
+    Then cc-rs receives the parsing mode and original flags without unrelated CC variables

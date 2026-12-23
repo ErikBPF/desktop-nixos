@@ -24,13 +24,15 @@ done
 # cc-rs supports HOST_CC, TARGET_CC and both spellings of CC_<target>.
 # Target triples can include hyphens, which are not shell identifiers.
 # Keep these local to Cargo. The compiler wrapper selects worker inputs.
+native_keys='(CC|CXX|AR|RANLIB|CFLAGS|CXXFLAGS|CPPFLAGS|ARFLAGS|RANLIBFLAGS|CXXSTDLIB_STATIC|CXXSTDLIB)'
 declare -A targets=()
 targets_loaded=false
 while IFS= read -r -d '' entry; do
   key=${entry%%=*}
-  if [[ $key =~ ^(HOST_|TARGET_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)$ ]]; then
+  if [[ $key =~ ^(CC_SHELL_ESCAPED_FLAGS|CC_FORCE_DISABLE|CC_KNOWN_WRAPPER_CUSTOM|CRATE_CC_NO_DEFAULTS|CROSS_COMPILE)$ ||
+        $key =~ ^(HOST_|TARGET_)?${native_keys}$ ]]; then
     clean+=("$entry")
-  elif [[ $key =~ ^(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)_([a-zA-Z0-9_.-]+)$ ]]; then
+  elif [[ $key =~ ^${native_keys}_([a-zA-Z0-9_.-]+)$ ]]; then
     suffix=${BASH_REMATCH[2]}
     if ! "$targets_loaded"; then
       if ! target_list=$("${clean[@]}" "${RUSTC:-rustc}" --print target-list </dev/null); then

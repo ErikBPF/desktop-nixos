@@ -242,3 +242,11 @@ now select local execution. Both Cargo paths and direct rustc linked
 and ran with NIX_CFLAGS_LINK or NIX_LDFLAGS_BEFORE as the sole library
 path. The 29 isolated Bats tests and worker smoke passed. The link fixture
 exercises those two flags, not all possible linker policies.
+
+At `f4cb44f7`, explicit offload lost CC_SHELL_ESCAPED_FLAGS and split
+a quoted CFLAGS include path. Regular Cargo found only.h and explicit
+offload did not. The launcher now distinguishes named cc-rs controls
+from target overrides, including CPPFLAGS and ranlib selection. With
+cc-rs 1.13.0 both builds found the header and ran in separate target
+directories. All 30 isolated Bats cases passed, including the unrelated
+variable exclusions.

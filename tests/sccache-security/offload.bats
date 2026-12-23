@@ -417,3 +417,17 @@ SCRIPT
     done
   done
 }
+
+@test "explicit offload keeps the cc-rs parsing mode with quoted flags" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  target_fixture
+  cat >"$BATS_TEST_TMPDIR/cargo" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ $CC_SHELL_ESCAPED_FLAGS == 1 && ! -v CC_local_note && ! -v CC_SECRET ]] || exit 1
+echo "$CFLAGS $CPPFLAGS $RANLIB $CXXSTDLIB_STATIC $CRATE_CC_NO_DEFAULTS"
+SCRIPT
+  flags="-I'/sdk headers'"
+  run env CC_SHELL_ESCAPED_FLAGS=1 CC_local_note=private CC_SECRET=private CFLAGS="$flags" CPPFLAGS=-DFOO RANLIB=ranlib CXXSTDLIB_STATIC=1 CRATE_CC_NO_DEFAULTS=1 bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = "$flags -DFOO ranlib 1 1" ]
+}
