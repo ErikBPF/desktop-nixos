@@ -62,7 +62,9 @@ def main():
     for recipe in ("deploy-rs", "deploy-rs-preview"):
         result = subprocess.run(
             ["bash", "--noprofile", "--norc", "-c",
-             'nix() { printf \'%s\\n\' "$@"; }\nexport -f nix\n'
+             'nix() { if [[ $2 == --impure ]]; then echo /nix/store/snapshot; '
+             'elif [[ $1 == eval ]]; then echo /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-discovery-test; else printf \'%s\\n\' "$@"; fi; }\nexport -f nix\n'
+             'ssh() { :; }\nexport -f ssh\n'
              'exec just --no-dotenv --shell bash --shell-arg -c "$@"',
               "hermes-orion-deploy", *overlay_overrides, recipe, "discovery",
              hosts["discovery"]["tailscaleIp"]],
@@ -78,11 +80,12 @@ def main():
         assert actual == expected, f"{recipe}: expected {expected}, got {actual}"
         assert argv[:2] == ["run", "--builders"]
         assert argv[2].strip(" ;") == builders
-        assert argv[argv.index(".#deploy-rs") + 1] == "--"
+        source = "/nix/store/snapshot" if recipe == "deploy-rs-preview" else "."
+        assert argv[argv.index(f"{source}#deploy-rs") + 1] == "--"
         assert argv[argv.index("--hostname") + 1] == hosts["discovery"]["tailscaleIp"]
         assert ("--dry-activate" in argv) == (recipe == "deploy-rs-preview")
         assert argv[argv.index("--max-jobs") + 1] == "0"
-        assert "--skip-checks" in argv and ".#discovery" in argv
+        assert "--skip-checks" in argv and f"{source}#discovery" in argv
         assert argv[argv.index("builders-use-substitutes") + 1] == "true"
     print("PASS: deploy and preview preserve Orion overrides (2 cases; 7 cases total)")
 

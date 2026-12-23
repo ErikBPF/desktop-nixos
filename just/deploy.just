@@ -105,15 +105,33 @@ deploy target ip port="2222" user="erik":
         --option builders-use-substitutes true \
         --max-jobs 0
 
+# Dry activation has copied the candidate to the target's store.
+_preview-diff snapshot target host port="2222" user="erik":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    host={{quote(host)}}
+    if [[ -z "$host" ]]; then
+      host=$(nix eval --raw {{quote(snapshot + "#deploy.nodes." + target + ".hostname")}})
+    fi
+    candidate=$(nix eval --raw {{quote(snapshot + "#nixosConfigurations." + target + ".config.system.build.toplevel.outPath")}})
+    [[ "$candidate" =~ ^/nix/store/[a-z0-9]{32}-nixos-system-[a-zA-Z0-9._+-]+$ ]] || { echo "Invalid system store path" >&2; exit 1; }
+    ssh -p {{quote(port)}} -- {{quote(user)}}@"$host" \
+      "if command -v nvd >/dev/null; then nvd diff /run/current-system $candidate; \
+       else nix store diff-closures /run/current-system $candidate; fi"
+
 # Show remote activation changes; dry activation can update directory metadata.
 deploy-preview target ip port="2222" user="erik":
-    BUILDERS="$(just _builders {{target}})"; \
-    NIX_SSHOPTS="-p {{port}}" nixos-rebuild dry-activate --flake .#{{target}} \
-        --target-host {{user}}@{{ip}} \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    snapshot=$(nix eval --impure --raw --expr '(builtins.fetchGit ./.).outPath')
+    BUILDERS="$(just _builders {{quote(target)}})"
+    NIX_SSHOPTS={{quote("-p " + port)}} nixos-rebuild dry-activate --flake "$snapshot"#{{quote(target)}} \
+        --target-host {{quote(user + "@" + ip)}} \
         --use-substitutes --sudo --show-trace \
         --option builders "$BUILDERS" \
         --option builders-use-substitutes true \
         --max-jobs 0
+    just _preview-diff "$snapshot" {{quote(target)}} {{quote(ip)}} {{quote(port)}} {{quote(user)}}
 
 # deploy-rs: subsequent switch WITH magic rollback (activate → re-check SSH →
 # auto-revert if the host lost reachability). Uses Orion as the only builder and
@@ -141,11 +159,15 @@ deploy-rs target hostname="":
 
 # Build and show activation changes without switching the remote system.
 deploy-rs-preview target hostname="":
-    BUILDERS="$(just _builders {{target}})"; \
-    nix run --builders "$BUILDERS" --builders-use-substitutes --max-jobs 0 .#deploy-rs -- --skip-checks --dry-activate {{if hostname == "" { "" } else { "--hostname " + quote(hostname) }}} .#{{target}} \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    snapshot=$(nix eval --impure --raw --expr '(builtins.fetchGit ./.).outPath')
+    BUILDERS="$(just _builders {{quote(target)}})"
+    nix run --builders "$BUILDERS" --builders-use-substitutes --max-jobs 0 "$snapshot"#deploy-rs -- --skip-checks --dry-activate {{if hostname == "" { "" } else { "--hostname " + quote(hostname) }}} "$snapshot"#{{quote(target)}} \
         -- --option builders "$BUILDERS" \
            --option builders-use-substitutes true \
            --max-jobs 0
+    just _preview-diff "$snapshot" {{quote(target)}} {{quote(hostname)}}
 
 # Like deploy-rs, but --boot: set the new generation as the NEXT-BOOT target
 # WITHOUT live-activating. For GPU/driver hosts (kepler, discovery) where an
