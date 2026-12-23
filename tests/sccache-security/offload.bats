@@ -301,3 +301,21 @@ SCRIPT
   [ "$status" -eq 0 ]
   [ "$output" = kept ]
 }
+
+@test "explicit offload stops before Cargo when target discovery fails" {
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'touch "$XDG_RUNTIME_DIR/started"' >"$BATS_TEST_TMPDIR/cargo"
+  run env RUSTC=false CC_x86_64_unknown_linux_gnu=selected bash -euo pipefail "$script" offload build
+  [ "$status" -ne 0 ]
+  [[ $output == *"target-list"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/started" ]
+}
+
+@test "Rust links retain the local library search path" {
+  touch "$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$LIBRARY_PATH $*"' >"$BATS_TEST_TMPDIR/rustc"
+  chmod +x "$BATS_TEST_TMPDIR/rustc"
+  run env LIBRARY_PATH=/fixture bash -euo pipefail "$BATS_TEST_DIRNAME/../../modules/services/_sccache-compiler.sh" rustc main.rs -lfixture
+  [ "$status" -eq 0 ]
+  [ "$output" = "/fixture main.rs -lfixture" ]
+}

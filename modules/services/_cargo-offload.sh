@@ -28,12 +28,19 @@ while IFS= read -r -d '' entry; do
   elif [[ $key =~ ^(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)_([a-zA-Z0-9_.-]+)$ ]]; then
     suffix=${BASH_REMATCH[2]}
     if ! "$targets_loaded"; then
-      target_list=$("${clean[@]}" "${RUSTC:-rustc}" --print target-list) || target_list=
+      if ! target_list=$("${clean[@]}" "${RUSTC:-rustc}" --print target-list </dev/null); then
+        echo "Cannot validate native overrides with rustc --print target-list. Set RUSTC or use regular Cargo." >&2
+        exit 1
+      fi
       while IFS= read -r target; do
         [[ $target =~ ^[a-zA-Z0-9_.-]+$ ]] || continue
         targets[$target]=1
         targets[${target//[-.]/_}]=1
       done <<<"$target_list"
+      if (( ${#targets[@]} == 0 )); then
+        echo "rustc --print target-list returned no targets" >&2
+        exit 1
+      fi
       targets_loaded=true
     fi
     [[ -n ${targets[$suffix]:-} ]] || continue

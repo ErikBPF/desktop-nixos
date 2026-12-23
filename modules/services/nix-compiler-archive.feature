@@ -45,3 +45,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     Given the shell defines CC_local_note and both forms of a known Rust target override
     When explicit offload starts Cargo
     Then Cargo receives both target overrides without the unrelated note
+
+  Scenario: Rust target discovery fails
+    Given explicit offload needs to validate target-specific compiler overrides
+    When the selected compiler cannot report its target list
+    Then offload reports the failure before starting Cargo

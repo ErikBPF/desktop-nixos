@@ -9,11 +9,15 @@ if [[ ${2:-} == rustc || ${2:-} == */rustc ]]; then exec "$@"; fi
 
 # Only filter compiler invocations whose input contract we know. Other
 # drivers and SDK-specific native builds need the caller's full environment.
+# Rust can invoke the same native linker as C and C++.
+for key in GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
+  if [[ -v $key ]]; then exec "$@"; fi
+done
 case ${1##*/} in
   rustc) ;;
   cc|gcc|c++|g++)
     # sccache strips SOURCE_DATE_EPOCH before invoking the compiler.
-    for key in SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
+    for key in SOURCE_DATE_EPOCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH; do
       if [[ -v $key ]]; then exec "$@"; fi
     done
     ;;

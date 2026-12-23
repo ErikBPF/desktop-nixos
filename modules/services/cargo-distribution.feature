@@ -44,3 +44,8 @@ Feature: Cargo distributes eligible builds on enrolled Kepler
     Given a renamed Rust compiler needs a generated build setting
     When Cargo invokes the compiler
     Then the original command runs locally with its environment intact
+
+  Scenario: A Rust binary links against a private library directory
+    Given LIBRARY_PATH is the only search path containing the library
+    When Rust links the executable
+    Then the local compiler retains the original library path

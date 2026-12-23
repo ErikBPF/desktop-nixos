@@ -185,3 +185,12 @@ build script under the packaged `cargo offload build --offline` saw both
 forms of the x86_64 Linux override and neither canary. This checks environment
 filtering, not isolation from untrusted build scripts. For custom targets
 outside the Rust list, use a generic driver override or ordinary Cargo.
+
+At `51cfb067` two Bats checks failed. The explicit launcher started Cargo
+after a failed target probe, and Rust lost its native linker search path.
+Direct rustc linked a fixture provided only through LIBRARY_PATH, while
+the wrapped link failed with `cannot find -lkepler_fixture`. Both binaries
+linked and ran with the rebuilt wrapper. Rust invocations with custom GCC
+search paths now stay local. Explicit offload stops before Cargo on failed
+or empty target discovery. Set RUSTC for a compiler configured only through
+Cargo. The 22 Bats cases, path dependency probe and pool smoke passed.
