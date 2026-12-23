@@ -1,6 +1,12 @@
 # Distributed sccache enrollment
 
-**Status:** Workers enrolled. Kepler client activation awaits maintenance boot.
+**Status:** Workers enrolled. Kepler stages this change for the next boot.
+
+For an already enrolled Kepler, run `just dry kepler` and inspect the change.
+With rollout approval, `just switch-kepler` stages the generation. It becomes
+active only after a reboot. Use `just reboot-kepler` from a separate control
+host during an approved window. The reboot interrupts running services.
+Then follow step 6 in a fresh session. Steps 1–5 are for initial enrollment.
 
 1. Review the companion change to `homelab-iac/tailscale/acl/policy.hujson`.
    Its operator applies the policy. Kepler must reach Orion on TCP 10600
@@ -38,16 +44,24 @@
    then Apollo. Preserve Kepler's operator-controlled activation hold.
    Check `sccache-scheduler.service` on Orion and `sccache-worker.service`
    on each enrolled worker.
-6. In a fresh login use a disposable Rust library with unique source.
-   Run `cargo offload build`, then inspect the isolated daemon with
+6. After activation, start a fresh login. Confirm `RUSTC_WRAPPER` names a
+   store path ending in `/bin/sccache`, `CARGO_BUILD_JOBS=4` and
+   `CARGO_INCREMENTAL=0`. In an approved shell use a disposable Rust
+   library with unique source. Run `cargo build --offline` and inspect
    `SCCACHE_SERVER_UDS="$XDG_RUNTIME_DIR/sccache-offload.sock" sccache --show-stats`.
-   Require a distributed compile attributed to the worker. A positive
-   `--dist-status` alone proves neither authentication nor placement.
-   Repeat with a new empty target directory and check for a Rust cache hit.
-   Verify both workers with independent cold inputs. Confirm that ordinary
-   Cargo still works with the pool unavailable.
-7. On client credential rotation or rollback, run
-   `SCCACHE_SERVER_UDS="$XDG_RUNTIME_DIR/sccache-offload.sock" sccache --stop-server`
-   between builds. Removing a host's encrypted file from the flake disables
-   its distributed role on the next activation. Revoke a compromised worker
-   by rotating the signing key and reissuing retained workers' JWTs.
+   Require a worker success, then a Rust hit after rebuilding with
+   `--target-dir warm` in a fresh directory. A scheduler response alone is
+   insufficient. Build again with `RUSTC_WRAPPER= cargo build --offline --target-dir private`
+   and check there is no new compiler request from this build.
+7. Compile unique C and C++ inputs with `"$RUSTC_WRAPPER" cc -c probe.c`
+   and `"$RUSTC_WRAPPER" c++ -c probe.cpp`. Inspect the corresponding
+   `$XDG_RUNTIME_DIR/sccache-cc-*.sock` using the same stats command.
+   Expect worker successes and no new distribution failures. When idle,
+   stop that daemon, then compile a changed input through cc-rs and verify
+   another remote success with the same archive.
+8. For credential rotation or rollback, wait for builds to finish. Run
+   `SCCACHE_SERVER_UDS="$sock" sccache --stop-server` for each of the
+   above sockets. Clear `RUSTC_WRAPPER` to bypass the pool immediately.
+   Removing enrollment from the flake disables the distributed role on
+   the next activation. Revoke a compromised worker by rotating the
+   signing key and reissuing retained workers' JWTs.

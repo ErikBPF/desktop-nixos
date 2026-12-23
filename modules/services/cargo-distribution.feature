@@ -1,0 +1,20 @@
+Feature: Cargo distributes eligible builds on enrolled Kepler
+  Scenario: A regular build can use both workers
+    Given a provisioned Kepler login
+    When a project invokes Cargo without a subcommand wrapper
+    Then its compiler wrapper selects the distributed pool with four jobs and incremental mode off
+    And Cargo metadata survives without forwarding arbitrary login variables
+
+  Scenario: A project needs a local-only build
+    When the caller clears RUSTC_WRAPPER for Cargo
+    Then neither compiler workers nor the shared compiler cache receive the build
+
+  Scenario: A session has no distributed credentials
+    When Cargo invokes the default compiler wrapper
+    Then the compiler runs locally
+    But explicit cargo offload still rejects the missing credentials
+
+  Scenario: Cargo exports a build-script setting
+    Given a build script emits a rustc-env directive
+    When Cargo compiles the dependent Rust target
+    Then it keeps the compilation local and preserves the generated setting

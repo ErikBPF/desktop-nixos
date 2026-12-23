@@ -1,3 +1,17 @@
+# Kepler compiler checks
+
+**Status:** Default distribution supersedes the initial opt-in behavior.
+
+- [Cargo defaults](../../../modules/services/cargo-distribution.feature)
+  map to `test_dist.py` for evaluated host settings and `offload.bats` for
+  credential failure, explicit preflight, metadata and generated inputs.
+  Exercise local-only mode with the disposable Cargo check in the rollout.
+- [Native compiler packaging](../../../modules/services/nix-compiler-archive.feature)
+  maps to the cc and c++ Bats fixture and the live restart check in the
+  [rollout](rollout.md). A mocked launcher does not prove placement.
+
+## Original opt-in contract
+
 Kepler reuses Orion's existing WebDAV cache across Rust projects. Only an
 explicit Cargo subcommand may send compiler inputs to workers. It must refuse
 missing credentials or zero workers and must discard inherited shell secrets.

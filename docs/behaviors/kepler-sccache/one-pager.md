@@ -1,32 +1,38 @@
 # Rust builds from Kepler
 
-**Status:** Orion and Apollo served distributed Rust builds on 2026-12-22.
-Kepler is staged for the next maintenance boot.
+**Status:** The distributed pool is live. The Kepler default has been tested
+with the built wrapper in an isolated session. Host activation is separate.
 
 ## Outcome
 
-Kepler already sends Nix derivations to Orion. During inspection it still ran
-15 rustc processes and 16 linkers alongside six Kubernetes guests. Ordinary
-Cargo sessions now use the existing WebDAV cache after a new login. All
-three cache clients let nginx create directories on PUT. No project files,
-Nix builder settings or cache writer permissions change.
+After activation and a new login, ordinary Cargo projects on Kepler use
+Orion and Apollo for eligible compiler work. The default is four jobs per
+Cargo process with incremental compilation off. This is not a host CPU cap.
+Linking, build scripts, test execution and Nix builds retain their own
+placement. The explicit `cargo offload` command still checks for a worker
+before starting. A worker failure can still cause local compilation.
 
-After enrollment, run `cargo offload build` or `cargo offload test --workspace`
-in a trusted project's development shell. The command starts a separate
-sccache daemon, checks for a registered worker, disables incremental compilation
-and defaults to four Cargo jobs to limit fallback pressure. Ordinary Cargo
-keeps its incremental settings. Only eligible compiler work moves. Linking,
-build scripts, tests and isolated container builds still run where invoked.
-Worker failures after preflight can trigger local compilation.
+For a private project or a build that needs custom environment variables,
+set `RUSTC_WRAPPER=` before starting Cargo, for example
+`RUSTC_WRAPPER= cargo test`. This bypasses the configured wrapper and its
+shared cache. A project that independently invokes a cache needs its own
+override. For an entire shell use `export RUSTC_WRAPPER=`.
 
 ## Trust and resources
 
-sccache forwards compiler inputs and environment. The launcher drops inherited
-shell credentials. Cargo configuration, project build scripts and generated
-source can still supply secrets or private data. Use only projects approved
-for both workers and the shared cache, whose reads are open to the tailnet.
-Use ordinary Cargo with `RUSTC_WRAPPER=` for private builds. Dependencies
-needing custom shell variables may also require local compilation.
+Workers receive compiler inputs and a limited set of compiler variables.
+The shared cache is readable on the tailnet. Generated source, flags and
+package metadata may themselves contain sensitive material. Choose local
+mode before building such projects. Rust tests and targets with Cargo
+`rustc-env` build instructions compile locally to retain their environment.
+Other custom variables read with `env!` or `option_env!` may be absent.
+
+The [compiler wrapper](../../../modules/services/_sccache-compiler.sh) packages
+the selected Nix GCC wrapper and its store dependencies under the user runtime
+directory. Concurrent C and C++ jobs share one archive per store hash. The
+GCC 15.3 fixture used about 140 MiB. The compiler archive contains no client
+configuration. Bootstrap uses a private, temporary client configuration.
+Other C compilers keep sccache's native packaging behavior.
 
 Orion schedules jobs and runs a worker. Apollo runs a worker. Each root
 overlay worker uses bubblewrap, a private 16 GiB tmpfs including a 4 GiB
@@ -47,8 +53,8 @@ credential rotation and local fallback risks. The scheduler now stays in
 the foreground and rendered credential changes restart the affected units.
 
 See the [contract](test-contract.md) and [rollout](rollout.md).
-To recover, return to ordinary Cargo, stop the isolated daemon and revert
-host enrollment before withdrawing distributed network access. The existing
+To recover, clear `RUSTC_WRAPPER` and follow the rollout guide for daemon
+shutdown between builds. The existing
 WebDAV service and Nix builders remain independent.
 
 ## Shared cache rollout, 2026-12-21
@@ -94,3 +100,23 @@ placement for these inputs. It does not measure general speedup.
 Generation 179 is the default Kepler boot entry. The running system was
 left untouched. After the maintenance reboot, verify the installed Cargo
 subcommand in a fresh login using the [rollout checks](rollout.md).
+
+## Default build verification, 2026-12-23
+
+At `2a4365d5` ordinary Cargo used the cache-only daemon. An isolated C
+compile reported one distribution failure because `ldd` could not inspect
+the Nix shell script. The evaluated wrapper assertion also failed before
+implementation. The first Nix change introduced a recursive dependency
+on session variables. Moving the endpoint lookup to the explicit launcher
+fixed evaluation. Review caught stale socket files, build-script variables
+and a broad package-variable prefix. Tests reproduced the environment
+issues before the fixes.
+
+In the Aster development shell, a disposable offline Cargo project with
+the candidate login variables reported one remote Rust compile, then one
+cache hit in an empty target directory. Parallel C and C++ compiles reached
+different workers. After stopping the native daemon, a real cc-rs build
+started it again and reported a remote C compile. All three client reports
+showed zero distribution failures. The local-only build saw its private
+canary. These results cover the fixture, not the entire Aster dependency
+graph, a production login or a guaranteed speedup.

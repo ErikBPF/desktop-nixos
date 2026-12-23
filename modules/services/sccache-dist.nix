@@ -19,6 +19,15 @@ in {
     file = self + "/secrets/sops/sccache-${host}.yaml";
     dist = pkgs.sccache.override {distributed = true;};
     token = config.sops.placeholder;
+    clientEnv = ''
+      export SCCACHE_CONF=${lib.escapeShellArg config.sops.templates.sccache-client.path}
+    '';
+    # cc-rs also recognizes an absolute RUSTC_WRAPPER named sccache.
+    compiler = pkgs.writeShellApplication {
+      name = "sccache";
+      runtimeInputs = [pkgs.sccache pkgs.coreutils pkgs.nix pkgs.util-linux pkgs.gnutar pkgs.gzip pkgs.gnugrep];
+      text = clientEnv + builtins.readFile ./_sccache-compiler.sh;
+    };
     service = role: {
       wantedBy = ["multi-user.target"];
       after = ["tailscaled.service" "network-online.target"];
@@ -42,6 +51,11 @@ in {
         sops.secrets.sccache-client-token.sopsFile = file;
       })
       (lib.mkIf client {
+        environment.sessionVariables = {
+          RUSTC_WRAPPER = lib.mkForce "${compiler}/bin/sccache";
+          CARGO_BUILD_JOBS = "4";
+          CARGO_INCREMENTAL = "0";
+        };
         sops.templates.sccache-client = {
           owner = username;
           mode = "0400";
@@ -58,9 +72,10 @@ in {
             name = "cargo-offload";
             runtimeInputs = [pkgs.sccache pkgs.jq pkgs.coreutils];
             text =
-              ''
-                export SCCACHE_CONF=${lib.escapeShellArg config.sops.templates.sccache-client.path}
+              clientEnv
+              + ''
                 export SCCACHE_WEBDAV_ENDPOINT=${lib.escapeShellArg config.environment.sessionVariables.SCCACHE_WEBDAV_ENDPOINT}
+                export OFFLOAD_WRAPPER=${compiler}/bin/sccache
               ''
               + builtins.readFile ./_cargo-offload.sh;
           })

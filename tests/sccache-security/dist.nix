@@ -28,6 +28,13 @@ let
       ];
     }) config;
   in {
+    defaults =
+      builtins.intersectAttrs {
+        RUSTC_WRAPPER = null;
+        CARGO_BUILD_JOBS = null;
+        CARGO_INCREMENTAL = null;
+      }
+      config.environment.sessionVariables;
     directPut = config.environment.sessionVariables.SCCACHE_WEBDAV_DISABLE_CREATE_DIR or null;
     templates = builtins.mapAttrs (_: t: t.content) config.sops.templates;
     ports = config.networking.firewall.interfaces.tailscale0.allowedTCPPorts or [];
