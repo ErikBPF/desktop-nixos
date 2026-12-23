@@ -19,7 +19,8 @@ INVALID SQL
 CREATE TABLE public."LiteLLM_SpendLogs" ("startTime" int,status text,call_type text,proxy_server_request jsonb,response jsonb);
 COPY public."LiteLLM_SpendLogs" ("startTime", status, call_type, proxy_server_request, response) FROM stdin;
 SQL
- for n in $(seq 1 ${COUNT:-1000});do printf '%s\tsuccess\tacompletion\t{"messages":[{}]}\t{"choices":[{"message":{}}]}\n' "$n";done
+ local message=${MESSAGE:-'{}'}
+ for n in $(seq 1 ${COUNT:-1000});do printf '%s\tsuccess\tacompletion\t{"messages":[%s]}\t{"choices":[{"message":%s}]}\n' "$n" "$message" "$message";done
  cat <<'SQL'
 \.
 -- PostgreSQL database dump complete
@@ -33,3 +34,4 @@ export -f restic docker
 bash scripts/postgres-rehearsal.sh
 if COUNT=899 bash scripts/postgres-rehearsal.sh; then exit 1; fi
 if WHEN="2 days ago" bash scripts/postgres-rehearsal.sh; then exit 1; fi
+if MESSAGE=null bash scripts/postgres-rehearsal.sh; then echo 'accepted null messages' >&2; exit 1; fi

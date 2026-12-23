@@ -19,7 +19,17 @@ copy sync
 restic snapshots --json | jq -e 'length==1 and .[0].paths==["/postgres.sql"]' >/dev/null
 restic dump latest /postgres.sql | cmp - <(printf '%010000d' 1)
 sleep 1
-echo partial | backup postgres.sql postgres
+# Publish a partial dump between selection and transfer.
+restic() {
+  if [[ $1 == copy ]]; then
+    echo partial | command restic -r "$RESTIC_FROM_REPOSITORY" backup --stdin --stdin-filename postgres.sql --tag postgres >/dev/null
+  fi
+  command restic "$@"
+}
+export -f restic
+copy sync
+unset -f restic
+test "$(restic snapshots --json | jq length)" = 1
 if copy sync; then echo 'accepted truncated dump' >&2; exit 1; fi
 test "$(restic snapshots --json | jq length)" = 1
 
@@ -35,3 +45,12 @@ printf '#!/bin/sh\necho 1024\n' >"$work/bin/df"
 chmod +x "$work/bin/df"
 if PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh orion; then exit 1; fi
 PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh orion read
+cat >"$work/bin/findmnt" <<'SH'
+#!/bin/sh
+case "$*" in
+  *UUID*) echo 'd4511ef9-7f62-4f0f-86d2-ee015344c289 /projects' ;;
+  *-M*) echo 123 ;;
+  *) echo 456 ;;
+esac
+SH
+if PATH="$work/bin:$PATH" bash scripts/postgres-storage.sh orion read; then echo 'accepted nested mount' >&2; exit 1; fi

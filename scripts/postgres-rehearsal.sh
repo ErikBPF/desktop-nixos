@@ -13,8 +13,8 @@ SELECT count(*) FROM (
   SELECT proxy_server_request,response FROM public."LiteLLM_SpendLogs"
   WHERE status='success' AND call_type='acompletion'
   ORDER BY "startTime" DESC LIMIT 1000
-) s WHERE proxy_server_request #> '{messages,0}' IS NOT NULL
-      AND response #> '{choices,0,message}' IS NOT NULL
+) s WHERE jsonb_typeof((proxy_server_request #> '{messages,0}')::jsonb) = 'object'
+      AND jsonb_typeof((response #> '{choices,0,message}')::jsonb) = 'object'
 SQL
 )
 restic dump "$snapshot" /postgres.sql | perl -ne '

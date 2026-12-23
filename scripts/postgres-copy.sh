@@ -23,7 +23,10 @@ case ${1:?} in
   sync) ;;
   *) exit 2 ;;
 esac
-from_source copy --tag postgres >/dev/null
+ids=$(jq -er '.[].id | select(test("^[0-9a-f]{64}$"))' <<<"$snapshots")
+mapfile -t selected <<<"$ids"
+[[ ${#selected[@]} == "$(jq length <<<"$snapshots")" ]]
+from_source copy "${selected[@]}" >/dev/null
 actual=$(restic snapshots --json)
 jq -se '
   (.[0] | map(.original // .id)) as $expected |

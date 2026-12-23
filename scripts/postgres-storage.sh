@@ -15,6 +15,12 @@ case ${1:?} in
 esac
 [[ $(findmnt -rn -M "$mount" -o UUID,FSROOT) == "$identity" ]]
 [[ $(realpath -m "$repo") == "$repo" ]]
+# A nested mount can redirect an otherwise canonical path.
+ancestor=$repo
+if [[ $1 == orion ]]; then ancestor=$repo/repo; fi
+while [[ ! -e $ancestor && $ancestor != "$mount" ]]; do ancestor=${ancestor%/*}; done
+mount_id=$(findmnt -rn -M "$mount" -o ID)
+[[ -n $mount_id && $(findmnt -rn -T "$ancestor" -o ID) == "$mount_id" ]]
 # A full target must still allow a read-only recovery.
 access=${2:-write}
 if [[ $access != read ]]; then
