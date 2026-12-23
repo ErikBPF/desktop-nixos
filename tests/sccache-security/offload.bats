@@ -263,7 +263,17 @@ SCRIPT
   [ "$output" = "1234567890 -c clock.c" ]
 }
 
+target_fixture() {
+  cat >"$BATS_TEST_TMPDIR/rustc" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ $* == '--print target-list' && -z ${CC_local_note:-} ]] || exit 1
+echo x86_64-unknown-linux-gnu
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/rustc"
+}
+
 @test "explicit offload retains fixed timestamps and target-specific native drivers" {
+  target_fixture
   echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
   cat >"$BATS_TEST_TMPDIR/cargo" <<'SCRIPT'
 #!/usr/bin/env bash
@@ -281,4 +291,13 @@ SCRIPT
     HOST_CC=build-cc TARGET_CXX=target-cxx bash -euo pipefail "$script" offload build
   [ "$status" -eq 0 ]
   [ "$output" = "selected-cxx /sdk 1234567890" ]
+}
+
+@test "explicit offload excludes lowercase notes from native target overrides" {
+  target_fixture
+  echo '{"SchedulerStatus":["url",{"num_servers":1}]}' >"$SCCACHE_CONF"
+  printf '%s\n' '#!/usr/bin/env bash' '[[ ! -v CC_local_note && ! -v ARFLAGS_private_note ]] && echo "$CC_x86_64_unknown_linux_gnu"' >"$BATS_TEST_TMPDIR/cargo"
+  run env CC_local_note=canary ARFLAGS_private_note=canary CC_x86_64_unknown_linux_gnu=kept bash -euo pipefail "$script" offload build
+  [ "$status" -eq 0 ]
+  [ "$output" = kept ]
 }

@@ -19,10 +19,24 @@ done
 # cc-rs supports HOST_CC, TARGET_CC and both spellings of CC_<target>.
 # Target triples can include hyphens, which are not shell identifiers.
 # Keep these local to Cargo. The compiler wrapper selects worker inputs.
+declare -A targets=()
+targets_loaded=false
 while IFS= read -r -d '' entry; do
   key=${entry%%=*}
-  if [[ $key =~ ^(HOST_|TARGET_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)$ ||
-        $key =~ ^(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)_[a-z0-9][a-z0-9_.]*[-_][a-z0-9][a-z0-9_.-]*$ ]]; then
+  if [[ $key =~ ^(HOST_|TARGET_)?(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)$ ]]; then
+    clean+=("$entry")
+  elif [[ $key =~ ^(CC|CXX|AR|CFLAGS|CXXFLAGS|ARFLAGS)_([a-zA-Z0-9_.-]+)$ ]]; then
+    suffix=${BASH_REMATCH[2]}
+    if ! "$targets_loaded"; then
+      target_list=$("${clean[@]}" "${RUSTC:-rustc}" --print target-list) || target_list=
+      while IFS= read -r target; do
+        [[ $target =~ ^[a-zA-Z0-9_.-]+$ ]] || continue
+        targets[$target]=1
+        targets[${target//[-.]/_}]=1
+      done <<<"$target_list"
+      targets_loaded=true
+    fi
+    [[ -n ${targets[$suffix]:-} ]] || continue
     clean+=("$entry")
   fi
 done < <(env -0)

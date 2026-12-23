@@ -40,3 +40,8 @@ Feature: Package the selected Nix GCC wrapper for native dependencies
     When Cargo runs through explicit offload
     Then the selected driver and SDK path reach the build script
     And compiler-selection variables are excluded from the worker environment
+
+  Scenario: Explicit offload filters unrelated native settings
+    Given the shell defines CC_local_note and both forms of a known Rust target override
+    When explicit offload starts Cargo
+    Then Cargo receives both target overrides without the unrelated note

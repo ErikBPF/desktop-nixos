@@ -176,3 +176,12 @@ compiled `char stamp[] = __DATE__ " " __TIME__;` with epochs 1234567890
 and 0. The C and C++ object files contained the expected UTC date and
 time. With the epoch absent, the separate native worker probes still
 succeeded. All nineteen Bats cases passed.
+
+At `610a8a16`, the offload launcher passed both `CC_local_note` and
+`ARFLAGS_private_note` canaries to Cargo. The launcher now checks suffixes
+against the selected compiler's `--print target-list` and cc-rs normalized
+spellings. The twentieth Bats case passed. A disposable path dependency's
+build script under the packaged `cargo offload build --offline` saw both
+forms of the x86_64 Linux override and neither canary. This checks environment
+filtering, not isolation from untrusted build scripts. For custom targets
+outside the Rust list, use a generic driver override or ordinary Cargo.
