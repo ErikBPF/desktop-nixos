@@ -13,23 +13,20 @@ let
     };
   };
   render = host: let
-    inherit
-      (nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          sops-nix.nixosModules.sops
-          leaf.flake.modules.nixos.sccache-dist
-          cache.flake.modules.nixos.sccache-client
-          {
-            networking.hostName = host;
-            users.users.tester.isNormalUser = true;
-            programs.sccacheClient.enable = host == "kepler";
-            system.stateVersion = "25.11";
-          }
-        ];
-      })
-      config
-      ;
+    inherit (nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        sops-nix.nixosModules.sops
+        leaf.flake.modules.nixos.sccache-dist
+        cache.flake.modules.nixos.sccache-client
+        {
+          networking.hostName = host;
+          users.users.tester.isNormalUser = true;
+          programs.sccacheClient.enable = host == "kepler";
+          system.stateVersion = "25.11";
+        }
+      ];
+    }) config;
   in {
     directPut = config.environment.sessionVariables.SCCACHE_WEBDAV_DISABLE_CREATE_DIR or null;
     templates = builtins.mapAttrs (_: t: t.content) config.sops.templates;

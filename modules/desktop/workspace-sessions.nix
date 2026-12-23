@@ -43,18 +43,20 @@ in {
         count = 8;
       }
     ];
-    legacySessions = lib.concatMap (project:
-      map (kind: {
-        name = "${project.name}-${kind}";
-        inherit (project) directory;
-      }) ["code" "review"])
-    projects;
-    sessions = lib.concatMap (project:
-      map (index: {
-        name = "${project.prefix}${toString index}";
-        inherit (project) workspace;
-      }) (lib.range 1 project.count))
-    (lib.optionals config.homelab.desktopWorkspaces.enable projects);
+    legacySessions =
+      lib.concatMap (project:
+        map (kind: {
+          name = "${project.name}-${kind}";
+          inherit (project) directory;
+        }) ["code" "review"])
+      projects;
+    sessions =
+      lib.concatMap (project:
+        map (index: {
+          name = "${project.prefix}${toString index}";
+          inherit (project) workspace;
+        }) (lib.range 1 project.count))
+      (lib.optionals config.homelab.desktopWorkspaces.enable projects);
     manifest = pkgs.writeText "desktop-workspaces.json" (builtins.toJSON {
       remoteHome = "/home/${flakeConfig.username}";
       inherit projects;
@@ -288,28 +290,29 @@ in {
               ];
           };
       };
-    routedProjects = map (workspace:
-      workspace
-      // (
-        if workspace.name == "homelab"
-        then {
-          githubAccount = "personal";
-          port = 4096;
-          provider = "litellm";
-          keyFile = "litellm_key";
-          keyVariable = "OPENCODE_LITELLM_KEY";
-          variants = true;
-        }
-        else {
-          githubAccount = "work";
-          port = 4097;
-          provider = "work";
-          keyFile = "work_key";
-          keyVariable = "OPENCODE_WORK_KEY";
-          variants = false;
-        }
-      ))
-    projects;
+    routedProjects =
+      map (workspace:
+        workspace
+        // (
+          if workspace.name == "homelab"
+          then {
+            githubAccount = "personal";
+            port = 4096;
+            provider = "litellm";
+            keyFile = "litellm_key";
+            keyVariable = "OPENCODE_LITELLM_KEY";
+            variants = true;
+          }
+          else {
+            githubAccount = "work";
+            port = 4097;
+            provider = "work";
+            keyFile = "work_key";
+            keyVariable = "OPENCODE_WORK_KEY";
+            variants = false;
+          }
+        ))
+      projects;
     profiles = builtins.listToAttrs (map (project: {
         inherit (project) name;
         value = mkProfile project;
@@ -585,73 +588,73 @@ in {
           };
         }
         // builtins.listToAttrs (map ({
-          project,
-          package,
-        }:
-          lib.nameValuePair "opencode-${project.name}" {
-            Unit = {
-              Description = "Persistent native OpenCode V2 backend for ${project.name}";
-              ConditionPathIsDirectory = project.directory;
-              # V2 caches config; HM symlink replacement must restart the backend.
-              X-Restart-Triggers = ["${config.xdg.configFile."opencode/opencode.json".source}" "${retireLegacyRtk}"];
-            };
-            Service = {
-              # Foreground serve never registers/replaces the shared CLI service.
-              # direnv exec loads the project's devenv before the backend starts,
-              # so shell tools, LSP and formatters inherit it. A broken .envrc
-              # fails visibly; Restart retries without a second opencode.
-              ExecStart = "${pkgs.direnv}/bin/direnv exec ${project.directory} ${package}/bin/opencode-backend-${project.name} serve --hostname 127.0.0.1 --port ${toString project.port}";
-              WorkingDirectory = project.directory;
-              Environment = [
-                "OPENCODE_DISABLE_CLAUDE_CODE=1"
-                "OPENCODE_DB=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}/opencode.db"
-                "XDG_DATA_HOME=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}"
-                "XDG_STATE_HOME=${stateRoot project}"
-                "XDG_CACHE_HOME=${config.xdg.cacheHome}/opencode-v2-backends/${project.name}"
-                "PATH=${servicePath}"
-              ];
-              Restart = "on-failure";
-              RestartSec = 2;
-              UMask = "0077";
-            };
-            Install.WantedBy = lib.optional (!onDemand) "default.target";
-          })
-        backends)
+            project,
+            package,
+          }:
+            lib.nameValuePair "opencode-${project.name}" {
+              Unit = {
+                Description = "Persistent native OpenCode V2 backend for ${project.name}";
+                ConditionPathIsDirectory = project.directory;
+                # V2 caches config; HM symlink replacement must restart the backend.
+                X-Restart-Triggers = ["${config.xdg.configFile."opencode/opencode.json".source}" "${retireLegacyRtk}"];
+              };
+              Service = {
+                # Foreground serve never registers/replaces the shared CLI service.
+                # direnv exec loads the project's devenv before the backend starts,
+                # so shell tools, LSP and formatters inherit it. A broken .envrc
+                # fails visibly; Restart retries without a second opencode.
+                ExecStart = "${pkgs.direnv}/bin/direnv exec ${project.directory} ${package}/bin/opencode-backend-${project.name} serve --hostname 127.0.0.1 --port ${toString project.port}";
+                WorkingDirectory = project.directory;
+                Environment = [
+                  "OPENCODE_DISABLE_CLAUDE_CODE=1"
+                  "OPENCODE_DB=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}/opencode.db"
+                  "XDG_DATA_HOME=${config.homelab.desktopWorkspaces.backendDataRoot}/${project.name}"
+                  "XDG_STATE_HOME=${stateRoot project}"
+                  "XDG_CACHE_HOME=${config.xdg.cacheHome}/opencode-v2-backends/${project.name}"
+                  "PATH=${servicePath}"
+                ];
+                Restart = "on-failure";
+                RestartSec = 2;
+                UMask = "0077";
+              };
+              Install.WantedBy = lib.optional (!onDemand) "default.target";
+            })
+          backends)
         // builtins.listToAttrs (map (session:
-          lib.nameValuePair "desktop-session-${session.name}" {
-            # Keep the previous servers alive until their work is explicitly retired.
-            Unit = {
-              Description = "Persistent local Herdr session ${session.name}";
-              X-SwitchMethod = "keep-old";
-            };
-            Service = {
-              ExecStart = "${herdr}/bin/herdr --session ${session.name} server";
-              Environment = ["PATH=${servicePath}"];
-              UnsetEnvironment = ["HERDR_STARTUP_CWD" "HERDR_SESSION" "HERDR_SOCKET_PATH"];
-              Restart = "on-failure";
-              RestartSec = 2;
-            };
-          })
-        legacySessions)
+            lib.nameValuePair "desktop-session-${session.name}" {
+              # Keep the previous servers alive until their work is explicitly retired.
+              Unit = {
+                Description = "Persistent local Herdr session ${session.name}";
+                X-SwitchMethod = "keep-old";
+              };
+              Service = {
+                ExecStart = "${herdr}/bin/herdr --session ${session.name} server";
+                Environment = ["PATH=${servicePath}"];
+                UnsetEnvironment = ["HERDR_STARTUP_CWD" "HERDR_SESSION" "HERDR_SOCKET_PATH"];
+                Restart = "on-failure";
+                RestartSec = 2;
+              };
+            })
+          legacySessions)
         // builtins.listToAttrs (map (session:
-          lib.nameValuePair "desktop-window-${session.name}" {
-            Unit = {
-              Description = "Desktop window for ${session.name}";
-              # Restarting would replace a local session with the remote default.
-              X-SwitchMethod = "keep-old";
-              PartOf = ["graphical-session.target"];
-            };
-            Service = {
-              Type = "exec";
-              Environment = ["DESKTOP_WORKSPACE_MODE="];
-              EnvironmentFile = "-%t/desktop-workspaces.lock";
-              ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name} $DESKTOP_WORKSPACE_MODE";
-              UnsetEnvironment = ["TMUX"];
-              TimeoutStartSec = 240;
-              Restart = "no";
-            };
-          })
-        sessions);
+            lib.nameValuePair "desktop-window-${session.name}" {
+              Unit = {
+                Description = "Desktop window for ${session.name}";
+                # Restarting would replace a local session with the remote default.
+                X-SwitchMethod = "keep-old";
+                PartOf = ["graphical-session.target"];
+              };
+              Service = {
+                Type = "exec";
+                Environment = ["DESKTOP_WORKSPACE_MODE="];
+                EnvironmentFile = "-%t/desktop-workspaces.lock";
+                ExecStart = "${pkgs.ghostty}/bin/ghostty --gtk-single-instance=false --class=com.pastelariadev.${session.name} --title=${session.name} -e ${command} attach ${session.name} $DESKTOP_WORKSPACE_MODE";
+                UnsetEnvironment = ["TMUX"];
+                TimeoutStartSec = 240;
+                Restart = "no";
+              };
+            })
+          sessions);
 
       wayland.windowManager.hyprland.settings = lib.mkIf (config.homelab.desktopWorkspaces.enable && (config.wayland.windowManager.hyprland.enable or false)) {
         terminal = lib.mkForce {_var = "${terminal} -e ${sk}/bin/sk";};

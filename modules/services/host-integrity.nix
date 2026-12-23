@@ -161,16 +161,17 @@ _: {
           exec ${pilotCommand} "$@"
         '')
       ];
-      systemd.timers = lib.mapAttrs' (check: job:
-        lib.nameValuePair "host-integrity-${check}" {
-          wantedBy = ["timers.target"];
-          timerConfig = {
-            OnCalendar = job.calendar;
-            RandomizedDelaySec = job.jitterSeconds;
-            Persistent = true;
-          };
-        })
-      cfg.jobs;
+      systemd.timers =
+        lib.mapAttrs' (check: job:
+          lib.nameValuePair "host-integrity-${check}" {
+            wantedBy = ["timers.target"];
+            timerConfig = {
+              OnCalendar = job.calendar;
+              RandomizedDelaySec = job.jitterSeconds;
+              Persistent = true;
+            };
+          })
+        cfg.jobs;
       systemd.services = lib.mkMerge [
         (lib.mkIf (cfg.jobs ? store) {
           host-integrity-store-preflight = {
@@ -195,51 +196,51 @@ _: {
           };
         })
         (lib.mapAttrs' (check: job:
-          lib.nameValuePair "host-integrity-${check}" {
-            description = "Bounded host integrity ${check}";
-            environment.TMPDIR = "/run/host-integrity-${check}";
-            after = ["systemd-tmpfiles-setup.service" "host-integrity-report.service"];
-            onFailure = ["host-integrity-${check}-failure.service"];
-            serviceConfig = {
-              Type = "oneshot";
-              User = "root";
-              UMask = "0077";
-              ExecStart = runCommand check job;
-              RuntimeDirectory = "host-integrity-${check}";
-              RuntimeDirectoryMode = "0700";
-              TimeoutStartSec = job.timeoutSeconds + 30;
-              TimeoutStopSec = "10s";
-              KillMode = "control-group";
-              CPUQuota = "${toString job.cpuQuotaPercent}%";
-              MemoryMax = job.memoryMaxBytes;
-              IOWeight = job.ioWeight;
-              Nice = job.nice;
-              NoNewPrivileges = true;
-              ProtectSystem = "strict";
-              ProtectHome = "read-only";
-              PrivateTmp = check != "av";
-              ReadWritePaths = ["/var/lib/host-integrity" "/var/lib/host-integrity-metrics"] ++ lib.optional (job.coordinationLock != null) (builtins.dirOf job.coordinationLock);
-            };
-          })
-        cfg.jobs)
+            lib.nameValuePair "host-integrity-${check}" {
+              description = "Bounded host integrity ${check}";
+              environment.TMPDIR = "/run/host-integrity-${check}";
+              after = ["systemd-tmpfiles-setup.service" "host-integrity-report.service"];
+              onFailure = ["host-integrity-${check}-failure.service"];
+              serviceConfig = {
+                Type = "oneshot";
+                User = "root";
+                UMask = "0077";
+                ExecStart = runCommand check job;
+                RuntimeDirectory = "host-integrity-${check}";
+                RuntimeDirectoryMode = "0700";
+                TimeoutStartSec = job.timeoutSeconds + 30;
+                TimeoutStopSec = "10s";
+                KillMode = "control-group";
+                CPUQuota = "${toString job.cpuQuotaPercent}%";
+                MemoryMax = job.memoryMaxBytes;
+                IOWeight = job.ioWeight;
+                Nice = job.nice;
+                NoNewPrivileges = true;
+                ProtectSystem = "strict";
+                ProtectHome = "read-only";
+                PrivateTmp = check != "av";
+                ReadWritePaths = ["/var/lib/host-integrity" "/var/lib/host-integrity-metrics"] ++ lib.optional (job.coordinationLock != null) (builtins.dirOf job.coordinationLock);
+              };
+            })
+          cfg.jobs)
         (lib.mapAttrs' (check: job:
-          lib.nameValuePair "host-integrity-${check}-failure" {
-            description = "Publish host integrity ${check} unit failure";
-            serviceConfig = {
-              Type = "oneshot";
-              User = "root";
-              UMask = "0077";
-              ExecStart = "${runCommand check job} --service-result unit-failed";
-              TimeoutStartSec = "30s";
-              TimeoutStopSec = "10s";
-              CPUQuota = "${toString job.cpuQuotaPercent}%";
-              MemoryMax = job.memoryMaxBytes;
-              IOWeight = job.ioWeight;
-              Nice = job.nice;
-              NoNewPrivileges = true;
-            };
-          })
-        cfg.jobs)
+            lib.nameValuePair "host-integrity-${check}-failure" {
+              description = "Publish host integrity ${check} unit failure";
+              serviceConfig = {
+                Type = "oneshot";
+                User = "root";
+                UMask = "0077";
+                ExecStart = "${runCommand check job} --service-result unit-failed";
+                TimeoutStartSec = "30s";
+                TimeoutStopSec = "10s";
+                CPUQuota = "${toString job.cpuQuotaPercent}%";
+                MemoryMax = job.memoryMaxBytes;
+                IOWeight = job.ioWeight;
+                Nice = job.nice;
+                NoNewPrivileges = true;
+              };
+            })
+          cfg.jobs)
         {
           host-integrity-report = {
             description = "Restore persistent host integrity gauges";

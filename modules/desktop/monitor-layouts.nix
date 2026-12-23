@@ -112,16 +112,16 @@
         c2 = "desc:Samsung Electric Company C27F390 HX5MB00881";
       in
         (map (workspace:
-          {
-            inherit workspace;
-            monitor = qbq;
-          }
-          // (
-            if workspace == "1"
-            then {default = true;}
-            else {}
-          ))
-        (map toString (builtins.genList (i: i + 1) 9)))
+            {
+              inherit workspace;
+              monitor = qbq;
+            }
+            // (
+              if workspace == "1"
+              then {default = true;}
+              else {}
+            ))
+          (map toString (builtins.genList (i: i + 1) 9)))
         ++ [
           {
             workspace = "10";

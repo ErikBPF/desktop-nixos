@@ -683,12 +683,13 @@ in {
       pkgs.stdenvNoCC.mkDerivation {
         pname = "obsidian-plugin-${id}";
         inherit (spec) version;
-        srcs = lib.mapAttrsToList (filename: hash:
-          pkgs.fetchurl {
-            url = "https://github.com/${spec.owner}/${spec.repo}/releases/download/${spec.version}/${filename}";
-            inherit hash;
-          })
-        spec.hashes;
+        srcs =
+          lib.mapAttrsToList (filename: hash:
+            pkgs.fetchurl {
+              url = "https://github.com/${spec.owner}/${spec.repo}/releases/download/${spec.version}/${filename}";
+              inherit hash;
+            })
+          spec.hashes;
         dontUnpack = true;
         installPhase = ''
           runHook preInstall
@@ -709,10 +710,10 @@ in {
         acc: id: spec:
           acc
           // (lib.mapAttrs' (filename: _:
-            lib.nameValuePair "${vaultRelPath}/.obsidian/plugins/${id}/${filename}" {
-              source = "${pluginPkgs.${id}}/${filename}";
-            })
-          spec.hashes)
+              lib.nameValuePair "${vaultRelPath}/.obsidian/plugins/${id}/${filename}" {
+                source = "${pluginPkgs.${id}}/${filename}";
+              })
+            spec.hashes)
       ) {}
       pluginSpecs;
 

@@ -30,13 +30,13 @@
         defaultProvider = "litellm";
         defaultModel = "deepseek-v4.1-flash";
         enabledModels = builtins.concatLists (builtins.attrValues (builtins.mapAttrs (provider: models:
-          map (model: "${
-            if provider == "openai"
-            then "openai-codex"
-            else provider
-          }/${model}")
-          models)
-        approvedModels));
+            map (model: "${
+              if provider == "openai"
+              then "openai-codex"
+              else provider
+            }/${model}")
+            models)
+          approvedModels));
       };
 
       ".pi/agent/models.json".text = ''
