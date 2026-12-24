@@ -29,22 +29,15 @@ Last updated: 2026-07-17.
 ```
 
 - **Cluster**: k3s on NixOS microvms (cloud-hypervisor), HA embedded etcd.
-  3 control-plane (2 vCPU / 3 GB) + 3 workers (4 vCPU / 10 GB). Defined entirely in
-  `modules/hosts/kepler/k3s-cluster.nix` (dendritic). Scale workers by bumping
-  `workerCount` + switch. Workers 4 vCPU / 10 GiB and control planes 2 vCPU /
-  3 GiB fit 3+3 nodes in ~39 GiB of kepler's ~94 GiB. The worker pool is
-  sized above the measured pod working set (~22 GiB requests, 74% of 30 GiB);
-  note the two survivors after a lost worker hold only 20 GiB, so part of an
-  evicted set stays Pending until it returns. Workers keep 4 vCPU: the ~7.5
-  cores of pod CPU requests do not fit 3 x 2 vCPU, and the NFS storage class
-  pins each volume to one worker, so under-scheduling is not movable. That
-  restores the 1.5x guest-vCPU overcommit (18 guest vCPU on kepler's 12
-  threads); unlike guest RAM, vCPU is CFS shares. Watch host CPU saturation
-  beside the ZFS/ARC, NAS and podman/compose stacks, and cp-* etcd heartbeat
-  and fsync latency; roll back to `workerVcpu = 3` (9 worker cores, 1.25x,
-  still above the ~7.5-core request set) if it degrades. The
-  control-plane 3 GiB is a monitored deviation from the recorded 4 GiB etcd
-  headroom point.
+  Three control planes at 2 vCPUs and 3 GiB each and three workers at 3 vCPUs
+  and 8 GiB each reserve 33 GiB in total. The 15 vCPUs share 12 host threads.
+  Kepler sets capacity in `modules/hosts/kepler/default.nix`. The guest units in
+  `modules/hosts/kepler/k3s-cluster.nix` give each control plane twice a worker's
+  CPU weight under contention within the microVM slice. This does not reserve
+  physical cores. Watch etcd leadership, WAL latency and worker pressure.
+  Preserve worker names and persistent disks. Local volumes can keep pods
+  pending until the owning guest returns. Roll one guest at a time and confirm
+  a new boot ID, capacity and workload readiness before continuing.
 - **kepler L4 LB** (host nginx stream): `.245:6443` → apiserver; `.250:443` →
   worker NodePort `30444` (Traefik, post-cutover). Host-only config — reloading
   it does **not** bounce the guests.
@@ -198,3 +191,55 @@ OutOfSync while post-reboot controllers refresh.
   not durable across a cluster rebuild.
 - **Pods can't resolve tailnet MagicDNS** → telemetry agents use discovery's raw
   tailnet IP, not the hostname.
+
+## Rolling a capacity change without a host reboot
+
+Run on Kepler. Use `just dry kepler`, inspect the closure, then stage the
+reviewed boot profile with `just switch-kepler`. Capture its immutable path
+with `profile=$(readlink -f /nix/var/nix/profiles/system)`. Confirm the
+selected guest installers refer to the reviewed runners. Do not activate a
+different host generation while rolling the guests.
+
+For a live scheduling trial, verify the guest PIDs and use the same weights
+as the reviewed configuration. These overrides expire on host reboot.
+
+```bash
+for guest in cp-1 cp-2 cp-3 w-1 w-2 w-3; do
+  weight=100
+  case "$guest" in cp-*) weight=200 ;; esac
+  sudo systemctl set-property --runtime "microvm@$guest.service" CPUWeight="$weight"
+  group=$(systemctl show -p ControlGroup --value "microvm@$guest.service")
+  test "$(cat "/sys/fs/cgroup$group/cpu.weight")" = "$weight" || exit 1
+done
+```
+
+Return all weights to 100 if the workers regress. Confirm the guest
+PIDs did not change. Wait for stable etcd leadership, proposal counters,
+K3s process lifetimes and node readiness before proceeding.
+
+Capture node boot IDs, PVC bindings, workload readiness and the existing
+runner. Keep the original installation unit for recovery. Cordon a single
+worker, then follow the [serial eviction procedure](2026-10-02-cp1-clocksource-canary.md)
+for that worker. Skip completed jobs and DaemonSets. Honor disruption budgets,
+grace periods and local data. Stop and uncordon if control-plane health changes.
+
+For the selected worker only, run its NixOS installer from the staged profile
+in its declared working directory. Verify the script and its runner before use.
+It updates the current and toplevel links without changing the root disk.
+Use the existing cluster operator context for the restart.
+
+```bash
+case "$worker" in w-1|w-2|w-3) ;; *) exit 1 ;; esac
+unit="$profile/etc/systemd/system/install-microvm-$worker.service"
+installer=$(awk -F= '/^ExecStart=/{print $2}' "$unit" | awk '{print $1}')
+case "$installer" in /nix/store/*/bin/install-microvm-"$worker"-start) ;; *) exit 1 ;; esac
+(cd "/fast/microvms/$worker" && sudo "$installer") || exit 1
+just restart-k3s-worker "$worker"
+```
+
+Check a new boot ID, expected capacity, matching current and booted runners,
+unchanged peer boot IDs and PVC bindings, and all workloads Ready before
+touching another worker. If recovery requires the previous runner, verify
+the original installer from the running system still selects it, repeat
+the installer and restart steps for that worker only, then correct the
+staged configuration before any host reboot.
