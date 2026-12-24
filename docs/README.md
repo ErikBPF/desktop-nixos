@@ -38,6 +38,7 @@ developer-tool changes and preserved runtime boundaries.
 | [`behaviors/pr-review-hardening/one-pager.md`](behaviors/pr-review-hardening/one-pager.md) | OCR deadline accounting, partial-result reporting, and progress evidence. |
 | [`behaviors/orion-apollo-builders/one-pager.md`](behaviors/orion-apollo-builders/one-pager.md) | Orion-only build placement, no local fallback, documented Orion-targeted recovery dependency, dedicated server enrollment and guest-only KACE. |
 | [`behaviors/kepler-sccache/one-pager.md`](behaviors/kepler-sccache/one-pager.md) | Shared Cargo cache, worker enrollment, limits and rollback. |
+| [`reference/discovery-cache-recovery.md`](reference/discovery-cache-recovery.md) | Verify matching firmware signatures and retry the daytime upgrade. |
 | [`reference/roaming-dns-probe.md`](reference/roaming-dns-probe.md) | Manual off-LAN acceptance: client routes, Discovery DNS, system resolution, and TLS-verified LiteLLM/AdGuard ingress. |
 | [`behaviors/opencode-v2-migration/one-pager.md`](behaviors/opencode-v2-migration/one-pager.md) · [`session guide`](guides/opencode-v2-sessions.md) | Native two-backend V2 migration, package/plugin checks, preserved V1 state and optional context/quota trials. |
 | [`behaviors/opencode-runtime-recovery/one-pager.md`](behaviors/opencode-runtime-recovery/one-pager.md) | Superseded builder recovery, Q-14 main-policy reconciliation, RTK/system HM convergence and existing sudo PATH. |
