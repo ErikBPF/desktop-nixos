@@ -502,7 +502,7 @@ in {
       workerMem = lib.mkOption {
         type = lib.types.int;
         default = 10240;
-        description = "RAM (MiB) per worker. Kepler configures 3×10 GiB workers + 3×3 GiB control planes: 39 GiB of ~94 GiB total. Sized above the measured pod working set (~22 GiB requests, 74% of 30 GiB); note two survivors after a lost worker hold only 20 GiB, so part of an evicted set stays Pending. ARC yields under pressure.";
+        description = "RAM (MiB) per worker.";
       };
       workerVcpu = lib.mkOption {
         type = lib.types.int;
@@ -706,11 +706,6 @@ in {
           "microvm-set-booted@" = {
             unitConfig.RequiresMountsFor = "/fast/microvms";
           };
-          "microvm@cp-1" = {
-            overrideStrategy = "asDropin";
-            after = ["k3s-bootstrap-materialize.service"];
-            requires = ["k3s-bootstrap-materialize.service"];
-          };
         }
         // lib.genAttrs' allNames (name:
           lib.nameValuePair "install-microvm-${name}" {
@@ -718,9 +713,17 @@ in {
           })
         # Existing etcd members must start in parallel to form quorum after a
         # reboot. Workers still wait for cp-1's apiserver.
+        // lib.genAttrs' cpNames (name:
+          lib.nameValuePair "microvm@${name}" {
+            overrideStrategy = "asDropin";
+            serviceConfig.CPUWeight = 200;
+            after = lib.optional (name == "cp-1") "k3s-bootstrap-materialize.service";
+            requires = lib.optional (name == "cp-1") "k3s-bootstrap-materialize.service";
+          })
         // lib.mapAttrs' (name: pred:
           lib.nameValuePair "microvm@${name}" {
             overrideStrategy = "asDropin";
+            serviceConfig.CPUWeight = 100;
             after = ["microvm@${pred}.service"];
           }) (lib.genAttrs workerNames (_: "cp-1"));
     };

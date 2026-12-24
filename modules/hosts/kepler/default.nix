@@ -83,12 +83,12 @@ in {
       };
     };
 
-    # k3s test cluster (microvm nodes). Stage 1: single cp-1 VM (plumbing proof).
+    # Keep three workers for node-local storage and three etcd members for quorum.
     # ⚠ Brings up systemd-networkd — deploy supervised (see the module header).
     kepler.k3s.enable = true;
     kepler.k3s.workerCount = 3;
-    kepler.k3s.workerVcpu = 4;
-    kepler.k3s.workerMem = 10240;
+    kepler.k3s.workerVcpu = 3;
+    kepler.k3s.workerMem = 8192;
     services.harborReader = {
       enable = true;
       address = "http://100.103.52.100:8200";
