@@ -205,6 +205,7 @@ jobs:
           "$PYTEST_PYTHON" -m pytest -q tests/security-maintainability
           "$PYTEST_PYTHON" -m pytest -q tests/codex-ui tests/codex-skills tests/discovery-seed-timer tests/compose-health-gate tests/hermes-healthchecks tests/container-health-probe modules/dev/codex-skills/bmad-editorial-review/scripts/tests modules/dev/codex-skills/bmad-party-mode/scripts/tests
           nix develop -c "$PYTEST_PYTHON" -m pytest -q tests/apollo-host tests/distributed-builds tests/build-process tests/builder-preflight tests/work-profile tests/work-vm
+          nix develop -c bats tests/build-process/cache-retention.bats
       - name: Wazuh enrollment trust handshake
         env:
           WAZUH_CONTAINER_ENGINE: docker
