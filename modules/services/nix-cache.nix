@@ -85,7 +85,13 @@
         failed=()
         for host in apollo archinaut discovery kepler orion pathfinder telstar vanguard voyager; do
           started=$(date -u +%FT%TZ)
-          if timeout 2100 nix build --no-link --keep-going \
+          # Midnight GC runs between the warm and Discovery's 05:00 upgrade.
+          # Keep its last successful closure outside the checkout across runs.
+          output=(--no-link)
+          if [[ "$host" == discovery ]]; then
+            output=(--out-link "$STATE_DIRECTORY/discovery")
+          fi
+          if timeout 2100 nix build "''${output[@]}" --keep-going \
             ".#nixosConfigurations.$host.config.system.build.toplevel"; then
             echo ":: $host ok ($started -> $(date -u +%FT%TZ))"
           else

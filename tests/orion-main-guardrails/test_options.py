@@ -116,11 +116,11 @@ class OrionMainGuardrailsOptions(unittest.TestCase):
     def test_cache_warm_builds_one_host_per_invocation(self):
         script = self.options["preserved"]["cacheBuildScript"]
         self.assertIn(
-            "for host in archinaut discovery kepler orion pathfinder "
+            "for host in apollo archinaut discovery kepler orion pathfinder "
             "telstar vanguard voyager; do",
             script,
         )
-        self.assertIn("timeout 2400 nix build --no-link --keep-going", script)
+        self.assertIn('timeout 2100 nix build "${output[@]}" --keep-going', script)
         self.assertIn('failed+=("$host")', script)
         self.assertIn("exit 1", script)
 
