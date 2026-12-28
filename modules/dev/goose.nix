@@ -110,11 +110,7 @@ _: {
             context_limit = 1000000;
           }
           {
-            name = "deepseek-flash-local";
-            context_limit = 262144;
-          }
-          {
-            name = "glm-5.3";
+            name = "glm-5.4";
             context_limit = 1000000;
           }
         ];

@@ -86,9 +86,9 @@ describe("durable conversation", () => {
 			await first.close();
 		}
 		await expect(openHarness(config)).rejects.toThrow(
-			"saved model is no longer approved: litellm/glm-5.3-flash; reopen with --model litellm/glm-5.3",
+			"saved model is no longer approved: litellm/glm-5.3-flash; reopen with --model litellm/glm-5.4",
 		);
-		const model = { provider: "litellm", modelId: "glm-5.3" } as const;
+		const model = { provider: "litellm", modelId: "glm-5.4" } as const;
 		const recovered = await openHarness({ ...config, model });
 		try {
 			expect(recovered.model).toEqual(model);

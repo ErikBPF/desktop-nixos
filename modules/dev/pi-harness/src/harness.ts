@@ -41,7 +41,7 @@ import { createSubagentExtension } from "./subagent.js";
 
 export const CONTEXT = BACKGROUND_CONTEXT;
 export const DEFAULT_MODEL: ModelRef = { provider: "litellm", modelId: "deepseek-v4.1-flash" };
-export const DEFAULT_CHILD_MODEL: ModelRef = { provider: "litellm", modelId: "glm-5.3" };
+export const DEFAULT_CHILD_MODEL: ModelRef = { provider: "litellm", modelId: "glm-5.4" };
 
 export type McpServerSpec = {
 	readonly name: string;
@@ -247,7 +247,7 @@ export async function openHarness(config: HarnessConfig): Promise<OpenedHarness>
 		const stored = (await root.agent(CONTEXT)).model;
 		const approved: Readonly<Record<string, readonly string[]>> = approvedModels;
 		if (stored !== undefined && !approved[stored.provider === "openai-codex" ? "openai" : stored.provider]?.includes(stored.modelId)) {
-			throw new Error(`saved model is no longer approved: ${stored.provider}/${stored.modelId}; reopen with --model litellm/glm-5.3`);
+			throw new Error(`saved model is no longer approved: ${stored.provider}/${stored.modelId}; reopen with --model litellm/glm-5.4`);
 		}
 		const effective: ModelRef =
 			stored !== undefined

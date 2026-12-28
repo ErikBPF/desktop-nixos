@@ -16,7 +16,8 @@ def test_reasoning_controls_match_gateway_models():
         ["nix", "eval", "--impure", "--json", "--expr", expression], text=True
     ))
     # litellm routes through OpenCode Go, which accepts reasoning_effort.
-    for name in ("glm-5.3", "deepseek-v4.1-flash"):
+    assert "deepseek-flash-local" not in providers["litellm"]["models"]
+    for name in ("glm-5.4", "deepseek-v4.1-flash"):
         model = providers["litellm"]["models"][name]
         assert model.get("reasoning") is True, name
         variants = model.get("variants", {})

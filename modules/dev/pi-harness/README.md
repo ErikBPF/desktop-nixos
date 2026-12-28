@@ -9,8 +9,9 @@ ports, or backend wrapper.
 
 - Gateway providers `litellm` (Orion) and `work`, direct `opencode-go`, plus native `openai-codex`
   and `anthropic` subscription providers. The approved model IDs live in
-  `src/approved-models.json`. Orion includes DeepSeek V4.1 Flash, full GLM-5.3,
-  and the Codex subscription aliases. Work keeps GLM-5.3 Flash.
+  `src/approved-models.json`. Orion includes DeepSeek V4.1 Flash, full GLM-5.4,
+  and the Codex subscription aliases. Work keeps GLM-5.3. The pinned direct
+  OpenCode Go catalogs in Pi and OpenCode still require GLM-5.3.
 - Coding tools (`read`, `write`, `edit`, `bash`), image fitting, code mode
   (`createCodemodeExtension` with a 256 MiB QuickJS sandbox), tool search, one
   MCP extension per configured server with deferred tools, and background
@@ -101,7 +102,7 @@ harness shutdown.
   harness logs the server name and reason and continues without that server.
   Servers start in the project directory.
 - **One live owner.** Do not open the same database from two writers.
-- **Subagent children** use `litellm/glm-5.3` by default and cannot start
+- **Subagent children** use `litellm/glm-5.4` by default and cannot start
   subagents of their own.
 
 ## Layout

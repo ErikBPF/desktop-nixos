@@ -60,6 +60,8 @@ class ModelAllowlist(unittest.TestCase):
             self.assertTrue(set(models[provider]) <= {model["id"] for model in pi[provider]["models"]})
         self.assertEqual(pi["opencode-go"]["apiKey"], "!cat /run/secrets/opencode/zen_key")
         self.assertIn("opencode-go/glm-5.3", settings["enabledModels"])
+        self.assertIn("litellm/glm-5.4", settings["enabledModels"])
+        self.assertNotIn("litellm/deepseek-flash-local", settings["enabledModels"])
         self.assertIn("openai-codex/gpt-6-astra", settings["enabledModels"])
         self.assertIn("anthropic/claude-sonnet-5-5", settings["enabledModels"])
         self.assertNotIn("litellm/glm-5.3-flash", settings["enabledModels"])
