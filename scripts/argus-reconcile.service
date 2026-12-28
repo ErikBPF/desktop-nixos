@@ -1,0 +1,8 @@
+[Unit]
+Description=Archive recovered Argus incidents after Grafana verification
+
+[Service]
+Type=oneshot
+ExecStart=/run/current-system/sw/bin/python3 -I %h/.local/libexec/argus-reconcile.py --apply
+TimeoutStartSec=150
+UMask=0077
