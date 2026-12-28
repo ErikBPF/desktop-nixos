@@ -26,7 +26,7 @@ def test_load_balancer_follows_node_addresses():
     for count, config in zip((1, 4), streams, strict=True):
         stream = config["stream"]
         for name, port, addresses in [
-            ("apiserver", 6443, range(11, 14)),
+            ("apiserver", 6443, (11,)),
             ("ingress", 30444, range(21, 21 + count)),
             ("wazuh-agent", 31514, range(21, 21 + count)),
             ("wazuh-registration", 31515, range(21, 21 + count)),
