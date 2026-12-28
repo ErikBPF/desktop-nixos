@@ -489,3 +489,9 @@ escrow-secrets:
     scp -P 2222 "$tmp/sops-config.tar.gz" erik@{{tailscale_voyager}}:~/escrow/sops-config.tar.gz
     ssh -p 2222 erik@{{tailscale_voyager}} 'chmod 600 ~/escrow/sops-config.tar.gz && ls -l ~/escrow/sops-config.tar.gz'
     echo ":: $n encrypted secret files bundled → voyager:~/escrow/sops-config.tar.gz"
+
+# Run on one trusted writer with a role-scoped OpenBao token piped on stdin.
+[positional-arguments]
+prepare-reader-rotation reader:
+    #!/usr/bin/env bash
+    exec python3 scripts/capture-harbor-fleet-publisher-secret-id.py --prepare "$1" --exclusive-secret-store

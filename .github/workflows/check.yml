@@ -242,6 +242,9 @@ jobs:
       - name: OpenBao offsite restore contract
         run: nix develop -c python -m unittest discover -s tests/openbao-offsite-restore -p 'test_*.py'
 
+      - name: Reader rotation overlap and replay
+        run: nix develop -c python tests/reader-rotation.py
+
       - name: Harbor publisher bootstrap contract
         run: nix develop -c python -m unittest discover -s tests/harbor-publisher-bootstrap -p 'test_*.py'
 

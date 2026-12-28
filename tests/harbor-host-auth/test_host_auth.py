@@ -101,7 +101,7 @@ def test_fleet_reader_approles_rotate_directly_into_sops():
     assert "svc-homelab-iac-openbao-harbor-fleet-readers-publisher" in recipe
     assert "discovery endeavour kepler" in recipe
     assert "svc-desktop-nixos-$identity-harbor-reader" in recipe
-    assert "secret-id-accessor/destroy" in recipe
+    assert "secret-id-accessor/destroy" not in recipe
     assert 'key_prefix="openbao_harbor_reader_${identity}"' in recipe
     assert '${key_prefix}_role_id' in recipe
     assert '${key_prefix}_secret_id' in recipe
