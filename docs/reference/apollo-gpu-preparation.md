@@ -115,6 +115,9 @@ Qwen4 and cannot restore service without that disk.
 
 ## Qwen4 on Basalt at boot
 
+See the [looped adapter benchmark](apollo-loop-trial.md) for the private
+trial and the production decision.
+
 Apollo boots Qwen4. The `apollo-qwen4.service` runs the Qwen4
 NVFP4 profile on both GPUs with the existing 150 W policy.
 Basalt on port 18641 reserves two concurrent slots of 262,144 tokens each.
