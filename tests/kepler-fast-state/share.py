@@ -1,4 +1,5 @@
 """Run inside a disposable user and mount namespace."""
+import os
 import runpy
 import subprocess
 import tempfile
@@ -10,7 +11,12 @@ with tempfile.TemporaryDirectory() as tmp:
     base = root / "snapshots"
     export = root / "export"
     export.mkdir()
-    storage["prepare"](base, "cp-1", True, export)
+    fd = os.open(root, os.O_DIRECTORY)
+    identity = storage["mount_id"](fd)
+    dev = os.fstat(fd).st_dev
+    os.close(fd)
+    rows = [f"{identity} 2 {os.major(dev)}:{os.minor(dev)} / {root} rw - zfs bulk-pool/data rw"]
+    storage["prepare"](base, "cp-1", rows, export)
     base.rename(root / "original")
     (base / "cp-1").mkdir(parents=True)
     assert export.samefile(root / "original/cp-1")

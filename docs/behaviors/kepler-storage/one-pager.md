@@ -82,3 +82,10 @@ still need a supervised rollout.
 The follow-up collector test replaced the share after identity comparison.
 The original probe returned timestamp 456 from the replacement. Opening the
 export once and scanning via its descriptor returned the original 123.
+
+Two additional regressions failed before the final mount and pruning fixes.
+A mismatched mount ID allowed directory creation on the wrong mount. A
+snapshot pruned between listing and stat erased the valid backing result
+and remaining timestamp. Preparation now checks the open mount ID before
+creation and validates each child against that mount. Collection skips the
+pruned entry. All nine Python tests and the isolated export test passed.

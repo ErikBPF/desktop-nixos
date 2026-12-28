@@ -12,15 +12,26 @@ def storage():
     return runpy.run_path(str(script))
 
 
-def test_snapshot_roots(storage, tmp_path):
+@pytest.fixture
+def mount_rows(storage, tmp_path):
+    fd = os.open(tmp_path, os.O_DIRECTORY)
+    try:
+        identity = storage["mount_id"](fd)
+        dev = os.fstat(fd).st_dev
+        return [f"{identity} 2 {os.major(dev)}:{os.minor(dev)} / {tmp_path} rw - zfs bulk-pool/data rw"]
+    finally:
+        os.close(fd)
+
+
+def test_snapshot_roots(storage, tmp_path, mount_rows):
     base = tmp_path / "snapshots"
     prepare = storage["prepare"]
     with pytest.raises(RuntimeError):
-        prepare(base, "cp-1", False)
+        prepare(base, "cp-1", [])
     assert not base.exists()
-    prepare(base, "cp-1", True)
+    prepare(base, "cp-1", mount_rows)
     share = base / "cp-1"
-    prepare(base, "cp-1", True)
+    prepare(base, "cp-1", mount_rows)
     assert share.stat().st_mode & 0o777 == 0o700
     snapshot = share / "etcd-snapshot-cp-1-123"
     snapshot.touch()
@@ -34,7 +45,7 @@ def test_snapshot_roots(storage, tmp_path):
     assert check(share, [tmp_path, share]) == (1, 123)
     (base / "cp-2").symlink_to(tmp_path)
     with pytest.raises(OSError):
-        prepare(base, "cp-2", True)
+        prepare(base, "cp-2", mount_rows)
 
 
 def test_smart(storage):
@@ -54,14 +65,11 @@ def test_smart(storage):
         storage["attributes"](data, 0)
 
 
-def test_only_expected_mount(storage, tmp_path):
-    device = tmp_path.stat().st_dev
-    row = f"1 2 {os.major(device)}:{os.minor(device)} / {tmp_path} rw - zfs bulk-pool/data rw"
-    ready = storage["bulk_ready"]
-    assert ready(tmp_path, [row])
-    assert not ready(tmp_path, [])
-    assert not ready(tmp_path, [row.replace("bulk-pool", "fast-pool")])
-    assert not ready(tmp_path, [row.replace(" / ", " /subdir ")])
+def test_only_expected_mount(storage, tmp_path, mount_rows):
+    row, = mount_rows
+    for wrong in (row.replace("bulk-pool", "fast-pool"), row.replace(" / ", " /subdir ")):
+        with pytest.raises(RuntimeError):
+            storage["prepare"](tmp_path / "snapshots", "cp-1", [wrong])
 
 
 def test_replaced_share_cannot_refresh_export(storage, tmp_path, monkeypatch):
@@ -83,3 +91,27 @@ def test_replaced_share_cannot_refresh_export(storage, tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "stat", replace_after_stat)
     assert storage["snapshot"](share, [root]) == (1, 123)
     assert (tmp_path / "original").exists()
+
+
+def test_wrong_mount_id_blocks_creation(storage, tmp_path):
+    device = tmp_path.stat().st_dev
+    rows = [f"0 2 {os.major(device)}:{os.minor(device)} / {tmp_path} rw - zfs bulk-pool/data rw"]
+    with pytest.raises(RuntimeError):
+        storage["prepare"](tmp_path / "snapshots", "cp-1", rows)
+    assert not (tmp_path / "snapshots").exists()
+
+
+def test_pruned_snapshot_preserves_backing(storage, tmp_path, monkeypatch):
+    share = tmp_path / "cp-1"
+    share.mkdir()
+    for stamp in (123, 456):
+        (share / f"etcd-snapshot-cp-1-{stamp}").write_bytes(b"test")
+    original = os.DirEntry.stat
+
+    def prune(entry, **kwargs):
+        if entry.name.endswith("-123"):
+            (share / entry.name).unlink()
+        return original(entry, **kwargs)
+
+    monkeypatch.setattr(os.DirEntry, "stat", prune)
+    assert storage["snapshot"](share, [share]) == (1, 456)

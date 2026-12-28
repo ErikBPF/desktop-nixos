@@ -12,24 +12,34 @@ BULK = Path("/bulk")
 BASE = BULK / "k3s-etcd-snapshots"
 
 
-def bulk_ready(mount=BULK, rows=None):
-    device = mount.stat().st_dev
+def mount_id(fd):
+    lines = Path(f"/proc/self/fdinfo/{fd}").read_text().splitlines()
+    return next(line.split()[1] for line in lines if line.startswith("mnt_id:"))
+
+
+def bulk_ready(fd, mount=BULK, rows=None):
+    device = os.fstat(fd).st_dev
+    identity = mount_id(fd)
     expected = [f"{os.major(device)}:{os.minor(device)}", "/", str(mount)]
     if rows is None:
         rows = Path("/proc/self/mountinfo").read_text().splitlines()
     for row in rows:
         fields, fs = row.split(" - ", 1)
-        if fields.split()[2:5] == expected and fs.split()[:2] == ["zfs", "bulk-pool/data"]:
+        parts = fields.split()
+        if (parts[0] == identity and parts[2:5] == expected
+                and fs.split()[:2] == ["zfs", "bulk-pool/data"]):
             return True
     return False
 
 
-def prepare(base, node, ready, export=None, mount="mount"):
-    if not ready:
-        raise RuntimeError("Expected bulk-pool/data on /bulk")
+def prepare(base, node, rows=None, export=None, mount="mount"):
     # /bulk is user-owned. Never chmod through a replaced path or symlink.
     fd = os.open(base.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        if not bulk_ready(fd, base.parent, rows):
+            raise RuntimeError("Expected bulk-pool/data on /bulk")
+        device = os.fstat(fd).st_dev
+        identity = mount_id(fd)
         for name in (base.name, node):
             try:
                 os.mkdir(name, 0o700, dir_fd=fd)
@@ -39,7 +49,7 @@ def prepare(base, node, ready, export=None, mount="mount"):
             os.close(fd)
             fd = child
             info = os.fstat(fd)
-            if info.st_uid != os.geteuid() or info.st_dev != base.parent.stat().st_dev:
+            if info.st_uid != os.geteuid() or info.st_dev != device or mount_id(fd) != identity:
                 raise RuntimeError("Unexpected snapshot directory owner or device")
             os.fchmod(fd, 0o700)
         if export is not None:
@@ -72,7 +82,10 @@ def snapshot(share, roots):
                         stamp = entry.name[len(prefix):]
                         if not stamp.isdecimal() or int(stamp) > time.time():
                             continue
-                        info = entry.stat(follow_symlinks=False)
+                        try:
+                            info = entry.stat(follow_symlinks=False)
+                        except FileNotFoundError:
+                            continue  # K3s can prune a snapshot during enumeration.
                         if stat.S_ISREG(info.st_mode) and info.st_size:
                             latest = max(latest, int(stamp))
                 return 1, latest
@@ -113,11 +126,16 @@ def attributes(data, status):
 
 
 def collect(nodes):
-    ready = bulk_ready()
+    fd = os.open(BULK, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        ready = bulk_ready(fd)
+        device = os.fstat(fd).st_dev
+    finally:
+        os.close(fd)
     for node in nodes:
         share = BASE / node
         ok, timestamp = 0, 0
-        if ready and share.exists() and share.stat().st_dev == BULK.stat().st_dev:
+        if ready and share.exists() and share.stat().st_dev == device:
             ok, timestamp = snapshot(share, share_roots(node))
         yield f'kepler_etcd_snapshot_backing_ok{{node="{node}"}} {ok}'
         yield f'kepler_etcd_snapshot_timestamp_seconds{{node="{node}"}} {timestamp}'
@@ -151,7 +169,7 @@ def publish(directory, nodes):
 if __name__ == "__main__":
     if sys.argv[1] == "serve":
         _, _, node, mount, runner = sys.argv
-        prepare(BASE, node, bulk_ready(), Path(os.environ["RUNTIME_DIRECTORY"]), mount)
+        prepare(BASE, node, export=Path(os.environ["RUNTIME_DIRECTORY"]), mount=mount)
         os.execl(runner, runner)
     elif sys.argv[1] == "collect":
         publish(Path("/var/lib/node-exporter-textfile"), sys.argv[2:])
