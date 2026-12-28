@@ -9,4 +9,5 @@ Feature: Kepler relay retirement
     Given the Kepler Tailscale firewall
     When evaluating its inbound TCP ports
     Then port 3000 is absent
-    And the PostgreSQL exporter and inference ports remain allowed
+    And the PostgreSQL exporter remains allowed
+    And inference ports 8085, 8087, 8088, 9000, 9001 and 11560 are absent

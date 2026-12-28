@@ -1,7 +1,7 @@
 {config, ...}: let
   flakeConfig = config;
 in {
-  flake.modules.nixos.kepler-pqnld = {
+  flake.modules.nixos.orion-pqnld = {
     pkgs,
     lib,
     ...
@@ -34,7 +34,7 @@ in {
     ];
   in {
     systemd.services.pqnld-router = {
-      description = "pqnld typed decisions over the Kepler qwen4b fine-tune";
+      description = "pqnld typed decisions over the Orion qwen4b fine-tune";
       # The model stack is a home-manager *user* unit, so the system manager cannot
       # order against it; gate on the endpoint instead. The tailnet bind also needs
       # tailscaled to own the address before bind() runs.
@@ -55,7 +55,7 @@ in {
           "--model qwen4b-v8-onpolicy-dpo-v9"
           "--descriptor finetune"
           "--models-dir ${modelsDir}"
-          "--host ${flakeConfig.fleet.hosts.kepler.tailscaleIp}"
+          "--host ${flakeConfig.fleet.hosts.orion.tailscaleIp}"
           "--port 11560"
           "--workers 2"
         ];
