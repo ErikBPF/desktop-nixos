@@ -4,3 +4,8 @@ Feature: Discovery keeps expiry monitoring active
     When the persistent timer runs
     Then the service renews only its own token over loopback before polling
     And the bootstrap credential is never an input
+
+  Scenario: Reject failed renewal before polling
+    Given the observer is due to renew
+    When OpenBao denies or redirects renewal
+    Then collection stays blocked until the next successful renewal
