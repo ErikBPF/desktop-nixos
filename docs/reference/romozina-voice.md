@@ -1,0 +1,40 @@
+# Romozina voice
+
+Discovery candidate. Speech runs locally. Chat uses the configured model.
+
+## Speak to Romozina
+
+After deployment, send a native voice note in a private Discord or Telegram
+chat for a spoken reply. Use `/voice off` to stop automatic speech and
+`/voice on` to resume replies to voice notes. An uploaded audio file may
+be classified differently from a recorded note.
+Ordinary text stays text by default. This covers short voice notes. It
+does not join channels or listen continuously. The command providers belong
+to Romozina's profile, so other supported messaging adapters on that profile
+can invoke them too.
+
+Discovery runs Portuguese Whisper base and the Brazilian Portuguese
+[Faber voice](https://k2-fsa.github.io/sherpa/onnx/tts/all/Portuguese/vits-piper-pt_BR-faber-medium.html)
+through pinned sherpa-onnx command providers. Recognition rejects clips
+over 30 seconds to avoid acting on a truncated reminder. Reply files use
+Ogg Opus. The mounted speech package is read-only. Hermes checks its
+temporary gateway output directory against the write roots. Only
+`/tmp/hermes_voice` was added. The synthesizer takes text as a process
+argument, visible to processes with access to its command line.
+
+Audio conversion needs no network. The messaging platform still handles
+the audio. Transcripts can reach the configured chat model, auxiliary
+models, session history and backups. Avoid sensitive voice notes until
+those flows have been reviewed. No new audio
+archive or model key is required.
+
+Run `pytest -q tests/hermes-voice` and `bash tests/hermes-voice/run.sh`
+from the flake root with the pinned image in Podman. The latter builds
+the Nix package and uses a disposable network-disabled image with synthetic
+speech. It tests Portuguese keywords, MP3, Opus, corrupt media and limits.
+The adapters classify native notes and check voice, text and opt-out
+behavior.
+It does not measure recognition quality in noise or test Discord transport.
+After deployment verify the actual note, text, correction and timeout
+paths in a private chat. Roll back the speech mount, settings and extra
+write root together by restoring the previous host generation.

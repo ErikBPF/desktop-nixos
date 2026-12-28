@@ -14,6 +14,8 @@ in {
     # exactly as the live compose config does — no TLS needed in-cluster.
     litellmUrl = "http://litellm:4000/v1";
 
+    speech = import ./_hermes-speech.nix {inherit pkgs;};
+
     # rtk (Rust Token Killer) — Erik's CLI-output compressor, store-mounted into
     # the official image read-only (the agent opts in via the `rtk` skill;
     # static musl binary, no glibc dep). Bump version + hash from
@@ -84,6 +86,7 @@ in {
       networks = ["homelab-net"];
 
       extraVolumes = [
+        "${speech}:/opt/speech:ro"
         "${rtk}/bin/rtk:/usr/local/bin/rtk:ro"
         "/home/${username}/hermes-skills/meta:/opt/skills-meta:ro"
         "/home/${username}/hermes-skills/research:/opt/skills-research:ro"
@@ -102,6 +105,7 @@ in {
       ];
 
       extraEnvironment = {
+        HERMES_WRITE_SAFE_ROOT = "/opt/data:/tmp/hermes_voice";
         # Discord allow-list has no typed wrapper option; set the bare env var.
         DISCORD_ALLOWED_USERS = "319270715129856010";
         # YOLO: bypass the per-command dangerous-command approval gate (which is
@@ -125,6 +129,29 @@ in {
       settings = {
         # Webhook ingress has no interactive approval path. Bot workflows stay unchanged.
         platform_toolsets.webhook = [];
+
+        # Respond to voice notes with speech. Per-chat /voice off takes precedence.
+        voice.auto_tts = true;
+        stt = {
+          enabled = true;
+          provider = "romozina";
+          providers.romozina = {
+            type = "command";
+            command = "/opt/hermes/.venv/bin/python /opt/speech/voice.py listen {input_path}";
+            timeout = 60;
+          };
+        };
+        tts = {
+          provider = "romozina";
+          providers.romozina = {
+            type = "command";
+            command = "/opt/hermes/.venv/bin/python /opt/speech/voice.py speak {input_path} {output_path}";
+            voice_compatible = true;
+            format = "ogg";
+            max_text_length = 1800;
+            timeout = 60;
+          };
+        };
 
         # Brain: DeepSeek V4.1 Flash via LiteLLM (opencode Go). context_length
         # left unset on purpose — hermes auto-detects each aliased model's
