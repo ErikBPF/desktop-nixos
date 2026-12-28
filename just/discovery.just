@@ -1493,3 +1493,17 @@ postgres-recovery action:
       *) exit 2 ;;
     esac
     ssh -p 2222 erik@{{ip_discovery}} "sudo -n systemctl start --no-block postgres-{{action}}.service"
+
+# Install the reviewed copy on the operator host with homelab LAN access.
+install-argus-reconcile:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    test "$(hostname)" = kepler
+    python3 tests/argus-reconcile.py
+    python3 scripts/argus-reconcile.py
+    install -Dm700 scripts/argus-reconcile.py "$HOME/.local/libexec/argus-reconcile.py"
+    units="$HOME/.config/systemd/user"
+    install -Dm644 scripts/argus-reconcile.service "$units/argus-reconcile.service"
+    install -Dm644 scripts/argus-reconcile.timer "$units/argus-reconcile.timer"
+    systemctl --user daemon-reload
+    systemctl --user enable --now argus-reconcile.timer
