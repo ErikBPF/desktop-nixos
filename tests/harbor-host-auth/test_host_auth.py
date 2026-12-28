@@ -36,16 +36,23 @@ def test_reader_scope_and_startup_window_by_host():
       c = hosts.${name}.config;
     in {
       inherit (c.services.harborReader) enable secretName format;
+      bindings = if name == "challenger" then builtins.map (path:
+        (builtins.map (s: s.key) (builtins.filter (s: s.path == path) (builtins.attrValues c.sops.secrets)))
+      ) [c.services.harborReader.roleIdFile c.services.harborReader.secretIdFile] else [];
       post = c.systemd.services.harbor-reader.serviceConfig.ExecStartPost;
     }) ["discovery" "endeavour" "challenger" "kepler"]"""
     readers = json.loads(subprocess.check_output(
         ["nix", "eval", "--json", ".#nixosConfigurations", "--apply", expression],
         cwd=ROOT, text=True,
     ))
-    # Challenger uses Endeavour's reader until it has a dedicated identity.
-    for reader, name in zip(readers, ("discovery", "endeavour", "endeavour", "kepler"), strict=True):
+    for reader, name in zip(readers, ("discovery", "endeavour", "challenger", "kepler"), strict=True):
         assert reader["enable"] and reader["secretName"] == name
         assert reader["format"] == ("k3s" if name == "kepler" else "docker")
+        if name == "challenger":
+            assert reader["bindings"] == [
+                ["openbao_harbor_reader_challenger_role_id"],
+                ["openbao_harbor_reader_challenger_secret_id"],
+            ]
         wait = 60 if name == "kepler" else 10
         assert f"for _ in {{1..{wait}}}" in reader["post"]
 
