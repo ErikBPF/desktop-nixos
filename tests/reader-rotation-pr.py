@@ -33,7 +33,7 @@ def exercise(case):
             return case != "deny"
 
         def prepare(reader):
-            assert case not in ("existing", "crlf"), "attempted issuance despite " + case
+            assert case not in ("existing", "crlf", "during-blob"), "attempted issuance despite " + case
             assert reader == alias
             events.append("issue")
             after = original.copy()
@@ -44,12 +44,17 @@ def exercise(case):
 
         def github(endpoint, payload=None):
             if endpoint == "git/ref/heads/main":
-                return {"object": {"sha": "different" if case == "stale" or "advanced" in events or (case == "late" and events) else "abc"}}
+                advanced = (case == "stale" or "advanced" in events
+                            or (case == "late" and "issue" in events)
+                            or (case == "during-upload" and "upload" in events))
+                return {"object": {"sha": "different" if advanced else "abc"}}
             if endpoint == "":
                 return {"permissions": {"push": case != "readonly"}}
             if endpoint == "git/matching-refs/heads/rotate/harbor-kepler-abc":
                 return [{"ref": "refs/heads/rotate/harbor-kepler-abc"}] if case == "existing" else []
             if endpoint == "contents/secrets/sops/secrets.yaml?ref=abc":
+                if case == "during-blob":
+                    events.append("advanced")
                 blob = store.read_bytes()
                 if case == "crlf":
                     blob = blob.replace(b"\n", b"\r\n")
@@ -82,11 +87,13 @@ def exercise(case):
             "comment": ["issue"],
             "advanced": ["advanced"],
             "late": ["issue"],
+            "during-blob": ["advanced"],
+            "during-upload": ["issue", "branch", "upload"],
             "extra": ["issue"],
         }.get(case, []), (case, events)
 
 
-for case in ("existing", "crlf", "deny", "stale", "advanced", "late", "comment", "readonly", "extra", "plain", "failure", "ok"):
+for case in ("during-blob", "during-upload", "existing", "crlf", "deny", "stale", "advanced", "late", "comment", "readonly", "extra", "plain", "failure", "ok"):
     exercise(case)
 # Exercise the actual controlling terminal independently from the issuer pipe.
 pid, terminal = pty.fork()

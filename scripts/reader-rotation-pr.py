@@ -59,13 +59,16 @@ def verify_candidate(original, candidate, field):
 
 
 def rotate(alias, store, revision, confirm, issue, api):
+    def require_main():
+        if api("git/ref/heads/main")["object"]["sha"] != revision:
+            raise ValueError
+
     if alias not in READERS or not api("")["permissions"]["push"]:
         raise ValueError
-    if api("git/ref/heads/main")["object"]["sha"] != revision:
-        raise ValueError
+    require_main()
     original = store.read_bytes()
     field = READERS[alias][1] + "_secret_id"
-    if not confirm(alias) or api("git/ref/heads/main")["object"]["sha"] != revision:
+    if not confirm(alias):
         raise ValueError
     branch = f"rotate/{alias}-{revision[:12]}"
     if api("git/matching-refs/heads/" + branch):
@@ -75,12 +78,12 @@ def rotate(alias, store, revision, confirm, issue, api):
         raise ValueError
 
     # The writer reserves a durable hold. Do not retry it on publication errors.
+    require_main()
     issue(alias)
     candidate = store.read_bytes()
     verify_candidate(original, candidate, field)
 
-    if api("git/ref/heads/main")["object"]["sha"] != revision:
-        raise ValueError
+    require_main()
     title = f"Stage overlapping credentials for {alias}"
     api("git/refs", {"ref": "refs/heads/" + branch, "sha": revision})
     api("contents/" + STORE, {"message": title, "branch": branch, "sha": remote["sha"],
@@ -100,6 +103,7 @@ Keep the prior valid ID through a full day of observed health. Revert only while
 Review and recheck overlap before deployment. Verify fresh authentication for every consumer.
 Follow docs/behaviors/security-observation/reader-rotation.md. Retirement requires separate approval.
 """
+    require_main()
     return api("pulls", {"title": title, "head": branch, "base": "main", "body": body})["html_url"]
 
 

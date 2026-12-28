@@ -36,7 +36,10 @@ prepare-only command. Type the exact reader alias on the controlling terminal
 to confirm one issuance and publication. This operation supports the six
 readers above. It does not run the legacy publisher or recovery paths.
 
-The command calls the existing writer once. It checks the resulting encrypted
+The command checks the exact GitHub blob and rejects an occupied branch.
+It rechecks main immediately before issuance, before creating the branch
+and before opening the PR. These checks cannot lock GitHub across requests.
+Review the final base and head before merging. The command calls the existing writer once. It checks the resulting encrypted
 diff byte by byte, creates a branch from the approved revision, uploads the
 encrypted file and opens a PR. The local checkout retains the candidate.
 On any failure, inspect the hold and the branch named
