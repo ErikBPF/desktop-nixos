@@ -5,7 +5,7 @@ Feature: Validate the control-plane observations
     When checking the guest over SSH with its verified host key
     Then verification fails
 
-  Scenario: Duplicate targets cannot replace a missing control plane
-    Given Prometheus reports cp-1 and two copies of cp-2 as up
+  Scenario: Reject duplicate targets
+    Given Prometheus reports two copies of cp-1 as up
     When evaluating etcd targets
-    Then verification fails because cp-3 is missing
+    Then verification fails because cp-1 must appear once

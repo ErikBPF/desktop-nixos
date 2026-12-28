@@ -166,8 +166,8 @@ verify-k3s-observability:
     ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -p 2222 erik@{{ip_kepler}} '
       set -euo pipefail
       for attempt in $(seq 1 60); do
-        states=$(sudo systemctl is-active microvm@cp-1.service microvm@cp-2.service microvm@cp-3.service || true)
-        if [ "$(printf "%s\n" "$states" | grep -c "^active$")" -eq 3 ]; then
+        states=$(sudo systemctl is-active microvm@cp-1.service || true)
+        if [ "$(printf "%s\n" "$states" | grep -c "^active$")" -eq 1 ]; then
           break
         fi
         if [ "$attempt" -eq 60 ]; then
@@ -176,7 +176,7 @@ verify-k3s-observability:
         fi
         sleep 5
       done
-      for node in 11 12 13; do
+      for node in 11; do
         echo "Checking cp-${node#1}"
         ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 root@10.250.0.$node \
           "systemctl is-active k3s.service && systemctl is-active k3s-manifest-reconcile.service"
@@ -204,7 +204,7 @@ verify-k3s-observability:
     if [[ -z "$port" ]]; then cat "$log" >&2; exit 1; fi
     curl -fsS --max-time 10 --get --data-urlencode 'query=up{job="etcd"}' \
       "http://127.0.0.1:$port/api/v1/query" |
-      jq -e '[.data.result[] | select(.value[1] == "1") | .metric.instance] | sort == ["cp-1","cp-2","cp-3"]'
+      jq -e '[.data.result[] | select(.value[1] == "1") | .metric.instance] | sort == ["cp-1"]'
 
 # Grow existing k3s root images to the sizes declared in k3s-cluster.nix.
 # Offline + grow-only: shrinking or an unexpected filesystem aborts.
@@ -214,10 +214,10 @@ resize-kepler-k3s-disks:
     ssh -p 2222 erik@{{ip_kepler}} 'sudo bash -s' <<'REMOTE'
       set -euo pipefail
       declare -A sizes=(
-        [cp-1]=32768 [cp-2]=32768 [cp-3]=32768
-        [w-1]=131072 [w-2]=131072
+        [cp-1]=32768
+        [w-1]=131072 [w-2]=131072 [w-3]=131072
       )
-      names=(cp-1 cp-2 cp-3 w-1 w-2)
+      names=(cp-1 w-1 w-2 w-3)
       systemctl stop microvms.target "${names[@]/#/microvm@}"
       trap 'systemctl start microvms.target' EXIT
       for name in "${names[@]}"; do
@@ -258,7 +258,7 @@ verify-k3s-bootstrap:
 
 # Read-only startup detail for k3s microVMs and their virtiofs helpers.
 diagnose-k3s-guests:
-    ssh -p 2222 erik@{{ip_kepler}} "sudo systemctl list-jobs --no-pager; sudo systemctl status microvms.target k3s-bootstrap-materialize.service microvm@cp-{1,2,3}.service --no-pager -l; sudo journalctl -b -u k3s-bootstrap-materialize.service -u microvm@cp-1.service -u install-microvm-cp-1.service --no-pager -n 120; sudo find -L /run/secrets -maxdepth 2 -printf 'secret-path %P %y\n'; sudo find /run/k3s-bootstrap -maxdepth 1 -type f -printf 'host %f %s bytes\n'; ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null root@10.250.0.11 'find /run/k3s-bootstrap -maxdepth 1 -type f -printf \"guest %f %s bytes\\n\"; systemctl status k3s.service k3s-bootstrap-secrets.service k3s-bootstrap-secrets.timer --no-pager -l; journalctl -b -u k3s.service -u k3s-bootstrap-secrets.service --no-pager -n 120'"
+    ssh -p 2222 erik@{{ip_kepler}} "sudo systemctl list-jobs --no-pager; sudo systemctl status microvms.target k3s-bootstrap-materialize.service microvm@cp-1.service --no-pager -l; sudo journalctl -b -u k3s-bootstrap-materialize.service -u microvm@cp-1.service -u install-microvm-cp-1.service --no-pager -n 120; sudo find -L /run/secrets -maxdepth 2 -printf 'secret-path %P %y\n'; sudo find /run/k3s-bootstrap -maxdepth 1 -type f -printf 'host %f %s bytes\n'; ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null root@10.250.0.11 'find /run/k3s-bootstrap -maxdepth 1 -type f -printf \"guest %f %s bytes\\n\"; systemctl status k3s.service k3s-bootstrap-secrets.service k3s-bootstrap-secrets.timer --no-pager -l; journalctl -b -u k3s.service -u k3s-bootstrap-secrets.service --no-pager -n 120'"
 
 # Retry the exact bootstrap dependency chain after a diagnosed boot failure.
 recover-k3s-bootstrap-guest:
