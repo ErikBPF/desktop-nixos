@@ -94,10 +94,11 @@ in {
       };
       preStart = ''
         set -o pipefail
-        printf 'X-Vault-Token: %s\n' "$(<"$CREDENTIALS_DIRECTORY/observer")" |
+        status=$(printf 'X-Vault-Token: %s\n' "$(<"$CREDENTIALS_DIRECTORY/observer")" |
           ${curl} -q --silent --show-error --fail --noproxy '*' --max-time 10 \
-            --header @- --request POST --output /dev/null \
-            http://127.0.0.1:8200/v1/auth/token/renew-self
+            --header @- --request POST --output /dev/null --write-out '%{http_code}' \
+            http://127.0.0.1:8200/v1/auth/token/renew-self) || exit 1
+        test "$status" = 200
       '';
     };
 
