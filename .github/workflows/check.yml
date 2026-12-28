@@ -244,6 +244,8 @@ jobs:
 
       - name: Reader rotation overlap and replay
         run: nix develop -c python tests/reader-rotation.py
+      - name: Supervised reader PR publication
+        run: nix develop -c python tests/reader-rotation-pr.py
       - name: Discovery AppRole observer
         run: python3 -B tests/approle-expiry.py
 
