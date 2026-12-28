@@ -16,6 +16,14 @@ nix eval --impure --raw --expr '
   in module.systemd.services.openbao-audit-observation.script
 ' > "$tmp/service"
 cat > "$OBSERVER" <<'EOF'
+if [[ "$WINDOW" == 100 && ! -e epoch ]]; then
+  echo "$AUDIT_WINDOW_END" > epoch
+  exit 1
+fi
+if [[ "$WINDOW" == 100 ]]; then
+  [[ "$(cat epoch)" == "$AUDIT_WINDOW_END" && "$AUDIT_WINDOW_END" -gt 0 ]] || exit 1
+  (( AUDIT_WINDOW_END % 3600 == 0 )) || exit 1
+fi
 echo ran >> "$STATE_DIRECTORY/runs"
 printf '{"window_end_seconds":%s,"approle_issuance":{"successful_responses":%s}}\n' "$WINDOW" "$ISSUED"
 EOF

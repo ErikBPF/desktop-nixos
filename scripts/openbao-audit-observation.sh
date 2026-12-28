@@ -38,7 +38,7 @@ result=$(
                 ($start.time + ([0, $ttl - 604800] | max)) as $review |
                 .approle_issuance.earliest_review_seconds |= ([. // $review, $review] | min)
             else .approle_issuance.without_estimate += 1 end;
-        (now | floor) as $end |
+        ((env.AUDIT_WINDOW_END // now) | tonumber | floor) as $end |
         reduce inputs as $event (
             {prior:false, responses:0, denied:0, policy_changes:0, errors:0, pending:{},
              approle_issuance:{successful_responses:0, without_estimate:0, earliest_review_seconds:null}};
