@@ -26,7 +26,7 @@ Audio conversion needs no network. The messaging platform still handles
 the audio. Transcripts can reach the configured chat model, auxiliary
 models, session history and backups. Avoid sensitive voice notes until
 those flows have been reviewed. No new audio
-archive or model key is required.
+archive is required for speech.
 
 Run `pytest -q tests/hermes-voice` and `bash tests/hermes-voice/run.sh`
 from the flake root with the pinned image in Podman. The latter builds
@@ -38,3 +38,19 @@ It does not measure recognition quality in noise or test Discord transport.
 After deployment verify the actual note, text, correction and timeout
 paths in a private chat. Roll back the speech mount, settings and extra
 write root together by restoring the previous host generation.
+
+## Apollo chat
+
+Apply the dedicated Romozina key and OpenBao handoff before activating
+Discovery. The primary profile uses qwen4-basalt for chat, compression
+and session search, including the qwen alias. The model is text only.
+Disable vision and keep one request in flight. Audio conversion still
+runs on Discovery. This does not reserve capacity across other clients.
+
+Verify the scoped credential can only see qwen4-basalt and can call it.
+Render the credential with Vault Agent, then recreate the primary agent.
+Check the model in a new private session and verify both messaging adapters.
+Keep the old server environment for rollback. Restoring the previous host
+generation restores the previous model configuration and credential render.
+Existing wiki jobs and memory exports are unchanged. Do not assume that
+a voice transcript or a fact extracted from it remains private.

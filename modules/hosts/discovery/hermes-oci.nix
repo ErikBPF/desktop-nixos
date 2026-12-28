@@ -153,37 +153,28 @@ in {
           };
         };
 
-        # Brain: DeepSeek V4.1 Flash via LiteLLM (opencode Go). context_length
-        # left unset on purpose — hermes auto-detects each aliased model's
-        # window from LiteLLM.
+        # Vault Agent replaces the legacy key with Romozina's scoped credential.
         model = {
-          provider = "opencode-go";
-          default = "deepseek-v4.1-flash";
+          provider = "custom";
+          default = "qwen4-basalt";
+          context_length = 262144;
           base_url = litellmUrl;
           api_key = "\${OPENAI_API_KEY}";
         };
 
-        # Aux models — vision, compression and session-search on DeepSeek V4.1
-        # Flash, the only surviving chat route.
-        auxiliary = {
-          vision = {
-            provider = "opencode-go";
-            model = "deepseek-v4.1-flash";
+        # Basalt accepts text only. Keep auxiliary requests on the same key.
+        agent.disabled_toolsets = ["vision"];
+        auxiliary = let
+          local = {
+            provider = "custom";
+            model = "qwen4-basalt";
             base_url = litellmUrl;
             api_key = "\${OPENAI_API_KEY}";
           };
-          compression = {
-            provider = "opencode-go";
-            model = "deepseek-v4.1-flash";
-            base_url = litellmUrl;
-            api_key = "\${OPENAI_API_KEY}";
-          };
-          session_search = {
-            provider = "opencode-go";
-            model = "deepseek-v4.1-flash";
-            base_url = litellmUrl;
-            api_key = "\${OPENAI_API_KEY}";
-          };
+        in {
+          compression = local;
+          session_search = local;
+          vision = local;
         };
 
         # Raised caps (defaults are ~800/500 tok). Auto-injected every turn —
@@ -207,14 +198,8 @@ in {
 
         # /model <alias> switches — all routed through LiteLLM.
         model_aliases = {
-          deepseek = {
-            model = "deepseek-v4.1-flash";
-            provider = "opencode-go";
-            base_url = litellmUrl;
-          };
           qwen = {
-            # Kept as a `/model` alias name only; the Qwen chat route is retired.
-            model = "deepseek-v4.1-flash";
+            model = "qwen4-basalt";
             provider = "custom";
             base_url = litellmUrl;
           };
