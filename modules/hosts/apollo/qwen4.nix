@@ -1,6 +1,6 @@
 {config, ...}: {
   flake.modules.nixos.apollo-qwen4 = {pkgs, ...}: let
-    root = "/var/lib/basalt/qwen4-6c9e40bab";
+    root = "/var/lib/basalt/qwen4-0.11.0-pqnld";
     model = "Qwen4-35B-A3B-NVFP4.basalt";
     python = pkgs.python312.withPackages (p: with p; [numpy jinja2 regex pyyaml tqdm pillow pypdf psutil]);
     # Use the deployed system's loader even after the build host's glibc is collected.
@@ -49,11 +49,11 @@
         test -x bin/basalt
         ${builtins.readFile ./_qwen4-libs.sh}
         sha256sum --check <<'SUMS'
-        1b4594cda8b9d3daf881becbc20b94236023ae4596630bf0d6c2e2f8d41b5b00  bin/basalt
+        cf9eb62e2a1bccf7abac37855de5bbb34d83b9b9178ae56b57d17555750646f8  bin/basalt
         09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0  ${model}
         SUMS
         digest=$(find serve tools data uv.lock -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-        [[ $digest == 'c88a042e0643e193f3c1da262300174a32e4cb88057842c13a9218330567648b  -' ]]
+        [[ $digest == '7a876bd9a237e416c907ed9268fa9b4a51cc6d498b7e1a60a03967ff1d71d18c  -' ]]
         ${engine} --list-flags >/dev/null
       '';
     };

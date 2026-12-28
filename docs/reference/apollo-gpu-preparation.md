@@ -124,7 +124,49 @@ that same model. Only Discovery can use the Tailscale proxy on port 18643.
 LiteLLM uses `/v1/chat/completions` for tools and text and
 `/pqnld/v1/chat/completions` for classification.
 
-### Prepare the pinned artifacts
+### Upgrade to Basalt 0.11.0
+
+The [scoring patch](../../modules/hosts/apollo/basalt-pqnld.patch) ports
+ErikBPF/basalt d6daaf6c6, 5f5bf91ef and 6c9e40bab. Stock v0.11.0 lacks
+PQNLD's exact token IDs and prompt scoring. Keep the previous directory
+for rollback. Fresh hosts need the model and libraries from the bootstrap
+instructions below first.
+
+Start in the desktop-nixos root. Build in the CUDA 13.4.3 devel Ubuntu
+24.04 image with CMake, Git and Python 3 installed, mounting the cloned
+source at /opt/basalt. Check the binary hash against the tested pin in
+`modules/hosts/apollo/qwen4.nix` before activation.
+
+```bash
+set -euo pipefail
+patch=$PWD/modules/hosts/apollo/basalt-pqnld.patch
+git clone --depth 1 --branch v0.11.0 https://github.com/jesdga95/basalt.git basalt-0.11.0
+cd basalt-0.11.0
+test "$(git rev-parse HEAD)" = 14a54d72362ff3c92d15acc19fd3054cf20bc3b6
+git apply --index "$patch"
+test "$(git write-tree)" = 91167c3d9db4e9ff72598f5f0abc5e82b28778d8
+# Run these two commands in the builder at /opt/basalt.
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=qwen4exp \
+  -DBASALT_PYTHON_ENV=OFF -DBUILD_TESTING=OFF -DBASALT_CUDA_RUNPATH=OFF
+cmake --build build --target basalt-bench -j10
+# On the operator machine, stage the build and reuse the model via Btrfs.
+mkdir -p stage/bin
+git archive "$(git write-tree)" serve tools data uv.lock | tar -xf - -C stage
+cp bin/basalt stage/bin/
+tar -C stage -cf - bin serve tools data uv.lock | ssh apollo '
+  set -eu
+  umask 077
+  cd /var/lib/basalt
+  old=qwen4-6c9e40bab
+  new=qwen4-0.11.0-pqnld
+  mkdir "$new"
+  cp -r --reflink=always "$old/lib" "$old/Qwen4-35B-A3B-NVFP4.basalt" "$new/"
+  tar -C "$new" -xf -
+'
+```
+
+### Bootstrap the previous pinned artifacts
+
 
 Before deploying the new generation, stage the validated build once as
 the operator on Apollo. Reserve 50 GiB free on the system mirror. The directory name identifies the
@@ -168,3 +210,32 @@ through the proxy and then through LiteLLM before changing the HA harness.
 Check that another tailnet host receives HTTP 403. To recover, revert the
 harness configuration only after testing its previous routes. Leave the
 model files in place while repairing the host configuration.
+
+### Basalt upgrade benchmark, 2026-12-28
+
+Apollo kept Qwen4 NVFP4, INT8 KV, DFlash2, two full 262,144-token
+slots and two RTX 5060 Ti cards capped at 150 W each. The local chat
+endpoint ran at temperature zero with reasoning disabled. Times below
+include prompt processing and generation. For pairs, the table shows
+the slower request. Each review produced 512 tokens.
+
+| Workload | 0.7.3 + 6c9e40bab | 0.11.0 + scoring patch |
+| --- | ---: | ---: |
+| One 8,152-token source review | 4.87 s | 4.95 s |
+| Two source reviews, 31,652 and 32,137 tokens | 12.07 s | 11.79 s |
+| Two source reviews, 250,458 and 249,776 tokens | 45.30 s | 46.72 s |
+| Two word retrievals, 262,047 and 262,046 tokens | 43.38 s | 40.77 s |
+
+The reviews used v0.11.0 server source in forward and reverse file order.
+Both retrievals returned the correct word before and after the switch.
+The median streamed decode rate for three 256-token Python LRU cache
+generations fell from 355.44 to 293.41 tokens/s. The first prompt was
+cold and the next two reused its prefix. Draft acceptance on these
+requests fell from 80–87% to 62–69%.
+
+These are sequential deployment observations, one run per long workload.
+Expert placement differed between builds. The measurements do not
+establish a general speed change or code quality. PQNLD selected the
+same class and the exact token ID order was preserved. Log probabilities
+changed, so check calibration before relying on prior score thresholds.
+For rollback, deploy the previous 467d658e profile with its retained artifacts.
