@@ -98,3 +98,9 @@ creating or chmodding them. The substitution test failed before this change
 and passed afterward. If a restore changes the object, keep the share
 stopped, verify the restored dataset, directories and snapshot contents,
 then review the new BASE_INODE in _storage.py before restarting.
+
+A replacement before the first root comparison also reproduced a false
+healthy result with timestamp 456. Collection now keeps the validated node
+open through root comparison and scanning. The regression returned (0, 0)
+and all eleven Python tests passed. A read-only Kepler probe validated
+all three intended directories and found zero matching live exports.

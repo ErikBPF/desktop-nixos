@@ -23,6 +23,12 @@ def mount_rows(storage, tmp_path):
         os.close(fd)
 
 
+def probe(storage, share, roots, mount_rows):
+    base = share.parent
+    with storage["verified_node"](base, share.name, mount_rows, base.stat().st_ino) as fd:
+        return storage["snapshot"](fd, share.name, roots)
+
+
 def test_snapshot_roots(storage, tmp_path, mount_rows):
     base = tmp_path / "snapshots"
     prepare = storage["prepare"]
@@ -39,7 +45,9 @@ def test_snapshot_roots(storage, tmp_path, mount_rows):
     assert share.stat().st_mode & 0o777 == 0o700
     snapshot = share / "etcd-snapshot-cp-1-123"
     snapshot.touch()
-    check = storage["snapshot"]
+    def check(share, roots):
+        return probe(storage, share, roots, mount_rows)
+
     assert check(share, [share]) == (1, 0)
     snapshot.write_bytes(b"test")
     assert check(share, [tmp_path]) == (0, 0)
@@ -76,24 +84,25 @@ def test_only_expected_mount(storage, tmp_path, mount_rows):
             storage["prepare"](tmp_path / "snapshots", "cp-1", [wrong])
 
 
-def test_replaced_share_cannot_refresh_export(storage, tmp_path, monkeypatch):
+def test_replaced_share_cannot_refresh_export(storage, tmp_path, monkeypatch, mount_rows):
     base = tmp_path / "snapshots"
     share = base / "cp-1"
-    share.mkdir(parents=True)
+    base.mkdir(mode=0o700)
+    share.mkdir(mode=0o700)
     (share / "etcd-snapshot-cp-1-123").write_bytes(b"old")
     root = Path(f"/proc/{os.getpid()}/root") / share.relative_to("/")
     original_stat = Path.stat
 
     def replace_after_stat(path, *args, **kwargs):
         info = original_stat(path, *args, **kwargs)
-        if path == share and kwargs.get("follow_symlinks", True):
+        if path == root:
             base.rename(tmp_path / "original")
             share.mkdir(parents=True)
             (share / "etcd-snapshot-cp-1-456").write_bytes(b"new")
         return info
 
     monkeypatch.setattr(Path, "stat", replace_after_stat)
-    assert storage["snapshot"](share, [root]) == (1, 123)
+    assert probe(storage, share, [root], mount_rows) == (1, 123)
     assert (tmp_path / "original").exists()
 
 
@@ -105,9 +114,10 @@ def test_wrong_mount_id_blocks_creation(storage, tmp_path):
     assert not (tmp_path / "snapshots").exists()
 
 
-def test_pruned_snapshot_preserves_backing(storage, tmp_path, monkeypatch):
-    share = tmp_path / "cp-1"
-    share.mkdir()
+def test_pruned_snapshot_preserves_backing(storage, tmp_path, monkeypatch, mount_rows):
+    share = tmp_path / "snapshots" / "cp-1"
+    share.parent.mkdir(mode=0o700)
+    share.mkdir(mode=0o700)
     for stamp in (123, 456):
         (share / f"etcd-snapshot-cp-1-{stamp}").write_bytes(b"test")
     original = os.DirEntry.stat
@@ -118,7 +128,7 @@ def test_pruned_snapshot_preserves_backing(storage, tmp_path, monkeypatch):
         return original(entry, **kwargs)
 
     monkeypatch.setattr(os.DirEntry, "stat", prune)
-    assert storage["snapshot"](share, [share]) == (1, 456)
+    assert probe(storage, share, [share], mount_rows) == (1, 456)
 
 
 def test_same_mount_substitution_before_start(storage, tmp_path, mount_rows):
@@ -131,3 +141,18 @@ def test_same_mount_substitution_before_start(storage, tmp_path, mount_rows):
     (base / "cp-1").mkdir(mode=0o700)
     with pytest.raises(RuntimeError, match="identity"):
         prepare(base, "cp-1", mount_rows, base_inode=inode)
+
+
+def test_replacement_before_root_comparison(storage, tmp_path, mount_rows):
+    base = tmp_path / "snapshots"
+    base.mkdir(mode=0o700)
+    share = base / "cp-1"
+    share.mkdir(mode=0o700)
+
+    def roots():
+        base.rename(tmp_path / "original")
+        share.mkdir(parents=True)
+        (share / "etcd-snapshot-cp-1-456").write_bytes(b"wrong")
+        yield share
+
+    assert probe(storage, share, roots(), mount_rows) == (0, 0)

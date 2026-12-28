@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 BULK = Path("/bulk")
@@ -34,7 +35,8 @@ def bulk_ready(fd, mount=BULK, rows=None):
     return False
 
 
-def prepare(base, node, rows=None, export=None, mount="mount", base_inode=BASE_INODE):
+@contextmanager
+def verified_node(base, node, rows=None, base_inode=BASE_INODE):
     # /bulk is user-owned. Only serve the existing private snapshot tree.
     fd = os.open(base.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -53,6 +55,13 @@ def prepare(base, node, rows=None, export=None, mount="mount", base_inode=BASE_I
                 raise RuntimeError("Unexpected snapshot base identity")
             if stat.S_IMODE(info.st_mode) != 0o700:
                 raise RuntimeError("Expected private snapshot directory")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def prepare(base, node, rows=None, export=None, mount="mount", base_inode=BASE_INODE):
+    with verified_node(base, node, rows, base_inode) as fd:
         if export is not None:
             # Pin the open directory, never resolve the user-controlled path again.
             source = Path(f"/proc/self/fd/{fd}")
@@ -60,41 +69,36 @@ def prepare(base, node, rows=None, export=None, mount="mount", base_inode=BASE_I
                            pass_fds=(fd,), check=True)
             if not source.samefile(export):
                 raise RuntimeError("Snapshot bind mount does not match the checked directory")
-    finally:
-        os.close(fd)
 
 
-def snapshot(share, roots):
-    if share.parent.is_symlink() or share.is_symlink():
-        return 0, 0
+def snapshot(fd, node, roots):
+    expected = os.fstat(fd)
     for root in roots:
         try:
-            fd = os.open(root, os.O_DIRECTORY)
-            try:
-                if not os.path.samestat(os.fstat(fd), share.stat()):
-                    continue
-                latest = 0
-                prefix = f"etcd-snapshot-{share.name}-"
-                with os.scandir(fd) as entries:
-                    for entry in entries:
-                        if not entry.name.startswith(prefix):
-                            continue
-                        # Copies change mtime. K3s embeds creation time in scheduled names.
-                        stamp = entry.name[len(prefix):]
-                        if not stamp.isdecimal() or int(stamp) > time.time():
-                            continue
-                        try:
-                            info = entry.stat(follow_symlinks=False)
-                        except FileNotFoundError:
-                            continue  # K3s can prune a snapshot during enumeration.
-                        if stat.S_ISREG(info.st_mode) and info.st_size:
-                            latest = max(latest, int(stamp))
-                return 1, latest
-            finally:
-                os.close(fd)
+            if os.path.samestat(expected, root.stat()):
+                break
         except FileNotFoundError:
             continue
-    return 0, 0
+    else:
+        return 0, 0
+
+    latest = 0
+    prefix = f"etcd-snapshot-{node}-"
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            if not entry.name.startswith(prefix):
+                continue
+            # Copies change mtime. K3s embeds creation time in scheduled names.
+            stamp = entry.name[len(prefix):]
+            if not stamp.isdecimal() or int(stamp) > time.time():
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue  # K3s can prune a snapshot during enumeration.
+            if stat.S_ISREG(info.st_mode) and info.st_size:
+                latest = max(latest, int(stamp))
+    return 1, latest
 
 
 def share_roots(node):
@@ -129,8 +133,8 @@ def attributes(data, status):
 def collect(nodes):
     for node in nodes:
         try:
-            prepare(BASE, node)
-            ok, timestamp = snapshot(BASE / node, share_roots(node))
+            with verified_node(BASE, node) as fd:
+                ok, timestamp = snapshot(fd, node, share_roots(node))
         except (OSError, RuntimeError) as error:
             print(f"Cannot verify {node} snapshot export: {error}", file=sys.stderr)
             ok, timestamp = 0, 0
