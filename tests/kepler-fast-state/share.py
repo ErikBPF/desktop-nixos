@@ -16,7 +16,9 @@ with tempfile.TemporaryDirectory() as tmp:
     dev = os.fstat(fd).st_dev
     os.close(fd)
     rows = [f"{identity} 2 {os.major(dev)}:{os.minor(dev)} / {root} rw - zfs bulk-pool/data rw"]
-    storage["prepare"](base, "cp-1", rows, export)
+    base.mkdir(mode=0o700)
+    (base / "cp-1").mkdir(mode=0o700)
+    storage["prepare"](base, "cp-1", rows, export, base_inode=base.stat().st_ino)
     base.rename(root / "original")
     (base / "cp-1").mkdir(parents=True)
     assert export.samefile(root / "original/cp-1")

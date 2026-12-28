@@ -10,6 +10,8 @@ from pathlib import Path
 
 BULK = Path("/bulk")
 BASE = BULK / "k3s-etcd-snapshots"
+# Kepler bulk-pool/data object verified 2026-12-28. Revalidate after restore.
+BASE_INODE = 163840
 
 
 def mount_id(fd):
@@ -32,8 +34,8 @@ def bulk_ready(fd, mount=BULK, rows=None):
     return False
 
 
-def prepare(base, node, rows=None, export=None, mount="mount"):
-    # /bulk is user-owned. Never chmod through a replaced path or symlink.
+def prepare(base, node, rows=None, export=None, mount="mount", base_inode=BASE_INODE):
+    # /bulk is user-owned. Only serve the existing private snapshot tree.
     fd = os.open(base.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if not bulk_ready(fd, base.parent, rows):
@@ -41,17 +43,16 @@ def prepare(base, node, rows=None, export=None, mount="mount"):
         device = os.fstat(fd).st_dev
         identity = mount_id(fd)
         for name in (base.name, node):
-            try:
-                os.mkdir(name, 0o700, dir_fd=fd)
-            except FileExistsError:
-                pass
             child = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = child
             info = os.fstat(fd)
             if info.st_uid != os.geteuid() or info.st_dev != device or mount_id(fd) != identity:
                 raise RuntimeError("Unexpected snapshot directory owner or device")
-            os.fchmod(fd, 0o700)
+            if name == base.name and info.st_ino != base_inode:
+                raise RuntimeError("Unexpected snapshot base identity")
+            if stat.S_IMODE(info.st_mode) != 0o700:
+                raise RuntimeError("Expected private snapshot directory")
         if export is not None:
             # Pin the open directory, never resolve the user-controlled path again.
             source = Path(f"/proc/self/fd/{fd}")
@@ -126,17 +127,13 @@ def attributes(data, status):
 
 
 def collect(nodes):
-    fd = os.open(BULK, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        ready = bulk_ready(fd)
-        device = os.fstat(fd).st_dev
-    finally:
-        os.close(fd)
     for node in nodes:
-        share = BASE / node
-        ok, timestamp = 0, 0
-        if ready and share.exists() and share.stat().st_dev == device:
-            ok, timestamp = snapshot(share, share_roots(node))
+        try:
+            prepare(BASE, node)
+            ok, timestamp = snapshot(BASE / node, share_roots(node))
+        except (OSError, RuntimeError) as error:
+            print(f"Cannot verify {node} snapshot export: {error}", file=sys.stderr)
+            ok, timestamp = 0, 0
         yield f'kepler_etcd_snapshot_backing_ok{{node="{node}"}} {ok}'
         yield f'kepler_etcd_snapshot_timestamp_seconds{{node="{node}"}} {timestamp}'
 

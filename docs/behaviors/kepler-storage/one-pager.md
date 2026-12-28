@@ -89,3 +89,12 @@ snapshot pruned between listing and stat erased the valid backing result
 and remaining timestamp. Preparation now checks the open mount ID before
 creation and validates each child against that mount. Collection skips the
 pruned entry. All nine Python tests and the isolated export test passed.
+
+The same-mount replacement test exposed a further startup risk. Kepler's
+existing root-owned 0700 base on bulk-pool/data was object 163840 on
+2026-12-28. All three member directories also existed with mode 0700.
+Startup now verifies the base object and private directories without
+creating or chmodding them. The substitution test failed before this change
+and passed afterward. If a restore changes the object, keep the share
+stopped, verify the restored dataset, directories and snapshot contents,
+then review the new BASE_INODE in _storage.py before restarting.

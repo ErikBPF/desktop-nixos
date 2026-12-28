@@ -29,9 +29,13 @@ def test_snapshot_roots(storage, tmp_path, mount_rows):
     with pytest.raises(RuntimeError):
         prepare(base, "cp-1", [])
     assert not base.exists()
-    prepare(base, "cp-1", mount_rows)
+    base.mkdir(mode=0o700)
+    inode = base.stat().st_ino
     share = base / "cp-1"
-    prepare(base, "cp-1", mount_rows)
+    with pytest.raises(FileNotFoundError):
+        prepare(base, "cp-1", mount_rows, base_inode=inode)
+    share.mkdir(mode=0o700)
+    prepare(base, "cp-1", mount_rows, base_inode=inode)
     assert share.stat().st_mode & 0o777 == 0o700
     snapshot = share / "etcd-snapshot-cp-1-123"
     snapshot.touch()
@@ -45,7 +49,7 @@ def test_snapshot_roots(storage, tmp_path, mount_rows):
     assert check(share, [tmp_path, share]) == (1, 123)
     (base / "cp-2").symlink_to(tmp_path)
     with pytest.raises(OSError):
-        prepare(base, "cp-2", mount_rows)
+        prepare(base, "cp-2", mount_rows, base_inode=inode)
 
 
 def test_smart(storage):
@@ -115,3 +119,15 @@ def test_pruned_snapshot_preserves_backing(storage, tmp_path, monkeypatch):
 
     monkeypatch.setattr(os.DirEntry, "stat", prune)
     assert storage["snapshot"](share, [share]) == (1, 456)
+
+
+def test_same_mount_substitution_before_start(storage, tmp_path, mount_rows):
+    base = tmp_path / "snapshots"
+    base.mkdir(mode=0o700)
+    prepare = storage["prepare"]
+    inode = base.stat().st_ino
+    base.rename(tmp_path / "original")
+    base.mkdir(mode=0o700)
+    (base / "cp-1").mkdir(mode=0o700)
+    with pytest.raises(RuntimeError, match="identity"):
+        prepare(base, "cp-1", mount_rows, base_inode=inode)

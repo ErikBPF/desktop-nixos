@@ -21,3 +21,8 @@ Feature: Kepler control plane storage
     Given a validated control-plane directory pinned before virtiofsd starts
     When the owner of the bulk mount replaces the original snapshot tree
     Then the export still writes into the validated directory
+
+  Scenario: Replacing the snapshot base before startup blocks the export
+    Given a different private root-owned directory at the snapshot path on the same mount
+    When a control plane share starts
+    Then the service rejects the unexpected base identity without changing the directory
