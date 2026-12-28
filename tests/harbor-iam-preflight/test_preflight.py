@@ -315,8 +315,8 @@ def test_harbor_project_iam_approle_credentials_are_rotated_directly_to_sops():
     assert "svc-homelab-iac-openbao-harbor-project-iam-$capability" in recipe
     assert "--request LIST" in recipe
     assert '--write-out "%{http_code}"' in recipe
-    assert "404) accessors=" in recipe
-    assert "secret-id-accessor/destroy" in recipe
+    assert "404) : ;;" in recipe
+    assert "secret-id-accessor/destroy" not in recipe
     assert "openbao_harbor_project_iam_$capability" in recipe
     assert recipe.count("sops set --value-stdin") == 2
     assert recipe.count("jq -jer") == 2

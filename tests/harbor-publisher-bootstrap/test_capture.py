@@ -35,6 +35,7 @@ from types import SimpleNamespace
 
 mode = os.environ["CAPTURE_TEST_CASE"]
 reader = os.environ.get("CAPTURE_TEST_READER") == "1"
+pilot = mode.startswith("pilot")
 if mode == "environment-proxy":
     for key in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         os.environ[key] = "http://synthetic-proxy.invalid:8123"
@@ -53,6 +54,14 @@ if reader:
     role_field = '["openbao_harbor_reader_discovery_role_id"]'
     role_name = "svc-desktop-nixos-discovery-harbor-reader"
 held_lock = None
+native_fsync = os.fsync
+synced = set()
+def sync(fd):
+    synced.add(pathlib.Path(os.readlink(f"/proc/self/fd/{fd}")))
+    native_fsync(fd)
+os.fsync = sync
+state = pathlib.Path.home() / ".local/state/openbao-reader-rotation"
+hold = state / "harbor-discovery.pending"
 if mode == "lock-held":
     held_lock = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
     fcntl.flock(held_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -75,6 +84,8 @@ def replace(source, target):
 os.replace = replace
 
 def sops(args, **kwargs):
+    if pilot and args[1:3] != ["set", "--value-stdin"]:
+        assert kwargs["input"] == b""
     assert args[0] == "sops", "Only Sops may be executed by helper"
     assert all(value not in " ".join(args) for value in (root, role, replacement))
     assert kwargs.get("capture_output") is True
@@ -118,6 +129,8 @@ def sops(args, **kwargs):
         data["openbao_harbor_reader_discovery_secret_id"] = value
     else:
         data["homelab_iac"]["openbao_harbor_fleet_readers_publisher_secret_id"] = value
+    if mode == "pilot-extra":
+        data["unrelated"] = "unexpected"
     staged.write_text(json.dumps(data))
     if mode == "concurrent-change":
         original = json.loads(store.read_text())
@@ -142,7 +155,7 @@ class Opener:
                 isinstance(handler, urllib.request.ProxyHandler) and bool(handler.proxies)
                 for handler in self.handlers)})
         assert request.full_url.startswith("https://openbao.homelab.pastelariadev.com/v1/auth/approle/role/" + role_name + "/")
-        assert request.headers["X-vault-token"] == root
+        assert request.headers["X-vault-token"] == ("scoped" if pilot else root)
         assert "X-vault-namespace" not in request.headers
         assert timeout > 0
         path = request.full_url.split(".com", 1)[1]
@@ -154,12 +167,25 @@ class Opener:
             raise AssertionError("Redirect must be refused")
         if request.get_method() == "GET":
             assert path.endswith("/role-id") and request.data is None
+            if mode in ("legacy-race", "pilot-race"):
+                # Another checkout wins after preflight but before our POST.
+                state.mkdir(parents=True, mode=0o700, exist_ok=True)
+                hold.write_text("other controller attempt")
             if mode == "lookup-forbidden":
                 raise urllib.error.HTTPError(request.full_url, 403, root, {}, None)
             if mode == "lookup-empty":
                 return Response(None)
             return Response({"data": {"role_id": "wrong-controller" if mode == "mismatch" else role}})
+        if pilot and path.endswith("/secret-id/lookup"):
+            import datetime as dt
+            current = json.loads(request.data)["secret_id"]
+            assert current in ("fixture-reader-existing-id", replacement)
+            days = 2 if current != replacement else 90
+            return Response({"data": {"expiration_time": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)).isoformat(),
+                                      "secret_id_ttl": 7776000, "secret_id_num_uses": 0}})
         assert request.get_method() == "POST" and path.endswith("/secret-id")
+        if mode in ("legacy-durable", "pilot-durable"):
+            assert {hold, state, *state.parents[:3]} <= synced
         assert json.loads(request.data) == {}
         if mode == "issue-failure":
             raise urllib.error.HTTPError(request.full_url, 500, replacement, {}, None)
@@ -232,7 +258,10 @@ class CaptureTests(unittest.TestCase):
             command = ["python3", str(sandbox / SCRIPT), "--discovery-reader"] if reader else ["just", "--no-dotenv", RECIPE]
             if case != "missing-acknowledgement":
                 command.append("--dry-run" if case == "unexpected-args" else "--exclusive-secret-store")
-            result = subprocess.run(command, cwd=sandbox, env=env,
+            env["HOME"] = temporary
+            if case.startswith("pilot"):
+                command = ["just", "--no-dotenv", "prepare-reader-rotation", "harbor-discovery"]
+            result = subprocess.run(command, cwd=sandbox, env=env, input="scoped\n",
                                     capture_output=True, text=True, timeout=20, check=False)
             events_file = sandbox / "events.json"
             events = json.loads(events_file.read_text()) if events_file.exists() else []
@@ -241,6 +270,34 @@ class CaptureTests(unittest.TestCase):
             for value in ("fixture-root-token", "fixture-controller-role-id", 'fixture-new-"\\-secret-id'):
                 self.assertNotIn(value, result.stdout + result.stderr, "Credential leaked into command output")
             return result, events, original, after, store.stat().st_mode & 0o777
+
+    def test_cross_checkout_reservation(self):
+        for mode in ("legacy", "pilot"):
+            with self.subTest(mode=mode):
+                result, events, original, after, _ = self.run_capture(mode + "-race", reader=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(original, after)
+                self.assertTrue(any(e.get("path", "").endswith("/role-id") for e in events))
+                self.assertFalse(any(e.get("path", "").endswith("/secret-id") for e in events))
+
+    def test_first_run_syncs_directory_chain(self):
+        for mode in ("legacy", "pilot"):
+            with self.subTest(mode=mode):
+                result, *_ = self.run_capture(mode + "-durable", reader=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pilot_uses_only_the_scoped_token_and_rejects_extra_changes(self):
+        for case in ("pilot", "pilot-extra"):
+            result, events, original, after, _ = self.run_capture(case, reader=True)
+            self.assertEqual(result.returncode == 0, case == "pilot", result.stderr)
+            self.assertNotIn("scoped", result.stdout + result.stderr)
+            self.assertNotIn("vault_root_token", str(events))
+            self.assertEqual(sum(e.get("path", "").endswith("/secret-id/lookup") for e in events), 2)
+            if case == "pilot":
+                self.assertNotEqual(original, after)
+                key = "openbao_harbor_reader_discovery_secret_id"
+                after[key] = original[key]
+            self.assertEqual(original, after)
 
     def test_discovery_reader_refresh_is_scoped_and_preserves_other_credentials(self):
         result, events, original, after, mode = self.run_capture(reader=True)

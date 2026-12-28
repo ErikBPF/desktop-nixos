@@ -7,7 +7,7 @@ verify-ha-harbor-reader image:
 test-ha-harbor-reader:
     python3 -m unittest discover -s tests/ha-harbor-reader -p 'test_*.py'
 
-# Rotate exact-path Harbor reader/publisher AppRole credentials into Sops.
+# Bootstrap empty exact-path Harbor reader/publisher AppRole credentials into Sops.
 capture-harbor-project-iam-approle-secrets:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -23,6 +23,7 @@ capture-harbor-project-iam-approle-secrets:
             svc-homelab-iac-openbao-harbor-project-iam-reader|svc-homelab-iac-openbao-harbor-project-iam-publisher) ;;
             *) exit 2 ;;
           esac
+          umask 077
           cfg=$(mktemp)
           accessor_file="${cfg}.accessors"
           trap "rm -f $cfg $accessor_file" EXIT
@@ -33,22 +34,18 @@ capture-harbor-project-iam-approle-secrets:
             --output "$accessor_file" --write-out "%{http_code}" \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id")
           case "$http_status" in
-            200) accessors=$(cat "$accessor_file") ;;
-            404) accessors='{"data":{"keys":[]}}' ;;
+            200) jq -e ".data.keys | type == \"array\" and length == 0" "$accessor_file" >/dev/null || {
+              echo "Existing or unknown SecretIDs. Stop and reconcile this role." >&2
+              exit 1
+            } ;;
+            404) : ;;
             *) echo "SecretID accessor listing returned HTTP $http_status" >&2; exit 1 ;;
           esac
-          while IFS= read -r accessor; do
-            jq -cn --arg accessor "$accessor" "{secret_id_accessor: \$accessor}" | \
-              curl --header @"$cfg" --silent --show-error --fail --request POST \
-                --data @- \
-                "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id-accessor/destroy" \
-                >/dev/null
-          done < <(jq -r ".data.keys[]?" <<<"$accessors")
           role_id=$(curl --header @"$cfg" --silent --show-error --fail \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/role-id" | jq -er .data.role_id)
           secret_id=$(curl --header @"$cfg" --silent --show-error --fail --request POST \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id" | jq -er .data.secret_id)
-          jq -cn --arg role_id "$role_id" --arg secret_id "$secret_id" "\$ARGS.named"
+          printf "%s\\n%s\\n" "$role_id" "$secret_id" | jq -Rnc "{role_id:input,secret_id:input}"
         '
       )
       key_prefix="openbao_harbor_project_iam_$capability"
@@ -61,7 +58,7 @@ capture-harbor-project-iam-approle-secrets:
       unset credentials
     done
     unset token
-    echo ":: Harbor project-IAM AppRole credentials rotated into sops"
+    echo ":: Harbor project-IAM AppRole credentials bootstrapped into sops"
 
 # Capture only the existing IaC publisher's SecretID; never rotate fleet readers.
 [positional-arguments]
@@ -73,7 +70,7 @@ capture-harbor-fleet-publisher-secret-id confirmation="":
 capture-discovery-harbor-reader-secret-id confirmation="":
     @python3 scripts/capture-harbor-fleet-publisher-secret-id.py --discovery-reader "$1"
 
-# Rotate the fleet-reader publisher plus each projected host's exact-read
+# Bootstrap the empty fleet-reader publisher plus each projected host's exact-read
 # AppRole directly into Sops. Harbor robot values remain OpenBao-only.
 capture-harbor-fleet-reader-approle-secrets:
     #!/usr/bin/env bash
@@ -102,6 +99,7 @@ capture-harbor-fleet-reader-approle-secrets:
             svc-homelab-iac-openbao-harbor-fleet-readers-publisher|svc-desktop-nixos-discovery-harbor-reader|svc-desktop-nixos-endeavour-harbor-reader|svc-desktop-nixos-kepler-harbor-reader) ;;
             *) exit 2 ;;
           esac
+          umask 077
           cfg=$(mktemp)
           accessor_file="${cfg}.accessors"
           trap "rm -f $cfg $accessor_file" EXIT
@@ -112,22 +110,18 @@ capture-harbor-fleet-reader-approle-secrets:
             --output "$accessor_file" --write-out "%{http_code}" \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id")
           case "$http_status" in
-            200) accessors=$(cat "$accessor_file") ;;
-            404) accessors='{"data":{"keys":[]}}' ;;
+            200) jq -e ".data.keys | type == \"array\" and length == 0" "$accessor_file" >/dev/null || {
+              echo "Existing or unknown SecretIDs. Stop and reconcile this role." >&2
+              exit 1
+            } ;;
+            404) : ;;
             *) echo "SecretID accessor listing returned HTTP $http_status" >&2; exit 1 ;;
           esac
-          while IFS= read -r accessor; do
-            jq -cn --arg accessor "$accessor" "{secret_id_accessor: \$accessor}" | \
-              curl --header @"$cfg" --silent --show-error --fail --request POST \
-                --data @- \
-                "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id-accessor/destroy" \
-                >/dev/null
-          done < <(jq -r ".data.keys[]?" <<<"$accessors")
           role_id=$(curl --header @"$cfg" --silent --show-error --fail \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/role-id" | jq -er .data.role_id)
           secret_id=$(curl --header @"$cfg" --silent --show-error --fail --request POST \
             "http://127.0.0.1:8200/v1/auth/approle/role/$role/secret-id" | jq -er .data.secret_id)
-          jq -cn --arg role_id "$role_id" --arg secret_id "$secret_id" "\$ARGS.named"
+          printf "%s\\n%s\\n" "$role_id" "$secret_id" | jq -Rnc "{role_id:input,secret_id:input}"
         '
       )
       jq -jer .role_id <<<"$credentials" | jq -Rs . \
@@ -139,7 +133,7 @@ capture-harbor-fleet-reader-approle-secrets:
       unset credentials
     done
     unset token
-    echo ":: Harbor fleet-reader AppRole credentials rotated into sops"
+    echo ":: Harbor fleet-reader AppRole credentials bootstrapped into sops"
 
 # Read-only, value-free evidence for a Harbor activation failure.
 harbor-iam-diagnostic:
