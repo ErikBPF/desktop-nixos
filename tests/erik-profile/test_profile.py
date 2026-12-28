@@ -59,6 +59,7 @@ class ErikProfile(unittest.TestCase):
               kepler.sops = hosts.kepler.config.home-manager.users.erik.sops;
               kepler.files = builtins.attrNames hosts.kepler.config.home-manager.users.erik.home.file;
               kepler.packages = map (p: p.name or "") hosts.kepler.config.home-manager.users.erik.home.packages;
+              kepler.uid = hosts.kepler.config.users.users.erik.uid;
               kepler.backends = builtins.mapAttrs (_: unit: {
                 inherit (unit.Service) Environment;
                 pre = unit.Service.ExecStartPre or [];
@@ -133,6 +134,18 @@ class ErikProfile(unittest.TestCase):
             }
             self.assertFalse(missing, f"{host} missing {sorted(missing)}")
 
+
+    def test_kepler_waits_for_fast_before_starting_user_services(self):
+        units = subprocess.check_output([
+            "nix", "build", "--no-link", "--print-out-paths",
+            '.#nixosConfigurations.kepler.config.environment.etc."systemd/system".source',
+        ], cwd=ROOT, text=True).strip()
+        directory = Path(units) / f"user@{self.config['kepler']['uid']}.service.d"
+        self.assertFalse((directory / "overrides.conf").exists(), "would shadow user@.service.d/overrides.conf")
+        lines = (directory / "opencode.conf").read_text().splitlines()
+        self.assertIn("After=fast.mount", lines)
+        self.assertIn("Wants=fast.mount", lines)
+        self.assertNotIn("Requires=fast.mount", lines)
 
     def test_kepler_opencode_uses_fast_pool_directly(self):
         for project in ("homelab", "dataplatform"):
