@@ -74,10 +74,12 @@ in {
     };
     systemd.services.approle-expiry = {
       description = "Renew the metadata observer and publish AppRole expiry";
-      after = ["openbao.service"];
+      after = ["openbao-unseal.service"];
+      wants = ["openbao-unseal.service"];
       serviceConfig = {
         Type = "oneshot";
         LoadCredential = "observer:/run/secrets/openbao-expiry-observer";
+        InaccessiblePaths = ["/run/secrets" "/run/secrets.d"];
         ExecStart = "${pkgs.python3}/bin/python3 -IB ${expiryCollector}";
         UMask = "0077";
         CapabilityBoundingSet = "";

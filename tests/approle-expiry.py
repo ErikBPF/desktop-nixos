@@ -13,6 +13,9 @@ c: let
 in assert credential.owner == "root" && credential.mode == "0400";
    assert builtins.elem "timers.target" timer.wantedBy;
    assert timer.timerConfig.Persistent;
+   assert builtins.elem "openbao-unseal.service" service.after;
+   assert builtins.elem "openbao-unseal.service" service.wants;
+   assert builtins.all (path: builtins.elem path service.serviceConfig.InaccessiblePaths) ["/run/secrets" "/run/secrets.d"];
    assert timer.timerConfig.OnCalendar == "*-*-* 00,06,12,18:25:00 UTC";
    assert service.serviceConfig.LoadCredential == "observer:/run/secrets/openbao-expiry-observer";
    assert service.serviceConfig.IPAddressDeny == "any";
