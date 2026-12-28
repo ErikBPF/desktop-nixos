@@ -116,8 +116,9 @@ Qwen4 and cannot restore service without that disk.
 ## Qwen4 on Basalt at boot
 
 Apollo boots Qwen4. The `apollo-qwen4.service` runs the Qwen4
-NVFP4 HA benchmark profile on both GPUs with the existing 150 W policy.
-Basalt serves `qwen4` locally on port 18641 with 8192 tokens of context.
+NVFP4 profile on both GPUs with the existing 150 W policy.
+Basalt on port 18641 reserves two concurrent slots of 262,144 tokens each.
+Each slot shares its limit between input and output.
 The PQNLD sidecar on loopback port 18642 reads exact token scores from
 that same model. Only Discovery can use the Tailscale proxy on port 18643.
 LiteLLM uses `/v1/chat/completions` for tools and text and

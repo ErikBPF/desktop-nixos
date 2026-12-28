@@ -24,7 +24,9 @@
           gpu = "0,1";
           gpu-mode = "peer";
           gpu-share = "1,1";
-          max-context = 8192;
+          max-context = 262144;
+          max-running = 2;
+          kv-pool = "full";
           kv = "int8";
           ple-io = "ram";
           drafter = "dflash2";
