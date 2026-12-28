@@ -34,7 +34,12 @@ observer: {pkgs, ...}: {
         mv -T pending.json latest.json
       }
       if [[ -e pending.json ]]; then publish; fi
-      report=$(${pkgs.bash}/bin/bash ${observer})
+      # Keep the same completed hour across log rotation and the retry.
+      export AUDIT_WINDOW_END=$(( $(date +%s) / 3600 * 3600 ))
+      if ! report=$(${pkgs.bash}/bin/bash ${observer}); then
+        sleep 5
+        report=$(${pkgs.bash}/bin/bash ${observer})
+      fi
       staged=$(mktemp .staging.XXXXXXXX)
       trap 'rm -f -- "$staged"' EXIT
       printf '%s\n' "$report" > "$staged"
@@ -46,7 +51,7 @@ observer: {pkgs, ...}: {
   systemd.timers.openbao-audit-observation = {
     wantedBy = ["timers.target"];
     timerConfig = {
-      OnCalendar = "hourly";
+      OnCalendar = "*-*-* *:05:00";
       AccuracySec = "1s";
       Persistent = true;
     };
