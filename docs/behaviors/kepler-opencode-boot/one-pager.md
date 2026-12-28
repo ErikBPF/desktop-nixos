@@ -20,7 +20,7 @@ Existing database guards remain in force.
 `ErikProfile.test_kepler_waits_for_fast_before_starting_user_services`
 in `tests/erik-profile/test_profile.py`. The first assertion failed on
 missing fast.mount. The first repair shadowed the template overrides.conf.
-The final test checks the built unit tree for that collision and checks
+The original test checked the built unit tree for that collision and checked
 the dependencies in opencode.conf. All 11 profile tests passed locally.
 Lint, formatting, dry build and local Kepler build passed. The remote
 builder rejected an unsigned monitoring unit, so validation used local
@@ -49,3 +49,13 @@ Revalidated on 2a4365d5. All 11 profile tests passed with local builders
 Lint, Kepler dry build and the changed module's formatting passed. The
 repository formatting check flagged nine unrelated files. The PR branch starts
 at dac6a6fb. No generation was activated.
+
+## December 28 CI review
+
+The full system unit tree passed locally but pulled every Home Manager
+dependency into CI. Codeberg returned HTTP 504 for nvim-lint. The profile
+test now checks evaluated systemd units for a generated instance override
+and builds the registered drop-in package to check its path and directives.
+All 11 profile tests passed. Before deployment, inspect the full
+`environment.etc."systemd/system".source` output for conflicting
+`overrides.conf` files from other packages. The runtime change is unchanged.
