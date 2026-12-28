@@ -8,7 +8,11 @@ let
     (unit.overrideStrategy or "")
     == "asDropin"
     && builtins.elem "/bulk" (unit.unitConfig.RequiresMountsFor or [])
-    && (unit.serviceConfig.ExecStartPre or []) != []
+    && (unit.serviceConfig.PrivateMounts or false)
+    && (unit.serviceConfig.RuntimeDirectory or "") == "kepler-etcd-${node}"
+    && builtins.length (unit.serviceConfig.ExecStart or []) == 2
+    && builtins.any (share: share.tag == "etcd-snap" && share.source == "/run/kepler-etcd-${node}")
+    config.microvm.vms.${node}.config.config.microvm.shares
     && !unit.restartIfChanged;
 in
   assert builtins.all guarded ["cp-1" "cp-2" "cp-3"];

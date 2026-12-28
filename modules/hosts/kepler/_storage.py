@@ -24,7 +24,7 @@ def bulk_ready(mount=BULK, rows=None):
     return False
 
 
-def prepare(base, node, ready):
+def prepare(base, node, ready, export=None, mount="mount"):
     if not ready:
         raise RuntimeError("Expected bulk-pool/data on /bulk")
     # /bulk is user-owned. Never chmod through a replaced path or symlink.
@@ -42,6 +42,13 @@ def prepare(base, node, ready):
             if info.st_uid != os.geteuid() or info.st_dev != base.parent.stat().st_dev:
                 raise RuntimeError("Unexpected snapshot directory owner or device")
             os.fchmod(fd, 0o700)
+        if export is not None:
+            # Pin the open directory, never resolve the user-controlled path again.
+            source = Path(f"/proc/self/fd/{fd}")
+            subprocess.run([mount, "--no-canonicalize", "--bind", source, export],
+                           pass_fds=(fd,), check=True)
+            if not source.samefile(export):
+                raise RuntimeError("Snapshot bind mount does not match the checked directory")
     finally:
         os.close(fd)
 
@@ -135,7 +142,9 @@ def publish(directory, nodes):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "prepare":
-        prepare(BASE, sys.argv[2], bulk_ready())
-    else:
+    if sys.argv[1] == "serve":
+        _, _, node, mount, runner = sys.argv
+        prepare(BASE, node, bulk_ready(), Path(os.environ["RUNTIME_DIRECTORY"]), mount)
+        os.execl(runner, runner)
+    elif sys.argv[1] == "collect":
         publish(Path("/var/lib/node-exporter-textfile"), sys.argv[2:])

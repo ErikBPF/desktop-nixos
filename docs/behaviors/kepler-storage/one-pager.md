@@ -66,3 +66,14 @@ Verify Alloy ingestion before enabling the Grafana rules. Existing shares
 retain their original roots until reopened. On regression stop the rollout,
 restore the last working configuration through the owner workflow and
 verify the actual share roots again. Retain the encrypted copies.
+
+## Review follow-up, December 28
+
+Review of ce3d976 found that the owner of /bulk could rename the checked
+directory before virtiofsd opened it. A disposable mount namespace reproduced
+the redirected export. Each control-plane service now bind-mounts its open
+directory descriptor under a root-owned runtime directory and executes the
+runner in the same private namespace. The replacement test verifies the
+original receives the write and the substitute stays empty. Both the host
+unit and matching guest runner must be updated together. Existing guests
+still need a supervised rollout.

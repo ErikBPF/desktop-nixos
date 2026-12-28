@@ -214,7 +214,9 @@ jobs:
           docker pull "$image"
           "$PYTEST_PYTHON" -m pytest -q tests/wazuh-agent-canary/trust_handshake.py tests/wazuh-agent-canary/fim_host_view.py
       - name: Kepler snapshot mount ordering
-        run: nix eval --impure --raw --file tests/kepler-fast-state/storage.nix
+        run: |
+          nix eval --impure --raw --file tests/kepler-fast-state/storage.nix
+          sudo unshare --mount --propagation private python3 tests/kepler-fast-state/share.py
       - name: Wazuh manager capture policy evaluation
         run: nix eval --impure --raw --file tests/wazuh-manager-capture/evaluate.nix
 

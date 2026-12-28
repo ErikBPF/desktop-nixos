@@ -16,3 +16,8 @@ Feature: Kepler control plane storage
     When Kepler collects the attributes
     Then it exports bytes, erase cycles and percent including zero
     And missing attributes never become healthy values
+
+  Scenario: Replacing the snapshot base cannot redirect an export
+    Given a validated control-plane directory pinned before virtiofsd starts
+    When the owner of the bulk mount replaces the original snapshot tree
+    Then the export still writes into the validated directory

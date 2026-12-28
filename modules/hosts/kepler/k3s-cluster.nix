@@ -60,9 +60,7 @@ in {
       '')
       vaultLanes;
 
-    # etcd snapshots land here (kepler's bulk-pool ZFS, /bulk) via a per-CP
-    # virtiofs share — survives guest root.img loss. RFC §13.
-    etcdSnapshotBase = "/bulk/k3s-etcd-snapshots";
+    snapshotRuntime = name: "kepler-etcd-${name}";
 
     # Fleet observability: ship cluster pod logs to discovery's Loki — the same
     # sink the host Alloy uses, but addressed by raw tailnet IP, not MagicDNS:
@@ -330,7 +328,7 @@ in {
           # CP nodes write embedded-etcd snapshots to a host-backed /bulk subdir.
           ++ lib.optional s.controlPlane {
             tag = "etcd-snap";
-            source = "${etcdSnapshotBase}/${name}";
+            source = "/run/${snapshotRuntime name}";
             mountPoint = "/etcd-snapshots";
             proto = "virtiofs";
           }
@@ -720,7 +718,16 @@ in {
             overrideStrategy = "asDropin";
             restartIfChanged = false;
             unitConfig.RequiresMountsFor = ["/bulk"];
-            serviceConfig.ExecStartPre = ["${storage} prepare ${name}"];
+            # Pre-start and main processes have separate mount namespaces.
+            serviceConfig = {
+              PrivateMounts = true;
+              RuntimeDirectory = snapshotRuntime name;
+              RuntimeDirectoryMode = "0700";
+              ExecStart = [
+                ""
+                "${storage} serve ${name} ${pkgs.util-linux}/bin/mount ${config.microvm.stateDir}/${name}/current/bin/virtiofsd-run"
+              ];
+            };
           })
         // lib.genAttrs' allNames (name:
           lib.nameValuePair "install-microvm-${name}" {
