@@ -24,6 +24,11 @@ in {
     ...
   }: let
     addr = "http://127.0.0.1:8200";
+    # Pin just the collector so deployment cannot advance the IaC drift runner.
+    expiryCollector = pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/ErikBPF/homelab-iac/61148e6c5ad92579b48fbc88b1f8ee3ad4b2c8d0/scripts/approle-expiry.py";
+      hash = "sha256-VBDdPz//ab7dHNhjiAzCZ52LUwgkR7UON4L0Z0tv+2Q=";
+    };
     snapDir = "/var/lib/vault-snapshots";
     snapFile = "${snapDir}/openbao.snap";
     requireFreshSnapshot = ''
@@ -53,6 +58,46 @@ in {
     ];
 
     environment.systemPackages = [pkgs.openbao];
+
+    sops.secrets.openbao-expiry-observer = {
+      owner = "root";
+      inherit sopsFile;
+      mode = "0400";
+    };
+    systemd.timers.approle-expiry = {
+      wantedBy = ["timers.target"];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnCalendar = "*-*-* 00,06,12,18:25:00 UTC";
+        Persistent = true;
+      };
+    };
+    systemd.services.approle-expiry = {
+      description = "Renew the metadata observer and publish AppRole expiry";
+      after = ["openbao.service"];
+      serviceConfig = {
+        Type = "oneshot";
+        LoadCredential = "observer:/run/secrets/openbao-expiry-observer";
+        ExecStart = "${pkgs.python3}/bin/python3 -IB ${expiryCollector}";
+        UMask = "0077";
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        IPAddressDeny = "any";
+        IPAddressAllow = "localhost";
+        ReadWritePaths = [textfileDir];
+        TimeoutStartSec = "2min";
+      };
+      preStart = ''
+        set -o pipefail
+        printf 'X-Vault-Token: %s\n' "$(<"$CREDENTIALS_DIRECTORY/observer")" |
+          ${curl} -q --silent --show-error --fail --noproxy '*' --max-time 10 \
+            --header @- --request POST --output /dev/null \
+            http://127.0.0.1:8200/v1/auth/token/renew-self
+      '';
+    };
 
     services.openbao = {
       enable = true;

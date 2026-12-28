@@ -244,6 +244,8 @@ jobs:
 
       - name: Reader rotation overlap and replay
         run: nix develop -c python tests/reader-rotation.py
+      - name: Discovery AppRole observer
+        run: python3 -B tests/approle-expiry.py
 
       - name: Authentik operator overlap (offline)
         run: nix develop -c "$PYTEST_PYTHON" -m pytest -q tests/harbor-iam-preflight/test_authentik_overlap.py
