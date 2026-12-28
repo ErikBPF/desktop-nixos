@@ -117,12 +117,10 @@ def test_fleet_reader_approles_rotate_directly_into_sops():
 
 
 def test_challenger_enrollment_exists_in_the_encrypted_store():
-    import yaml
-
-    store = yaml.safe_load((ROOT / "secrets/sops/secrets.yaml").read_bytes())
+    lines = (ROOT / "secrets/sops/secrets.yaml").read_text().splitlines()
     for suffix in ("role_id", "secret_id"):
-        field = f"openbao_harbor_reader_challenger_{suffix}"
-        value = store.get(field)
-        encrypted = (isinstance(value, str) and value.startswith("ENC[AES256_GCM,")
-                     and value.endswith(",type:str]"))
+        key = f"openbao_harbor_reader_challenger_{suffix}:"
+        matches = [line for line in lines if line.startswith(key)]
+        encrypted = (len(matches) == 1 and matches[0].startswith(key + " ENC[AES256_GCM,")
+                     and matches[0].endswith(",type:str]"))
         assert encrypted, f"Missing encrypted Challenger {suffix}"
