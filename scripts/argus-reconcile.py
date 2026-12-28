@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 BOT = "1532710143517659356"
 INCIDENTS = "1521191614846865568"
@@ -16,7 +17,7 @@ PAIR = {"authentik-offsite-aging", "authentik-offsite-rpo-breached"}
 
 
 def inactive(rules, now):
-    return {r["uid"] for r in rules
+    return {r["uid"]: datetime.fromisoformat(r["lastEvaluation"]).timestamp() + 300 for r in rules
             if r["state"] == "inactive" and r["health"] == "ok" and r["isPaused"] is False
             and 0 <= (now - datetime.fromisoformat(r["lastEvaluation"])).total_seconds() < 300}
 
@@ -34,7 +35,7 @@ def safe(messages, clear):
         header = re.match(r"(?:repeat #\d+|new episode #\d+|resolved) · ([^ ]+) · ", message["content"])
         if header and header[1] not in expected:
             return False
-    return expected <= clear
+    return all(clear.get(rule, 0) > time.time() for rule in expected)
 
 
 def reconcile(clear, apply):
@@ -58,6 +59,9 @@ def reconcile(clear, apply):
         current = api(path)
         if current["last_message_id"] != messages[0]["id"] or current["thread_metadata"]["locked"] or current["flags"] & 2:
             continue
+        # Reading Discord can outlast the remaining evaluation window.
+        if not safe(messages, clear):
+            continue
         if apply:
             updated = api(path, "PATCH", json={"archived": True})
             if not updated["thread_metadata"]["archived"]:
@@ -67,7 +71,7 @@ def reconcile(clear, apply):
 
 def main():
     if sys.argv[0] == "-":
-        reconcile(set(sys.argv[2:]), sys.argv[1] == "apply")
+        reconcile(json.loads(sys.argv[2]), sys.argv[1] == "apply")
         return
     if sys.argv[1:] not in ([], ["--apply"]):
         raise SystemExit("usage: argus-reconcile.py [--apply]")
@@ -89,9 +93,9 @@ def main():
     clear = inactive((r for group in groups for r in group["rules"]), datetime.now(timezone.utc))
     if not clear:
         return
-    # Only rule IDs cross SSH. Discord credentials remain in the bot container.
+    # Only rule IDs and expirations cross SSH. Discord credentials remain in the bot container.
     command = ["docker", "exec", "-i", "hermes-argus", "python", "-",
-               "apply" if sys.argv[1:] else "preview", *sorted(clear)]
+               "apply" if sys.argv[1:] else "preview", json.dumps(clear, separators=(",", ":"))]
     with Path(__file__).open() as script:
         subprocess.run(["ssh", "-o", "BatchMode=yes", "discovery", shlex.join(command)],
                        check=True, timeout=90, stdin=script)
