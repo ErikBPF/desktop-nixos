@@ -80,7 +80,7 @@ in {
       };
     };
 
-    # Keep three workers for node-local storage and three etcd members for quorum.
+    # Keep three workers for node-local storage and one dedicated embedded-etcd server.
     # ⚠ Brings up systemd-networkd — deploy supervised (see the module header).
     kepler.k3s.enable = true;
     kepler.k3s.workerCount = 3;

@@ -1,6 +1,6 @@
 Feature: Kepler control plane storage
   Scenario: Start each control plane share only after bulk is ready
-    Given three control planes and separate workers
+    Given one control plane and separate workers
     When systemd starts the snapshot shares
     Then each control plane requires the bulk mount and validates it before sharing
     And token provisioning does not create snapshot directories
@@ -26,3 +26,14 @@ Feature: Kepler control plane storage
     Given a different private root-owned directory at the snapshot path on the same mount
     When a control plane share starts
     Then the service rejects the unexpected base identity without changing the directory
+
+  Scenario: Serve only the existing cp-1 database with three unchanged workers
+    Given cp-1 has the verified single-member etcd data
+    When Kepler starts the cluster
+    Then cp-1 needs no retired server and cannot bootstrap an empty cluster
+    And the workers retain their names, images and API endpoint
+
+  Scenario: Refuse VM startup without the migrated images
+    Given a missing or incorrect VM dataset or a missing root image
+    When the host starts a guest
+    Then startup fails before creating an empty replacement

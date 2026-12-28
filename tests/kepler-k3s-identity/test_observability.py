@@ -21,7 +21,7 @@ def run_probe(tmp_path, context, targets, failed=""):
 bash -c "${!#}"
 """,
         "sudo": 'exec "$@"',
-        "systemctl": 'if [[ "$2" == microvm* ]]; then echo -e "active\\nactive\\nactive"; else [[ "$2" != "$FAILED" || "$#" -gt 2 ]]; fi',
+        "systemctl": 'if [[ "$2" == microvm* ]]; then echo active; else [[ "$2" != "$FAILED" || "$#" -gt 2 ]]; fi',
         "kubectl": """
 if [[ "$1" == config ]]; then echo "$PRIMARY"; exit; fi
 [[ "$*" == *"port-forward"* && "$*" == *"127.0.0.1"* ]] || exit 1
@@ -49,9 +49,8 @@ if [[ "$*" == *:2381/metrics* ]]; then echo "etcd_server_has_leader 1"; exit; fi
     )
 
 
-HEALTHY = '{"data":{"result":[' + ",".join(
-    '{"metric":{"instance":"cp-%s"},"value":[1,"1"]}' % i for i in (1, 2, 3)
-) + ']}}'
+TARGET = '{"metric":{"instance":"cp-1"},"value":[1,"1"]}'
+HEALTHY = '{"data":{"result":[' + TARGET + ']}}'
 
 
 def test_lan_fallback(tmp_path):
@@ -63,7 +62,11 @@ def test_prefer_homelab(tmp_path):
 
 
 def test_duplicate_target_fails(tmp_path):
-    assert run_probe(tmp_path, "homelab", HEALTHY.replace("cp-3", "cp-2")).returncode != 0
+    assert run_probe(tmp_path, "homelab", HEALTHY.replace(TARGET, TARGET + "," + TARGET)).returncode != 0
+
+
+def test_retired_target_fails(tmp_path):
+    assert run_probe(tmp_path, "homelab", HEALTHY.replace("cp-1", "cp-3")).returncode != 0
 
 
 def test_inactive_k3s_is_not_masked_by_active_reconciler(tmp_path):
