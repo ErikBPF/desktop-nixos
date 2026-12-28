@@ -42,3 +42,8 @@ Feature: Kepler control plane storage
     Given the VM dataset and cp-1 image are valid but w-3 has no image
     When Kepler starts the cluster
     Then w-3 fails its storage check and cp-1 can still start
+
+  Scenario: Reject a worker disk shared through a filesystem alias
+    Given a guest directory is a symlink or its image has another hard link
+    When the host checks that guest
+    Then startup fails before two guests can write the same disk

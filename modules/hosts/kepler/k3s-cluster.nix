@@ -740,7 +740,9 @@ in {
               test "$(findmnt -nro SOURCE -M /fast/microvms)" = fast-pool/kepler-vms16
               test "$(zfs get -Hp -o value recordsize fast-pool/kepler-vms16)" = 16384
               image=/fast/microvms/${name}/root.img
+              test ! -L /fast/microvms/${name}
               test -f "$image" && test ! -L "$image" || exit 1
+              test "$(stat -c %h "$image")" = 1
               test "$(findmnt -nro SOURCE -T "$image")" = fast-pool/kepler-vms16
               test "$(stat -c %s "$image")" -eq ${toString ((nodeSpec name).disk * 1048576)}
               test "$(blkid -p -s TYPE -o value "$image")" = ext4

@@ -52,3 +52,8 @@ absent and rejected the original mount and a foreign image. The w-3
 check rejected the absent image. The load balancer contract now checks
 the one API target at both tested worker counts. All 32 focused tests
 and the new host build passed.
+
+A second review identified symlinked guest directories and hard-linked
+images as ways two VMs could open one writable file. The evaluated guard
+accepted each case before its corresponding repair. Both are now rejected.
+The rebuilt system and all 33 focused tests passed.
