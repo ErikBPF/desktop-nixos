@@ -36,16 +36,23 @@ def test_reader_scope_and_startup_window_by_host():
       c = hosts.${name}.config;
     in {
       inherit (c.services.harborReader) enable secretName format;
+      bindings = if name == "challenger" then builtins.map (path:
+        (builtins.map (s: s.key) (builtins.filter (s: s.path == path) (builtins.attrValues c.sops.secrets)))
+      ) [c.services.harborReader.roleIdFile c.services.harborReader.secretIdFile] else [];
       post = c.systemd.services.harbor-reader.serviceConfig.ExecStartPost;
     }) ["discovery" "endeavour" "challenger" "kepler"]"""
     readers = json.loads(subprocess.check_output(
         ["nix", "eval", "--json", ".#nixosConfigurations", "--apply", expression],
         cwd=ROOT, text=True,
     ))
-    # Challenger uses Endeavour's reader until it has a dedicated identity.
-    for reader, name in zip(readers, ("discovery", "endeavour", "endeavour", "kepler"), strict=True):
+    for reader, name in zip(readers, ("discovery", "endeavour", "challenger", "kepler"), strict=True):
         assert reader["enable"] and reader["secretName"] == name
         assert reader["format"] == ("k3s" if name == "kepler" else "docker")
+        if name == "challenger":
+            assert reader["bindings"] == [
+                ["openbao_harbor_reader_challenger_role_id"],
+                ["openbao_harbor_reader_challenger_secret_id"],
+            ]
         wait = 60 if name == "kepler" else 10
         assert f"for _ in {{1..{wait}}}" in reader["post"]
 
@@ -107,3 +114,13 @@ def test_fleet_reader_approles_rotate_directly_into_sops():
     assert '${key_prefix}_secret_id' in recipe
     assert recipe.count("sops set --value-stdin") == 2
     assert 'echo "$credentials"' not in recipe
+
+
+def test_challenger_enrollment_exists_in_the_encrypted_store():
+    lines = (ROOT / "secrets/sops/secrets.yaml").read_text().splitlines()
+    for suffix in ("role_id", "secret_id"):
+        key = f"openbao_harbor_reader_challenger_{suffix}:"
+        matches = [line for line in lines if line.startswith(key)]
+        encrypted = (len(matches) == 1 and matches[0].startswith(key + " ENC[AES256_GCM,")
+                     and matches[0].endswith(",type:str]"))
+        assert encrypted, f"Missing encrypted Challenger {suffix}"

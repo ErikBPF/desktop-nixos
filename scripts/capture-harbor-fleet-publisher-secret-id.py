@@ -70,7 +70,7 @@ READERS = {
             f"svc-desktop-nixos-{host}-harbor-reader",
             f"openbao_harbor_reader_{host}",
         )
-        for host in ("discovery", "kepler", "endeavour")
+        for host in ("discovery", "kepler", "endeavour", "challenger")
     },
 }
 
