@@ -115,6 +115,9 @@ Qwen4 and cannot restore service without that disk.
 
 ## Qwen4 on Basalt at boot
 
+See the [looped adapter benchmark](apollo-loop-trial.md) for the private
+trial and the production decision.
+
 Apollo boots Qwen4. The `apollo-qwen4.service` runs the Qwen4
 NVFP4 profile on both GPUs with the existing 150 W policy.
 Basalt on port 18641 reserves two concurrent slots of 262,144 tokens each.
@@ -124,7 +127,54 @@ that same model. Only Discovery can use the Tailscale proxy on port 18643.
 LiteLLM uses `/v1/chat/completions` for tools and text and
 `/pqnld/v1/chat/completions` for classification.
 
-### Prepare the pinned artifacts
+Ordinary Qwen4 chat defaults to concise replies, including Home Assistant
+and dictation. Explicit task and format requirements still apply. OpenAI
+chat requests with log probabilities bypass the style instruction to preserve
+PQNLD scoring. Raw completions also bypass the chat template.
+
+### Upgrade to Basalt 0.11.0
+
+The [scoring patch](../../modules/hosts/apollo/basalt-pqnld.patch) ports
+ErikBPF/basalt d6daaf6c6, 5f5bf91ef and 6c9e40bab. Stock v0.11.0 lacks
+PQNLD's exact token IDs and prompt scoring. Keep the previous directory
+for rollback. Fresh hosts need the model and libraries from the bootstrap
+instructions below first.
+
+Start in the desktop-nixos root. Build in the CUDA 13.4.3 devel Ubuntu
+24.04 image with CMake, Git and Python 3 installed, mounting the cloned
+source at /opt/basalt. Check the binary hash against the tested pin in
+`modules/hosts/apollo/qwen4.nix` before activation.
+
+```bash
+set -euo pipefail
+patch=$PWD/modules/hosts/apollo/basalt-pqnld.patch
+git clone --depth 1 --branch v0.11.0 https://github.com/jesdga95/basalt.git basalt-0.11.0
+cd basalt-0.11.0
+test "$(git rev-parse HEAD)" = 14a54d72362ff3c92d15acc19fd3054cf20bc3b6
+git apply --index "$patch"
+test "$(git write-tree)" = b3f8f9b20723b6f7a11a0de2c1ad2e08c91f036b
+# Run these two commands in the builder at /opt/basalt.
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=qwen4exp \
+  -DBASALT_PYTHON_ENV=OFF -DBUILD_TESTING=OFF -DBASALT_CUDA_RUNPATH=OFF
+cmake --build build --target basalt-bench -j10
+# On the operator machine, stage the build and reuse the model via Btrfs.
+mkdir -p stage/bin
+git archive "$(git write-tree)" serve tools data uv.lock | tar -xf - -C stage
+cp bin/basalt stage/bin/
+tar -C stage -cf - bin serve tools data uv.lock | ssh apollo '
+  set -eu
+  umask 077
+  cd /var/lib/basalt
+  old=qwen4-6c9e40bab
+  new=qwen4-0.11.0-compact
+  mkdir "$new"
+  cp -r --reflink=always "$old/lib" "$old/Qwen4-35B-A3B-NVFP4.basalt" "$new/"
+  tar -C "$new" -xf -
+'
+```
+
+### Bootstrap the previous pinned artifacts
+
 
 Before deploying the new generation, stage the validated build once as
 the operator on Apollo. Reserve 50 GiB free on the system mirror. The directory name identifies the
@@ -168,3 +218,85 @@ through the proxy and then through LiteLLM before changing the HA harness.
 Check that another tailnet host receives HTTP 403. To recover, revert the
 harness configuration only after testing its previous routes. Leave the
 model files in place while repairing the host configuration.
+
+### Basalt upgrade benchmark, 2026-12-28
+
+Apollo kept Qwen4 NVFP4, INT8 KV, DFlash2, two full 262,144-token
+slots and two RTX 5060 Ti cards capped at 150 W each. The local chat
+endpoint ran at temperature zero with reasoning disabled. Times below
+include prompt processing and generation. For pairs, the table shows
+the slower request. Each review produced 512 tokens.
+
+| Workload | 0.7.3 + 6c9e40bab | 0.11.0 + scoring patch |
+| --- | ---: | ---: |
+| One 8,152-token source review | 4.87 s | 4.95 s |
+| Two source reviews, 31,652 and 32,137 tokens | 12.07 s | 11.79 s |
+| Two source reviews, 250,458 and 249,776 tokens | 45.30 s | 46.72 s |
+| Two word retrievals, 262,047 and 262,046 tokens | 43.38 s | 40.77 s |
+
+The reviews used v0.11.0 server source in forward and reverse file order.
+Both retrievals returned the correct word before and after the switch.
+The median streamed decode rate for three 256-token Python LRU cache
+generations fell from 355.44 to 293.41 tokens/s. The first prompt was
+cold and the next two reused its prefix. Draft acceptance on these
+requests fell from 80–87% to 62–69%.
+
+These are sequential deployment observations, one run per long workload.
+Expert placement differed between builds. The measurements do not
+establish a general speed change or code quality. PQNLD selected the
+same class and the exact token ID order was preserved. Log probabilities
+changed, so check calibration before relying on prior score thresholds.
+For rollback, deploy the previous 467d658e profile with its retained artifacts.
+
+### Coding prompt follow-up, 2026-12-28
+
+With v0.11.0 and the same 150 W limit per GPU, the original 256-token
+LRU prompt repeated at 293.4, 297.8 and 297.5 decode tokens/s. All three
+replies stopped at the token limit with identical incomplete code.
+That probe measures throughput only.
+
+For a completion check, run three Python tasks sequentially in each of
+four rounds (A, B, B, A). Use temperature zero, reasoning off and a
+2,048-token cap. Ask for interval merging, a topological sort and lazy
+batching, each with tests. B adds this instruction to each request.
+
+> Return one compact Python code block including assert tests. No explanation, docstrings or test framework.
+
+| Six requests per variant | A | B |
+| --- | ---: | ---: |
+| Total wall time | 27.59 s | 8.18 s |
+| Generated tokens | 8,748 | 2,602 |
+| Median decode tokens/s | 322.35 | 351.20 |
+| Functions passing independent checks | 6 | 6 |
+
+All replies finished naturally. The checks ran the extracted functions
+in isolated Python containers and covered input preservation, overlapping
+endpoints, cycles, isolated nodes, lazy consumption and invalid sizes.
+They did not grade the generated test suites. Most of the time saved
+came from shorter answers. The compact format omits explanation and
+does not suit every client.
+
+Keep DFlash2 at the eight-token maximum. Across both variants the engine
+accepted 684 of 1,099 seventh-position drafts. The installed pack has no
+DMTP section. No alternate engine width was timed, so this does not
+establish an optimal width.
+
+### Compact chat deployment, 2026-12-28
+
+Apollo sets `BASALT_QWEN4_CHAT_INSTRUCTION` in the Qwen4 unit. It requests
+a compact answer without forcing Python, capping the response length or
+disabling reasoning. On the same three coding tasks with the original
+requests, one live round used 1,553 output tokens in 5.11 seconds. The
+three extracted functions passed the independent checks. A general
+explanation still used headings despite the preference.
+
+Direct synthetic requests preserved a Portuguese deadline correction
+and a prohibition, produced the expected kitchen light tool call and
+classified a lamp correctly through PQNLD. No device action was executed.
+The scoring template omitted the style instruction. Repeated log
+probabilities varied. These probes did not exercise the full voice or
+Home Assistant applications.
+
+To disable compact replies, remove the environment setting and redeploy.
+The previous `qwen4-0.11.0-pqnld` directory also remains available for
+a full rollback to the 3fa0518e profile.

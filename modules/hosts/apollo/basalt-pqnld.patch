@@ -1,0 +1,906 @@
+MIT License
+
+Copyright (c) 2026 Jesús Gulfo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/docs/configuration/sampling.md b/docs/configuration/sampling.md
+index bd7a8b9..d7d6012 100644
+--- a/docs/configuration/sampling.md
++++ b/docs/configuration/sampling.md
+@@ -75,9 +75,19 @@ on the GPU from the row's full head logits: the natural log of the token's proba
+ before temperature, penalties, `logit_bias`, top-k/top-p and any grammar mask. The reply's tokens are the same with or without
+ them, and decode speed stays within a few percent.
+
+-- **Chat Completions:** `logprobs: true` and `top_logprobs` (0 to 20). `choices[0].logprobs.content` has one entry per answer
++- **Chat Completions:** `logprobs: true` and `top_logprobs` (0 to 64, extending OpenAI's limit of 20). `choices[0].logprobs.content` has one entry per answer
+   token, `{token, logprob, bytes, top_logprobs: [{token, logprob, bytes}]}`, likeliest first. Streaming: each chunk carries the
+   entries of its tokens.
++- **Prompt scoring (Completions):** Send `echo: true`, `max_tokens: 0` and integer `logprobs: 0` or `1`.
++  Send a single raw string or an array of up to 64 strings (16,384 tokens total, each within context).
++  Each choice echoes its input with aligned `tokens` and `token_logprobs`. The first score is null.
++  A width of 1 also gives the most likely alternative. No streaming, suffix, stops, grammar or bias.
++  The engine reads one known token per decode step and processes the prompts sequentially.
++- **Explicit IDs (Chat Completions):** With `logprobs: true` and `top_logprobs: 0`, pass `logprob_token_ids`
++  with 1 to 256 distinct vocabulary IDs. The alternatives follow request order, scored against the full vocabulary.
++  Set `return_tokens_as_token_ids: true` for `token_id:N` strings. The message text stays unchanged. Use
++  `POST /tokenize` with `prompt` and `add_special_tokens: false` to find IDs. Use matching server and engine builds.
++  Each scored row copies the vocabulary logits to the host.
+ - **Thinking and tool calls:** Basalt adds `logprobs.reasoning_content` (the thinking's tokens) and `logprobs.tool_calls`
+   (`[{index, content}]`, each call's tokens as the model wrote them, markup included): the least likely token of a call is where
+   the model guessed.
+diff --git a/serve/api/logprobs.py b/serve/api/logprobs.py
+index f8668db..71e8489 100644
+--- a/serve/api/logprobs.py
++++ b/serve/api/logprobs.py
+@@ -7,7 +7,7 @@ from __future__ import annotations
+
+ # the engine-side key of a request: the handler stores the checked count of alternatives there
+ REQUEST_KEY = "_logprobs"
+-MAX_TOP = 20                                         # OpenAI's limit on top_logprobs, and the engine's
++MAX_TOP = 64  # kLogprobMaxTop in basalt/kernels/logprobs.hpp
+
+
+ class Token(int):
+@@ -15,8 +15,8 @@ class Token(int):
+     lp: tuple[float, list[tuple[int, float]]] | None = None
+
+
+-def checked(req: dict) -> int | None:
+-    """The alternatives a Chat Completions request asks for (0..20), or None for no logprobs; ValueError if bad.
++def checked(req: dict) -> int | tuple[int, ...] | None:
++    """Return a top count, explicit IDs or None for no logprobs; ValueError if bad.
+     `top_logprobs` needs `logprobs: true`, as OpenAI has it."""
+     on, top = req.get("logprobs"), req.get("top_logprobs")
+     if on is not None and not isinstance(on, bool):
+@@ -25,11 +25,23 @@ def checked(req: dict) -> int | None:
+         raise ValueError(f"top_logprobs: an integer from 0 to {MAX_TOP}")
+     if top is not None and not on:
+         raise ValueError("top_logprobs: requires logprobs to be true")
++    ids = req.get("logprob_token_ids")
++    if type(req.get("return_tokens_as_token_ids", False)) is not bool:
++        raise ValueError("return_tokens_as_token_ids: expected a boolean")
++    if ids is not None:
++        if not on or top:
++            raise ValueError("logprob_token_ids: requires logprobs true and top_logprobs zero")
++        if (not isinstance(ids, list) or not 1 <= len(ids) <= 256
++                or any(type(i) is not int or not 0 <= i < 2**31 for i in ids) or len(set(ids)) != len(ids)):
++            raise ValueError("logprob_token_ids: expected 1 to 256 distinct non-negative token IDs")
++        return tuple(ids)
+     return (top or 0) if on else None
+
+
+-def engine_key(top: int | None) -> str:
+-    """The engine protocol's ` logprobs=K`, or nothing."""
++def engine_key(top: int | tuple[int, ...] | None) -> str:
++    """Only validated tuples carry explicit IDs into the engine protocol."""
++    if isinstance(top, tuple):
++        return " logprobs=0 lp_ids=" + ",".join(map(str, top))
+     return f" logprobs={int(top)}" if isinstance(top, int) and not isinstance(top, bool) and top >= 0 else ""
+
+
+@@ -54,11 +66,11 @@ def token(tid: int, parsed) -> int:
+     return t
+
+
+-def entry(tok, t: Token) -> dict:
++def entry(tok, t: Token, with_ids=False) -> dict:
+     """OpenAI's logprobs entry for pick `t`: token text, logprob, UTF-8 bytes and the likeliest alternatives."""
+     def one(tid: int, lp: float) -> dict:
+         raw = tok.token_bytes(tid) if hasattr(tok, "token_bytes") else tok.decode([tid]).encode("utf-8")
+-        return {"token": raw.decode("utf-8", errors="replace"), "logprob": lp, "bytes": list(raw)}
++        return {**({"_id": tid} if with_ids else {}), "token": raw.decode("utf-8", errors="replace"), "logprob": lp, "bytes": list(raw)}
+     lp, alts = t.lp
+     return {**one(int(t), lp), "top_logprobs": [one(i, v) for i, v in alts]}
+
+diff --git a/serve/api/openai.py b/serve/api/openai.py
+index 50be64e..55acc03 100644
+--- a/serve/api/openai.py
++++ b/serve/api/openai.py
+@@ -117,6 +117,9 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
+             yield c
+         elif kind == "logprobs":
+             channel, entry, index = x
++            if req.get("return_tokens_as_token_ids"):
++                for item in [entry, *entry["top_logprobs"]]:
++                    item["token"] = f"token_id:{item.pop('_id')}"
+             if channel == "content":
+                 lps.append(entry)
+             elif channel == "reasoning":
+diff --git a/serve/api/openapi.py b/serve/api/openapi.py
+index 35501e1..1dbf5c3 100644
+--- a/serve/api/openapi.py
++++ b/serve/api/openapi.py
+@@ -10,6 +10,8 @@ serves /openapi.json.
+ """
+ from __future__ import annotations
+
++from serve.api.logprobs import MAX_TOP
++
+ OPENAPI = "3.1.0"
+
+
+@@ -90,8 +92,8 @@ def _schemas() -> dict:
+         "CompletionRequest": {"type": "object", "properties": {
+             "model": {"type": "string"},
+             "prompt": {"oneOf": [{"type": "string"},
+-                                 {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1}],
+-                       "description": "the raw prompt the model continues: a string, or a list of exactly one"},
++                                 {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64}],
++                       "description": "one prompt, or up to 64 for echo scoring with max_tokens zero"},
+             "suffix": {"type": "string", "description": "the text the model reads after the prompt"},
+             "echo": {"type": "boolean"},
+             "stream": {"type": "boolean"},
+@@ -102,8 +104,12 @@ def _schemas() -> dict:
+             "min_p": {"type": "number"}, "seed": {"type": "integer"},
+             "presence_penalty": {"type": "number"}, "frequency_penalty": {"type": "number"},
+             "repetition_penalty": {"type": "number"}, "penalty_last_n": {"type": "integer"},
+-            "logprobs": {"type": "boolean"}, "top_logprobs": {"type": "integer", "maximum": 20},
++            "logprobs": {"type": "integer", "enum": [0, 1], "description": "prompt scores with echo and max_tokens zero"},
+             "grammar": {"type": "string"}, "grammar_schema": {"type": "object"}},
++            "if": {"required": ["echo", "max_tokens", "logprobs"],
++                   "properties": {"echo": {"const": True}, "max_tokens": {"const": 0}}},
++            "then": {"properties": {"stream": {"const": False}}},
++            "else": {"properties": {"prompt": {"maxItems": 1}}},
+             "required": ["prompt"], "additionalProperties": True},
+         "ChatRequest": {"type": "object", "properties": {
+             "model": {"type": "string", "description": "the loaded model's alias; one model loaded: any name"},
+@@ -117,7 +123,10 @@ def _schemas() -> dict:
+             "presence_penalty": {"type": "number"}, "frequency_penalty": {"type": "number"},
+             "repetition_penalty": {"type": "number", "description": "Basalt's own: the multiplier on the last `penalty_last_n` tokens' picks"},
+             "penalty_last_n": {"type": "integer", "description": "Basalt's own: the window `repetition_penalty` reads"},
+-            "logprobs": {"type": "boolean"}, "top_logprobs": {"type": "integer", "maximum": 20},
++            "logprobs": {"type": "boolean"}, "top_logprobs": {"type": "integer", "minimum": 0, "maximum": MAX_TOP},
++            "logprob_token_ids": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": True,
++                                  "items": {"type": "integer", "minimum": 0}},
++            "return_tokens_as_token_ids": {"type": "boolean"},
+             "tools": {"type": "array", "items": _ref("ChatTool")},
+             "tool_choice": {"description": "\"auto\", \"none\", \"required\", one tool, or `{\"type\": \"allowed_tools\", \"mode\": ..., \"tools\": [...]}`"},
+             "parallel_tool_calls": {"type": "boolean"},
+@@ -245,9 +254,10 @@ def _schemas() -> dict:
+             "object": {"const": "list"}, "data": {"type": "array", "items": _ref("Model")},
+             "models": {"type": "array", "items": _ref("Model")}}},
+         "TokenizeRequest": {"type": "object", "properties": {
++            "prompt": {"type": "string"}, "add_special_tokens": {"const": False},
+             "content": {"type": "string"},
+             "parse_special": {"type": "boolean", "description": "special-token text read as its token (the default)"}},
+-            "required": ["content"]},
++            "oneOf": [{"required": ["content"]}, {"required": ["prompt"]}]},
+         "Tokens": {"type": "object", "properties": {"tokens": {"type": "array", "items": {"type": "integer"}}}},
+         "DetokenizeRequest": {"type": "object", "properties": {
+             "tokens": {"type": "array", "items": {"type": "integer"}}}, "required": ["tokens"]},
+diff --git a/serve/api/responses.py b/serve/api/responses.py
+index bc33425..0c51e8b 100644
+--- a/serve/api/responses.py
++++ b/serve/api/responses.py
+@@ -623,7 +623,7 @@ def check_request(req: dict) -> None:
+
+
+ def requested_logprobs(req: dict) -> int | None:
+-    """The alternatives a response's output text carries (`top_logprobs`, 0..20) when `include` names
++    """The alternatives a response's output text carries (`top_logprobs`) when `include` names
+     message.output_text.logprobs, else None; a bad top_logprobs is refused."""
+     top = req.get("top_logprobs")
+     if top is not None and (isinstance(top, bool) or not isinstance(top, int) or not 0 <= top <= MAX_TOP_LOGPROBS):
+diff --git a/serve/engine/process.py b/serve/engine/process.py
+index d93a5f5..ff409be 100644
+--- a/serve/engine/process.py
++++ b/serve/engine/process.py
+@@ -821,6 +821,9 @@ class ProcessEngine(EngineControl, EngineSlots, EngineBatch, EngineSolo):
+         rk = f" reply={int(reply)}" if _number(reply) and int(reply) > 0 else ""   # the ids past it are the reply so far
+         sf_mode = sampling.get("script_filter")
+         sfk = f" script_filter={sf_mode}" if sf_mode in ("off", "auto", "ban-cjk", "ban-latin") else ""
++        forced = sampling.get("_force_ids")
++        if isinstance(forced, tuple):
++            keys += " force_ids=" + ",".join(map(str, forced))
+         out = keys + ProcessEngine.projection_key(sampling) + bias_key(sampling.get(BIAS_KEY)) \
+             + gram + gp + rk + sfk + logprobs_key(sampling.get(LOGPROBS_KEY))
+         if "\r" in out or "\n" in out or "\0" in out:
+diff --git a/serve/engine/process_batch.py b/serve/engine/process_batch.py
+index 7695f5a..0704295 100644
+--- a/serve/engine/process_batch.py
++++ b/serve/engine/process_batch.py
+@@ -70,6 +70,9 @@ class EngineBatch:
+                 epoch = snap
+
+         def gen_keys() -> str:      # a run that continues after tokens were generated tells the grammar where the prompt ends
++            forced = (sampling or {}).get("_force_ids")
++            if isinstance(forced, tuple) and (out or left != len(forced)):
++                return self.sampling_keys({**sampling, "_force_ids": forced[len(out):len(out) + left]})
+             return keys + (f" gprompt={n}" if out and " grammar=" in keys and " gprompt=" not in keys else "")
+
+         def can_yield() -> bool:
+diff --git a/serve/handler_chat.py b/serve/handler_chat.py
+index c6fc4b9..04fbd00 100644
+--- a/serve/handler_chat.py
++++ b/serve/handler_chat.py
+@@ -51,6 +51,9 @@ class ChatRoutes:
+         req[LOGPROBS_KEY] = checked_logprobs(req)         # and a bad logprobs / top_logprobs
+         self._take_turn(bool(req.get("stream")), messages=messages, forced=bool(force))
+         self.svc.load()
++        vocab = (getattr(self.svc.engine, "info", None) or {}).get("logit_bias")
++        if isinstance(req[LOGPROBS_KEY], tuple) and vocab and max(req[LOGPROBS_KEY]) >= vocab:
++            raise ValueError("logprob_token_ids: token outside vocabulary")
+         req[BIAS_KEY] = checked_bias(req, self.svc.engine)     # a bad logit_bias is a 400 before streaming
+         ids, thinking, max_new = self.svc.prepare(messages, tools, kw, max_new, force=force,
+                                              image_access=self._image_access())
+diff --git a/serve/handler_raw.py b/serve/handler_raw.py
+index 91c7764..910bf49 100644
+--- a/serve/handler_raw.py
++++ b/serve/handler_raw.py
+@@ -6,6 +6,8 @@ import time
+ import uuid
+
+ from serve.api.grammar import GBNF_MAX_GROUP_DEPTH, REQUEST_KEY as GRAMMAR_KEY, gbnf_group_depth
++from serve.engine.errors import ClientGone
++from serve.api.logprobs import REQUEST_KEY as LOGPROBS_KEY
+ from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY, checked as checked_bias
+ from serve.config import PENALTY_WINDOW_MAX, _num, checked_sampling
+ from serve.frontend import anthropic_to_messages, forced_call, media_of
+@@ -96,6 +98,54 @@ class RawRoutes:
+                           "rep_pen_slope": g("rep_pen_slope")})
+         return s
+
++    def _echo_scores(self, req):
++        """Score each raw prompt in order. The first token has no preceding prediction."""
++        checked_n(req)
++        prompts = req.get("prompt")
++        if isinstance(prompts, str):
++            prompts = [prompts]
++        if (not isinstance(prompts, list) or not 1 <= len(prompts) <= 64
++                or not all(isinstance(p, str) and p for p in prompts)):
++            raise ValueError("echo: expected 1 to 64 nonempty prompts")
++        if (type(req["logprobs"]) is not int or req["logprobs"] not in (0, 1)
++                or req.get("stream") or req.get("suffix") is not None or req.get("max_completion_tokens") is not None):
++            raise ValueError("echo: use logprobs 0 or 1 without streaming, suffix or max_completion_tokens")
++        if any(req.get(key) is not None for key in ("stop", "grammar", "grammar_schema", "logit_bias")):
++            raise ValueError("echo: scoring does not apply stop sequences, grammars or token bias")
++        self._open_live("cmpl-" + uuid.uuid4().hex[:24], req)
++        self._take_turn(prompt=prompts[0])
++        self.svc.load()
++        tok = self.svc.tok
++        rows = [tok.encode(p, parse_special=True) for p in prompts]
++        ctx = self.svc.engine.max_context
++        if any(not ids or (ctx and len(ids) + CTX_SLACK > ctx) for ids in rows):
++            raise ValueError("echo: empty prompt or request exceeds the context window")
++        total = sum(map(len, rows))
++        if total > 16384:
++            raise ValueError("echo: at most 16384 prompt tokens per request")
++        cancel = self._client_cancel()
++        choices = []
++        for index, ids in enumerate(rows):
++            scores, tops = [None], [None]
++            if len(ids) > 1:
++                sampling = {"temperature": 0, "script_filter": "off", LOGPROBS_KEY: req["logprobs"],
++                            "_force_ids": tuple(ids[1:])}
++                for kind, value in self.svc.run_raw(ids[:1], len(ids) - 1, sampling, cancel, live=self.live):
++                    if kind == "score":
++                        lp, alts = value
++                        scores.append(lp)
++                        tops.append({tok.decode([i]): v for i, v in alts})
++                if cancel.is_set():
++                    raise ClientGone()
++                if len(scores) != len(ids):
++                    raise ValueError("echo: incomplete prompt scores")
++            choices.append({"index": index, "text": prompts[index], "finish_reason": "length",
++                            "logprobs": {"tokens": [tok.decode([i]) for i in ids],
++                                         "token_logprobs": scores, "top_logprobs": tops}})
++        return self._json(200, {"id": self.live.id, "object": "text_completion", "created": int(time.time()),
++                                "model": self.svc.model, "choices": choices,
++                                "usage": {"prompt_tokens": total, "completion_tokens": 0, "total_tokens": total}})
++
+     def _completions(self, req):
+         """OpenAI's POST /v1/completions: the raw prompt continues as the model writes it - no chat
+         template, no thinking, no tools.  The samplers are the chat path's plus the horde set (--more-samplers
+@@ -103,6 +153,9 @@ class RawRoutes:
+         `suffix` is the text that follows the completion: the model reads it after the prompt (an infill) and
+         the reply holds the completion alone, or the prompt, the completion and the suffix with `echo`.
+         `stop` strings end the completion and are left out of it."""
++        if req.get("echo") is True and req.get("max_tokens") == 0 and req.get("logprobs") is not None:
++            _checked_max_tokens(req, "max_tokens")
++            return self._echo_scores(req)
+         prompt = req.get("prompt")
+         if isinstance(prompt, list):
+             if not all(isinstance(x, str) for x in prompt):
+@@ -281,7 +334,9 @@ class RawRoutes:
+     def _tokenize(self, req):
+         """llama.cpp's /tokenize: the model's token ids for `content`, special-token text read as its token unless
+         `parse_special` is false."""
+-        content, parse = req.get("content"), req.get("parse_special", True)
++        if "prompt" in req and ("content" in req or req.get("add_special_tokens", False) is not False):
++            raise ValueError("prompt: use without content and with add_special_tokens false")
++        content, parse = req.get("content", req.get("prompt")), req.get("parse_special", True)
+         if not isinstance(content, str):
+             raise ValueError("content: a string")
+         if not isinstance(parse, bool):
+diff --git a/serve/models/qwen4.py b/serve/models/qwen4.py
+index 9b06727..53b14a6 100644
+--- a/serve/models/qwen4.py
++++ b/serve/models/qwen4.py
+@@ -8,6 +8,7 @@ writes (`is_qwen4_template`).
+ from __future__ import annotations
+
+ import json
++import os
+
+ from serve import frontend
+ from serve.models.qwen import Qwen
+@@ -38,13 +39,16 @@ class Qwen4Template:
+         return self.render_spans(messages, tools, **kwargs)[0]
+
+     def render_spans(self, messages, tools=None, add_generation_prompt=True, enable_thinking=None,
+-                     reasoning_effort=None, preserve_thinking=True, **_) -> tuple[str, list, list]:
++                     reasoning_effort=None, preserve_thinking=True, scoring=False, **_) -> tuple[str, list, list]:
+         """(prompt, plain, cuts): the encoder's segments joined, the character spans of its data segments (control-token
+         text there is text) and the offsets between segments. The model's tokenizer reads each segment on its own, so
+         tokenizing starts afresh at every cut."""
+         # text the client sent in parts is read part by part, as the encoder takes a list of text parts
+         messages = [dict(m, content=[{"type": "text", "text": p} for p in m["content"].parts])
+                     if isinstance(m.get("content"), frontend.TextParts) else m for m in messages]
++        instruction = os.environ.get("BASALT_QWEN4_CHAT_INSTRUCTION")
++        if instruction and messages and not scoring:
++            messages.insert(0, {"role": "system", "content": instruction})
+         try:
+             segments = self.encoder.encode(messages, tools, add_generation_prompt=add_generation_prompt,
+                                            enable_thinking=enable_thinking, reasoning_effort=reasoning_effort,
+@@ -192,6 +196,12 @@ class Qwen4(Qwen):
+     marked_controls = MARKED
+     video_max_tokens = 12288    # the video processor's own budget (video_preprocessor_config.json's longest_edge)
+
++    def openai_to_messages(self, req):
++        messages, tools, kwargs = super().openai_to_messages(req)
++        if req.get("logprobs"):
++            kwargs["scoring"] = True
++        return messages, tools, kwargs
++
+     def template(self, source):
+         return Qwen4Template()
+
+diff --git a/serve/service.py b/serve/service.py
+index e5de896..dfec456 100644
+--- a/serve/service.py
++++ b/serve/service.py
+@@ -330,7 +330,12 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
+                                 if not answered and any(ev.kind in ("content", "tool_start", "tool_call") for ev in evs):
+                                     answered = True
+                                 if lp_channels is not None:
+-                                    lp = logprob_entry(self.tok, t) if getattr(t, "lp", None) is not None else None
++                                    ids_requested = sampling.get(LOGPROBS_KEY)
++                                    if isinstance(ids_requested, tuple) and (
++                                            not getattr(t, "lp", None) or tuple(i for i, _ in t.lp[1]) != ids_requested):
++                                        raise EngineError("logprob_token_ids: incomplete engine response")
++                                    use_ids = sampling.get("return_tokens_as_token_ids") is True
++                                    lp = logprob_entry(self.tok, t, use_ids) if getattr(t, "lp", None) is not None else None
+                                     # When a tool call finishes leaving buffered text (e.g., the next call's opener),
+                                     # keep those trailing chars in pending for the next channel instead of gluing them
+                                     # onto the completed call.
+diff --git a/serve/service_raw.py b/serve/service_raw.py
+index a6756ea..c76bfc7 100644
+--- a/serve/service_raw.py
++++ b/serve/service_raw.py
+@@ -28,6 +28,7 @@ class ServiceRaw:
+         completion_tokens, prompt_tokens, reused, timings).  `text` may be a PromptText (the engine tokenizes)
+         or a list of ids.  The server's sampling defaults fill the fields the request leaves out, as on the chat path."""
+         sampling = self.with_defaults(sampling)
++        forced = (sampling or {}).get("_force_ids")
+         par = bool(getattr(self.engine, "batch", 0))
+         st = {} if par else self.status
+         rate = collections.deque(maxlen=RATE_SAMPLES) if par else self.rate
+@@ -139,6 +140,12 @@ class ServiceRaw:
+                                     last_out = time.monotonic()
+                                     yield "ping", None
+                                     continue
++                                if isinstance(forced, tuple):
++                                    if n >= len(forced) or t != forced[n] or not getattr(t, "lp", None):
++                                        raise EngineError("echo: missing or misaligned prompt scores")
++                                    n += 1
++                                    yield "score", t.lp
++                                    continue
+                                 if t in self.stop_ids:                 # the end token is not part of the reply
+                                     finish = "stop"
+                                     break
+diff --git a/serve/tests/test_logprobs.py b/serve/tests/test_logprobs.py
+index ababb3b..9e6ee4f 100644
+--- a/serve/tests/test_logprobs.py
++++ b/serve/tests/test_logprobs.py
+@@ -21,7 +21,7 @@ class Check(unittest.TestCase):
+         self.assertIsNone(logprobs.checked({"logprobs": False}))
+         self.assertEqual(logprobs.checked({"logprobs": True}), 0)
+         self.assertEqual(logprobs.checked({"logprobs": True, "top_logprobs": 20}), 20)
+-        for bad in ({"logprobs": "yes"}, {"logprobs": True, "top_logprobs": 21}, {"logprobs": True, "top_logprobs": -1},
++        for bad in ({"logprobs": "yes"}, {"logprobs": True, "top_logprobs": 65}, {"logprobs": True, "top_logprobs": -1},
+                     {"logprobs": True, "top_logprobs": 2.0}, {"logprobs": True, "top_logprobs": True},
+                     {"top_logprobs": 3}, {"logprobs": False, "top_logprobs": 3}):
+             with self.assertRaises(ValueError):
+@@ -273,8 +273,9 @@ class Responses(unittest.TestCase):
+         self.assertIsNone(requested_logprobs({"top_logprobs": 3}))       # OpenAI sends them only when included
+         self.assertEqual(requested_logprobs({"include": ["message.output_text.logprobs"]}), 0)
+         self.assertEqual(requested_logprobs({"include": ["message.output_text.logprobs"], "top_logprobs": 4}), 4)
++        self.assertEqual(requested_logprobs({"include": ["message.output_text.logprobs"], "top_logprobs": 64}), 64)
+         with self.assertRaises(ResponsesError):
+-            requested_logprobs({"top_logprobs": 21})
++            requested_logprobs({"top_logprobs": 65})
+
+     def test_output_text(self):
+         asm = Assembler({"top_logprobs": 2}, "m", 3, {}, False)
+@@ -409,6 +410,56 @@ class Api(unittest.TestCase):
+         self.assertEqual(choice["message"]["content"], "ok, done.")
+         self.check_entries("ok, done.", choice["logprobs"]["content"], 3)
+
++    def test_requested_ids(self):
++        self.start(2)
++        req = {"logprobs": True, "top_logprobs": 0, "logprob_token_ids": [122, 97],
++               "return_tokens_as_token_ids": True, "max_tokens": 1}
++        choice = self.post(req)["choices"][0]
++        self.assertEqual(choice["message"]["content"], "o")
++        entry = choice["logprobs"]["content"][0]
++        self.assertEqual(entry["token"], "token_id:111")
++        self.assertEqual([(e["token"], e["logprob"]) for e in entry["top_logprobs"]],
++                         [("token_id:122", -10), ("token_id:97", -11)])
++        for extra in ({"top_logprobs": 1}, {"logprobs": False}, {"return_tokens_as_token_ids": 1},
++                      *({"logprob_token_ids": ids} for ids in ([], [True], [-1], [3, 3], list(range(257))))):
++            with self.assertRaises(urllib.error.HTTPError) as e:
++                self.post({**req, **extra})
++            self.assertEqual(e.exception.code, 400)
++            e.exception.close()
++
++    def test_echo_scores(self):
++        self.start(2)
++        def echo(prompt, **extra):
++            body = {"model": "basalt", "prompt": prompt, "logprobs": 1, "echo": True, "max_tokens": 0, **extra}
++            req = urllib.request.Request(self.base + "/v1/completions", data=json.dumps(body).encode(),
++                                         headers={"Content-Type": "application/json"})
++            with urllib.request.urlopen(req, timeout=15) as r:
++                return json.load(r)
++        result = echo(["ABC", "Ax", "B"])
++        self.assertEqual(result["usage"], {"completion_tokens": 0, "total_tokens": 6, "prompt_tokens": 6})
++        for i, (choice, prompt) in enumerate(zip(result["choices"], ["ABC", "Ax", "B"], strict=True)):
++            self.assertEqual((choice["index"], choice["text"]), (i, prompt))
++            self.assertEqual(choice["logprobs"]["tokens"], list(prompt))
++            self.assertEqual(choice["logprobs"]["token_logprobs"], [None] + [-0.25] * (len(prompt) - 1))
++        self.assertEqual(echo("xyz")["choices"][0]["logprobs"]["tokens"], list("xyz"))
++        self.assertEqual(echo("a<|im_end|>b")["choices"][0]["logprobs"]["token_logprobs"], [None, -0.25, -0.25])
++        for prompt, extra in (([], {}), ("", {}), ("x", {"stream": True}), ("x", {"logprobs": True}),
++                              ("x", {"suffix": "y"}), (["x", 1], {})):
++            with self.assertRaises(urllib.error.HTTPError) as e:
++                echo(prompt, **extra)
++            self.assertEqual(e.exception.code, 400)
++            e.exception.close()
++
++    def test_engine_limit(self):
++        self.start(0)
++        choice = self.post({"logprobs": True, "top_logprobs": 64, "max_tokens": 1})["choices"][0]
++        self.assertEqual(len(choice["logprobs"]["content"]), 1)
++        self.check_entries(choice["message"]["content"], choice["logprobs"]["content"], 64)
++        with self.assertRaises(urllib.error.HTTPError) as e:
++            self.post({"logprobs": True, "top_logprobs": 65})
++        self.assertEqual(e.exception.code, 400)
++        e.exception.close()
++
+     def test_without_logprobs_nothing_changes(self):
+         self.start(0)
+         r = self.post({})
+diff --git a/serve/tests/test_openapi.py b/serve/tests/test_openapi.py
+index 551fe0c..48053ed 100644
+--- a/serve/tests/test_openapi.py
++++ b/serve/tests/test_openapi.py
+@@ -51,6 +51,10 @@ class Spec(unittest.TestCase):
+         for ref in seen:
+             self.assertIn(ref.rsplit("/", 1)[1], s["components"]["schemas"], ref)
+
++    def test_chat_logprob_limit(self):
++        props = openapi.spec()["components"]["schemas"]["ChatRequest"]["properties"]
++        self.assertEqual(props["top_logprobs"]["maximum"], 64)
++
+     def test_the_spec_covers_the_routes(self):
+         s = openapi.spec()
+         self.assertTrue(COVERED <= set(s["paths"]), sorted(COVERED - set(s["paths"])))
+@@ -110,7 +114,10 @@ class Spec(unittest.TestCase):
+         self.assertEqual(nested["properties"]["function"]["required"], ["name"])
+         self.assertEqual(flat["required"], ["name"])
+         self.assertEqual(schemas["CompletionRequest"]["properties"]["prompt"]["oneOf"][1]["minItems"], 1)
+-        self.assertEqual(schemas["CompletionRequest"]["properties"]["prompt"]["oneOf"][1]["maxItems"], 1)
++        completion = schemas["CompletionRequest"]
++        self.assertEqual(completion["properties"]["prompt"]["oneOf"][1]["maxItems"], 64)
++        self.assertEqual(completion["if"]["required"], ["echo", "max_tokens", "logprobs"])
++        self.assertEqual(completion["else"]["properties"]["prompt"]["maxItems"], 1)
+         content_types = [b.get("type") for b in schemas["ChatMessage"]["properties"]["content"]["oneOf"]]
+         self.assertIn("null", content_types)
+         self.assertEqual(body("/v1/messages/count_tokens").rsplit("/", 1)[1], "CountTokensRequest")
+diff --git a/serve/tests/test_parallel.py b/serve/tests/test_parallel.py
+index 3b849e3..f6d7055 100644
+--- a/serve/tests/test_parallel.py
++++ b/serve/tests/test_parallel.py
+@@ -118,6 +118,8 @@ def match(b, ids):   # what a slot's idle conversation continues of a prompt: it
+     return 0
+ lp_top = {}          # slot (None: solo) -> the request's logprobs=K
+ def lp_fields(t, k):
++    if isinstance(k, list):
++        return f"{t} -0.25" + "".join(f" {x}:{-10 - i}" for i, x in enumerate(k))
+     return f"{t} -0.25" + "".join(f" {t if i == 0 else 32 + i}:{-0.25 - 2 * i}" for i in range(k))
+ stopped = set()      # BSTOPped slots: they end "cancel"
+ wins = {}            # slot -> its windows so far (--windows: BDONE and DONE say how many windows the run took)
+@@ -133,15 +135,16 @@ def window():        # one batch window: every active slot one token
+             t = left.pop(0) if left else 257
+             produced += 1
+             got.append(t)
+-            if t == 257 or produced >= max_new or len(got) >= MULTI:
++            eos = t == 257 and not active[b][5]
++            if eos or produced >= max_new or len(got) >= MULTI:
+                 break
+         if lp_top.get(b) is not None:
+             for t2 in got:
+                 print(f"BP {b} " + lp_fields(t2, lp_top[b]), flush=True)
+         print(f"BT {b} " + " ".join(map(str, got)), flush=True)
+         wins[b] = wins.get(b, 0) + 1
+-        if t == 257 or produced >= max_new:
+-            fin = 'stop' if t == 257 else 'cancel' if b in stopped else 'length'
++        if eos or produced >= max_new:
++            fin = 'stop' if eos else 'cancel' if b in stopped else 'length'
+             stopped.discard(b)
+             counts = f" {b + 3} {10 * (b + 1)}" if "--bdone-drafts" in args else ""   # accepted, offered
+             if "--draft-counts" in args:      # as the engine: the slot's own windows (not the admission's token)
+@@ -194,6 +197,7 @@ while True:
+         if slot is not None:
+             held_slot.pop(slot, None)             # the run overwrites what the slot held
+         lp = next((int(x[9:]) for x in f if x.startswith("logprobs=")), None)
++        lp = next((x.split("=")[1].split(",") for x in f if x.startswith("lp_ids=")), lp)
+         lp_top[None] = lp
+         if bslot is not None:
+             lp_top[bslot] = lp
+@@ -211,7 +215,8 @@ while True:
+             continue
+         if log:
+             log.write(f"{f[0]} {slot} {len(ids)} {max(len(active), 0)}\n"); log.flush()
+-        toks = reply(ids)
++        forced = next(([int(t) for t in x.split("=")[1].split(",")] for x in f if x.startswith("force_ids=")), None)
++        toks = forced or reply(ids)
+         reused = min(max([lcp([int(x) for x in ids], h) for h in held], default=0), len(ids) - 1) if keep else 0
+         if s0:
+             src = [sstore.get(slot, [])] if slot is not None else list(sstore.values())
+@@ -261,7 +266,7 @@ while True:
+             print(f"T {t}", flush=True)
+             out += 1
+             time.sleep(STEP)
+-        fin = "stop" if out and toks[out - 1] == 257 else ("cancel" if stop.is_set() else "length")
++        fin = "stop" if not forced and out and toks[out - 1] == 257 else ("cancel" if stop.is_set() else "length")
+         dc = f"{out} {2 * out}" if "--draft-counts" in args and bslot is None else "0 0"   # a solo run drafts
+         mine_ids = [int(x) for x in ids]
+         pm = (0.4 if any(mine_ids[:len(h)] == h for h in seen) else 500.0) if pms else 5.0
+@@ -278,7 +283,7 @@ while True:
+         if bslot is not None:
+             cont = fin == "length" and max_new > 1
+             if cont:
+-                active[slot] = [toks[1:], max_new, 1, [int(x) for x in ids], toks]
++                active[slot] = [toks[1:], max_new, 1, [int(x) for x in ids], toks, bool(forced)]
+             else:
+                 held_slot[slot] = [int(x) for x in ids] + toks[:out][:-1]
+             print(f"BADM {slot} {1 if cont else 0}", flush=True)
+diff --git a/serve/tests/test_qwen4_dialect.py b/serve/tests/test_qwen4_dialect.py
+index f394159..d468f25 100644
+--- a/serve/tests/test_qwen4_dialect.py
++++ b/serve/tests/test_qwen4_dialect.py
+@@ -343,3 +343,24 @@ class RealTemplateTest(unittest.TestCase):
+
+ if __name__ == "__main__":
+     unittest.main()
++
++
++class TestChatInstruction(unittest.TestCase):
++    def test_compact_chat_preserves_instructions_and_scoring(self):
++        from unittest.mock import patch
++        dialect = Qwen4()
++        template = dialect.template(None)
++        messages = [{"role": "system", "content": "Preserve deadlines."},
++                    {"role": "user", "content": "Send this by Friday."}]
++
++        def render(**options):
++            rows, tools, kw = dialect.openai_to_messages(dict(messages=messages, **options))
++            return template.render(rows, tools, **dialect.template_kwargs(kw))
++
++        baseline = render()
++        with patch.dict(os.environ, BASALT_QWEN4_CHAT_INSTRUCTION="Be concise."):
++            self.assertEqual(render().count("Be concise."), 1)
++            self.assertIn("Preserve deadlines.", render())
++            self.assertIn("Send this by Friday.", render())
++            self.assertEqual(render(logprobs=True, logprob_token_ids=[32, 33]), baseline)
++            self.assertIn("Be concise.", template.render(messages[1:]))
+diff --git a/serve/tests/test_tokenize.py b/serve/tests/test_tokenize.py
+index 438e3ac..d3b7db2 100644
+--- a/serve/tests/test_tokenize.py
++++ b/serve/tests/test_tokenize.py
+@@ -37,6 +37,12 @@ class Tokenize(unittest.TestCase):
+         self.assertEqual(out["tokens"], self.svc.tok.encode(text, parse_special=True))
+         self.assertEqual(self.post("/detokenize", {"tokens": out["tokens"]}), (200, {"content": text}))
+
++    def test_prompt_without_specials(self):
++        body = {"prompt": "abc", "add_special_tokens": False}
++        self.assertEqual(self.post("/tokenize", body), (200, {"tokens": [97, 98, 99]}))
++        for extra in ({"content": "abc"}, {"add_special_tokens": True}):
++            self.assertEqual(self.post("/tokenize", {**body, **extra})[0], 400)
++
+     def test_parse_special(self):
+         on = self.post("/tokenize", {"content": "<|im_end|>"})[1]["tokens"]
+         off = self.post("/tokenize", {"content": "<|im_end|>", "parse_special": False})[1]["tokens"]
+diff --git a/src/program/serve/decode_loop.hpp b/src/program/serve/decode_loop.hpp
+index f447f90..1e8e8cc 100644
+--- a/src/program/serve/decode_loop.hpp
++++ b/src/program/serve/decode_loop.hpp
+@@ -62,7 +62,9 @@ Flow Request::decode_loop(B& b) {
+         }
+         bool from_sfx = false;
+         int sfx_match = 0;
+-        if constexpr (kSpec) b.lookup_window(T, from_sfx, sfx_match);
++        if constexpr (kSpec) {
++            if (req_force_ids.empty()) b.lookup_window(T, from_sfx, sfx_match);
++        }
+         if (ppl_forced) T = (int) std::min<int64_t>(T, ppl->end() - p);   // a lookup window ends at the base's last token too
+         const bool timed_round = !first_window;
+         const bool first_win = first_window;   // the gap warning's exclusion: the first window of this request (it is cleared below)
+@@ -219,6 +221,11 @@ Flow Request::decode_loop(B& b) {
+                 scan_from = miss + 1;
+             }
+         }
++        if (!req_force_ids.empty()) {
++            // Commit only the row conditioned on the known prefix, never an unverified draft.
++            a = emit_a = e0;
++            outv[(size_t) e0] = (int32_t) req_force_ids[(size_t) produced_n];
++        }
+         if (req_logprobs >= 0 && ppl == nullptr && emit_a >= e0) {   // the picks are final: read their rows before the commit
+             constexpr int S = basalt::kernels::kLogprobStride;
+             lp_rows.resize((size_t) (emit_a + 1 - e0) * S);
+@@ -227,8 +234,16 @@ Flow Request::decode_loop(B& b) {
+                 std::printf("ERR logprobs: the head logits read failed\n");
+                 return Flow::error;
+             }
+-            for (int i = e0; i <= emit_a; ++i)
+-                lp_fields[(size_t) i] = logprob_fields(lp_rows.data() + (size_t) (i - e0) * S, outv[(size_t) i], req_logprobs);
++            for (int i = e0; i <= emit_a; ++i) {
++                const float* row = lp_rows.data() + (size_t) (i - e0) * S;
++                auto& fields = lp_fields[(size_t) i];
++                fields = logprob_fields(row, outv[(size_t) i], req_logprobs);
++                if (!append_requested(fields, req_lp_ids, runtime_.n_vocab, row[1],
++                                      [&](float* dst) { return b.copy_logits(i, dst); })) {
++                    std::printf("ERR logprobs: requested logits unavailable\n");
++                    return Flow::error;
++                }
++            }
+         }
+         if (ppl != nullptr && !ppl_forced) {   // every row scored (unless ppl_score=0) and committed
+             emit_a = a = T - 1;
+@@ -254,10 +269,10 @@ Flow Request::decode_loop(B& b) {
+         Host::mark(-1);
+         // the picks this window sends and the rows it keeps: a window that ends the reply keeps no row past its
+         // last pick, and that pick is the next token, as at any window's end
+-        const ReplyRows rr = reply_rows(outv.data(), e0, emit_a, produced_n, max_new, eos_ids, ppl != nullptr);
++        const ReplyRows rr = reply_rows(outv.data(), e0, emit_a, produced_n, max_new, eos_ids, ppl != nullptr || !req_force_ids.empty());
+         const int keep = grammar_dead ? std::max(e0 + 1, rr.keep) : rr.keep;
+         // the draft launches first; the commit, the adaptive round and the output go in its shadow
+-        const bool will_draft = !grammar_dead && !rr.ends && produced_n + rr.emit < max_new;
++        const bool will_draft = req_force_ids.empty() && !grammar_dead && !rr.ends && produced_n + rr.emit < max_new;
+         if constexpr (kSpec) b.note_draft_probs(from_sfx, n_neural);
+         b.stamp_before_commit();
+         if (!hold && !b.commit(keep, runtime_.err, 2)) {
+@@ -286,7 +301,7 @@ Flow Request::decode_loop(B& b) {
+                 basalt::core::progress_beat();
+                 ++produced_n;
+                 b.on_token(outv[(size_t) i]);
+-                eos = ppl == nullptr &&
++                eos = req_force_ids.empty() && ppl == nullptr &&
+                       std::find(eos_ids.begin(), eos_ids.end(), (int64_t) outv[(size_t) i]) != eos_ids.end();
+             }
+             std::fflush(stdout);
+diff --git a/src/program/serve/logprobs.hpp b/src/program/serve/logprobs.hpp
+index a96c54a..8a51c98 100644
+--- a/src/program/serve/logprobs.hpp
++++ b/src/program/serve/logprobs.hpp
+@@ -14,6 +14,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <string>
++#include <vector>
+
+ namespace basalt::program::serve {
+
+@@ -36,4 +37,20 @@ inline std::string logprob_fields(const float* row, int32_t tok, int top) {
+     return out;
+ }
+
++// The GPU already reduced the full vocabulary into row[1]. Preserve the caller's order.
++template<class Read>
++bool append_requested(std::string& fields, const std::vector<int64_t>& ids, int64_t vocab,
++                      float log_z, Read read) {
++    if (ids.empty()) return true;
++    std::vector<float> logits((size_t) vocab);
++    if (!read(logits.data()) || !std::isfinite(log_z)) return false;
++    for (int64_t id : ids) {
++        const float lp = logits[(size_t) id] - log_z;
++        char buf[64];
++        std::snprintf(buf, sizeof buf, " %d:%.6f", (int) id, std::isfinite(lp) ? (double) lp : -9999.0);
++        fields += buf;
++    }
++    return true;
++}
++
+ }  // namespace basalt::program::serve
+diff --git a/src/program/serve/request.hpp b/src/program/serve/request.hpp
+index ff4cb4c..8c5adb4 100644
+--- a/src/program/serve/request.hpp
++++ b/src/program/serve/request.hpp
+@@ -62,6 +62,8 @@ protected:
+     long long req_score{};
+     int req_score_top{};
+     int req_clip{};
++    std::vector<int64_t> req_force_ids;
++    std::vector<int64_t> req_lp_ids;
+     int req_logprobs{};   // logprobs=K: a P line ahead of every sent pick, with the K likeliest tokens (-1: off)
+     std::vector<float> req_bias{};
+     std::string emb_path{};
+diff --git a/src/program/serve/request_finish.cpp b/src/program/serve/request_finish.cpp
+index 2293837..fae357b 100644
+--- a/src/program/serve/request_finish.cpp
++++ b/src/program/serve/request_finish.cpp
+@@ -195,6 +195,8 @@ Flow Request::complete() {
+             sl.ids = runtime_.live;
+             sl.cvec = runtime_.cvec_cached;
+             sl.imgs = runtime_.live_imgs;
++            sl.force_ids = std::move(req_force_ids);
++            sl.lp_ids = req_lp_ids;
+             sl.lp_top = req_logprobs;
+                             sl.guard = std::move(gguard);   // the request's grammar, already past the tokens the request decoded here
+                             sl.grammar_resamples = grammar_resamples;
+diff --git a/src/program/serve/request_parse.cpp b/src/program/serve/request_parse.cpp
+index 8d2d7b3..ba0faf5 100644
+--- a/src/program/serve/request_parse.cpp
++++ b/src/program/serve/request_parse.cpp
+@@ -69,7 +69,9 @@ Flow Request::parse() {
+     // score=N [score_top=K]: the ids are a token stream scored from position N on (basalt/program/ppl_gate.hpp)
+     req_score = -1;
+     req_score_top = 20;
+-    req_logprobs = -1;   // logprobs=K (0..20): each sent pick's log probability and the row's K likeliest tokens
++    req_force_ids.clear();
++    req_lp_ids.clear();
++    req_logprobs = -1;   // logprobs=K: each sent pick's log probability and the row's K likeliest tokens
+     req_clip = 0;   // clip=1: the cap follows the room left after tokenizing or respelling the prompt
+     auto req_script_filter = runtime_.o.script_filter;
+     if (endp != nullptr) {   // GENI takes the same keys (image requests were always greedy); its
+@@ -128,6 +130,22 @@ Flow Request::parse() {
+             else if (key == "sm_c") req_smooth_curve = fv;
+             else if (key == "seed") { req_seed = std::strtoull(tok.c_str() + eq + 1, nullptr, 10); req_seed_given = true; }
+             else if (key == "relax") req_relax = fv;
++            else if (key == "force_ids") {
++                const auto count = runtime_.admit_slot >= 0 ? runtime_.admit_max_new : max_new;
++                if (!cli::parse_i64_list(tok.c_str() + eq + 1, req_force_ids, runtime_.err) ||
++                    (int64_t) req_force_ids.size() != count ||
++                    *std::max_element(req_force_ids.begin(), req_force_ids.end()) >= runtime_.n_vocab) {
++                    std::printf("ERR sampling force_ids: expected max_new vocabulary IDs\n");
++                    return Flow::next;
++                }
++            }
++            else if (key == "lp_ids") {
++                if (!cli::parse_i64_list(tok.c_str() + eq + 1, req_lp_ids, runtime_.err) ||
++                    req_lp_ids.size() > 256 || *std::max_element(req_lp_ids.begin(), req_lp_ids.end()) >= runtime_.n_vocab) {
++                    std::printf("ERR sampling logprob_token_ids: expected 1 to 256 vocabulary IDs\n");
++                    return Flow::next;
++                }
++            }
+             else if (key == "logprobs") req_logprobs = std::atoi(tok.c_str() + eq + 1);
+             else if (key == "clip") req_clip = std::atoi(tok.c_str() + eq + 1);
+             else if (key == "ppl") req_ppl = std::atoi(tok.c_str() + eq + 1);
+@@ -183,7 +201,10 @@ Flow Request::parse() {
+             bad = "dyna_lo/dyna_hi, sm_f: the dynamic temperature needs top_k 1..64";
+     }
+     else if (!(req_relax >= 0.0f && req_relax <= 1.0f)) bad = "relax: 0..1";
+-    else if (req_logprobs < -1 || req_logprobs > kMaxTopLogprobs) bad = "logprobs: 0 to 20 alternatives";
++    else if (!req_lp_ids.empty() && req_logprobs != 0) bad = "logprob_token_ids: requires logprobs=0";
++    else if (req_logprobs < -1 || req_logprobs > kMaxTopLogprobs) bad = "logprobs: 0 to 64 alternatives";
++    if (!req_force_ids.empty() && (req_logprobs < 0 || !req_grammar_text.empty() || req_score >= 0 || req_ppl >= 0))
++        bad = "force_ids: expected logprobs without grammar or quality scoring";
+     if (bad != nullptr) {
+         std::printf("ERR sampling %s\n", bad);
+         return Flow::next;
+diff --git a/src/program/serve/slot_window.cpp b/src/program/serve/slot_window.cpp
+index dccd856..fe9ed0f 100644
+--- a/src/program/serve/slot_window.cpp
++++ b/src/program/serve/slot_window.cpp
+@@ -44,6 +44,7 @@ void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
+         return;
+     }
+     basalt::kernels::SamplerParams& sp = slot_sampling[(size_t) b];
++    if (!sl.force_ids.empty()) limit = 1;
+     const int own_limit = s.window_limit(sl.p);
+     const int room = (int) std::min<int64_t>({slot_context(b) - sl.p, limit, own_limit > 0 ? own_limit : INT64_MAX});
+     const int most = std::min({s.max_window(), room, (int) std::size(sl.dr) + 1});
+@@ -276,6 +277,10 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
+             scan_from = miss + 1;
+         }
+     }
++    if (!sl.force_ids.empty()) {
++        a = emit_a = 0;
++        out_[0] = (int32_t) sl.force_ids[(size_t) sl.produced];
++    }
+     sl.drafts_offered += T - 1;
+     sl.drafts_accepted += std::max(0, emit_a);
+     ++sl.windows;
+@@ -291,16 +296,21 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
+     }
+     for (int i = 0; i <= emit_a && fin == nullptr; ++i) {
+         const int32_t y = out_[(size_t) i];
+-        if (sl.lp_top >= 0)   // ahead of the BT line
+-            basalt::protocol::emit_text("BP " + std::to_string(b) +
+-                                        logprob_fields(lp_rows.data() + (size_t) i * basalt::kernels::kLogprobStride, y, sl.lp_top) + "\n");
++        if (sl.lp_top >= 0) {   // ahead of the BT line
++            const float* row = lp_rows.data() + (size_t) i * basalt::kernels::kLogprobStride;
++            auto fields = logprob_fields(row, y, sl.lp_top);
++            if (!append_requested(fields, sl.lp_ids, n_vocab, row[1],
++                                  [&](float* dst) { return s.copy_logits(i, dst).ok(); }))
++                return failed("logprobs: requested logits unavailable");
++            basalt::protocol::emit_text("BP " + std::to_string(b) + fields + "\n");
++        }
+         sl.ids.push_back(i == 0 ? win_[0] : (w.tree_acc >= 0 ? out_[(size_t) i - 1] : win_[(size_t) i]));
+         ++sl.produced;
+         ++sl.p;
+         sl.x = y;
+         if (sl.sfx) sl.sfx->append(y);
+         line += " " + std::to_string(y);
+-        const bool eos = std::find(o.eos_ids.begin(), o.eos_ids.end(), (int64_t) y) != o.eos_ids.end();
++        const bool eos = sl.force_ids.empty() && std::find(o.eos_ids.begin(), o.eos_ids.end(), (int64_t) y) != o.eos_ids.end();
+         fin = eos ? "stop" : sl.stop ? "cancel" : sl.produced >= sl.max_new || sl.p + 2 > ctx ? "length" : nullptr;
+     }
+     if (grammar_dead && fin == nullptr) fin = "error";
+@@ -317,7 +327,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
+     w.a = a;
+     w.line = line;
+     w.fin = fin;
+-    w.want = fin == nullptr && s.max_window() > 1 ? drafts_ahead(T, s.max_window()) : 0;
++    w.want = sl.force_ids.empty() && fin == nullptr && s.max_window() > 1 ? drafts_ahead(T, s.max_window()) : 0;
+     // a lone slot as the solo loop: no drafter pass when prompt lookup already holds a long, reliable match at the new tail
+     // (the token test is the window's own room up to the drafter's fill cap: a lookup proposal never holds more than
+     // max_window() - 1 tokens, so a window of 8 skips on the 7 it can carry; above that the cap decides)
+diff --git a/src/program/serve/state.hpp b/src/program/serve/state.hpp
+index dd50932..462166b 100644
+--- a/src/program/serve/state.hpp
++++ b/src/program/serve/state.hpp
+@@ -552,6 +552,8 @@ public:
+         int64_t grammar_resamples = 0;
+         basalt::program::ScriptGuard script_guard{};
+         std::vector<float> bias;
++        std::vector<int64_t> force_ids;
++        std::vector<int64_t> lp_ids;
+         int lp_top = -1;   ///< the request's logprobs=K: a BP line ahead of the BT line for every kept pick (-1: off)
+         // the drafter's side of the slot: the drafts its session left for the slot's next window and their chances, its
+         // prompt-lookup history and last proposal
+diff --git a/tests/program/logprobs_test.cpp b/tests/program/logprobs_test.cpp
+index 3a8a59f..205b261 100644
+--- a/tests/program/logprobs_test.cpp
++++ b/tests/program/logprobs_test.cpp
+@@ -45,6 +45,13 @@ int main() {
+     CHECK(n == kMaxTopLogprobs);   // clamped to kMaxTopLogprobs
+     const auto masked = row(-INFINITY, {{1, -INFINITY}});
+     CHECK(logprob_fields(masked.data(), 5, 1) == " 5 -9999.000000 1:-9999.000000");
++    std::string fields;
++    CHECK(append_requested(fields, {2, 0}, 3, 12.0f, [](float* v) {
++        v[0] = -10; v[1] = 12; v[2] = -30;
++        return true;
++    }));
++    CHECK(fields == " 2:-42.000000 0:-22.000000");
++    CHECK(!append_requested(fields, {1}, 3, 12.0f, [](float*) { return false; }));
+     if (g_fail) { std::printf("%d failures\n", g_fail); return 1; }
+     std::printf("logprobs_test: ok\n");
+     return 0;
