@@ -54,6 +54,14 @@ if reader:
     role_field = '["openbao_harbor_reader_discovery_role_id"]'
     role_name = "svc-desktop-nixos-discovery-harbor-reader"
 held_lock = None
+native_fsync = os.fsync
+synced = set()
+def sync(fd):
+    synced.add(pathlib.Path(os.readlink(f"/proc/self/fd/{fd}")))
+    native_fsync(fd)
+os.fsync = sync
+state = pathlib.Path.home() / ".local/state/openbao-reader-rotation"
+hold = state / "harbor-discovery.pending"
 if mode == "lock-held":
     held_lock = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
     fcntl.flock(held_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -159,6 +167,10 @@ class Opener:
             raise AssertionError("Redirect must be refused")
         if request.get_method() == "GET":
             assert path.endswith("/role-id") and request.data is None
+            if mode in ("legacy-race", "pilot-race"):
+                # Another checkout wins after preflight but before our POST.
+                state.mkdir(parents=True, mode=0o700, exist_ok=True)
+                hold.write_text("other controller attempt")
             if mode == "lookup-forbidden":
                 raise urllib.error.HTTPError(request.full_url, 403, root, {}, None)
             if mode == "lookup-empty":
@@ -172,6 +184,8 @@ class Opener:
             return Response({"data": {"expiration_time": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days)).isoformat(),
                                       "secret_id_ttl": 7776000, "secret_id_num_uses": 0}})
         assert request.get_method() == "POST" and path.endswith("/secret-id")
+        if mode in ("legacy-durable", "pilot-durable"):
+            assert {hold, state, *state.parents[:3]} <= synced
         assert json.loads(request.data) == {}
         if mode == "issue-failure":
             raise urllib.error.HTTPError(request.full_url, 500, replacement, {}, None)
@@ -256,6 +270,21 @@ class CaptureTests(unittest.TestCase):
             for value in ("fixture-root-token", "fixture-controller-role-id", 'fixture-new-"\\-secret-id'):
                 self.assertNotIn(value, result.stdout + result.stderr, "Credential leaked into command output")
             return result, events, original, after, store.stat().st_mode & 0o777
+
+    def test_cross_checkout_reservation(self):
+        for mode in ("legacy", "pilot"):
+            with self.subTest(mode=mode):
+                result, events, original, after, _ = self.run_capture(mode + "-race", reader=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(original, after)
+                self.assertTrue(any(e.get("path", "").endswith("/role-id") for e in events))
+                self.assertFalse(any(e.get("path", "").endswith("/secret-id") for e in events))
+
+    def test_first_run_syncs_directory_chain(self):
+        for mode in ("legacy", "pilot"):
+            with self.subTest(mode=mode):
+                result, *_ = self.run_capture(mode + "-durable", reader=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_pilot_uses_only_the_scoped_token_and_rejects_extra_changes(self):
         for case in ("pilot", "pilot-extra"):

@@ -29,7 +29,7 @@ Check for an unresolved per-alias hold under the controller's private
 save, reconcile issuer records and the encrypted store privately. Never
 blindly remove the hold, rerun from another machine or bulk-revoke IDs.
 An unpersisted issuance may need separately authorized targeted cleanup.
-The legacy bulk bootstrap recipes refuse populated roles. Do not schedule
+Legacy Discovery recovery and the pilot reserve the same durable hold before issuance. The legacy bulk bootstrap recipes refuse populated roles. Do not schedule
 them or the legacy manual root-backed recovery entrypoints.
 
 Publish just the encrypted candidate for review. Verify the reviewed

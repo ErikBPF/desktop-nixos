@@ -75,8 +75,9 @@ READERS = {
 }
 
 
-def prepare(alias, old, request, save, directory):
-    """One durable attempt per role. Only operator reconciliation clears the hold."""
+def reserve(alias, directory):
+    """Claim one role across local checkouts before either issuance path."""
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     info = directory.lstat()
     if (
         alias not in READERS
@@ -84,6 +85,27 @@ def prepare(alias, old, request, save, directory):
         or info.st_mode != stat.S_IFDIR | 0o700
     ):
         raise ValueError("Invalid writer state")
+
+    # O_EXCL survives crashes and concurrent invocations across local checkouts.
+    hold = directory / (alias + ".pending")
+    with hold.open("x") as receipt:
+        receipt.write(dt.datetime.now(dt.timezone.utc).isoformat() + "\n")
+        receipt.flush()
+        os.fsync(receipt.fileno())
+    # First use may create .local, state and the private receipt directory.
+    # Persist their entries up to the pre-existing writer home before POST.
+    for parent in (directory, *directory.parents):
+        fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if parent == Path.home():
+            break
+
+
+def prepare(alias, old, request, save, directory):
+    """One durable attempt per role. Only operator reconciliation clears the hold."""
 
     def expiry(value):
         data = request("/secret-id/lookup", {"secret_id": value})["data"]
@@ -96,17 +118,7 @@ def prepare(alias, old, request, save, directory):
     now = dt.datetime.now(dt.timezone.utc)
     if not now < deadline <= now + dt.timedelta(days=10):
         raise ValueError("Outside overlap window")
-    # O_EXCL survives crashes and concurrent invocations across local checkouts.
-    hold = directory / (alias + ".pending")
-    with hold.open("x") as receipt:
-        receipt.write(now.isoformat() + "\n")
-        receipt.flush()
-        os.fsync(receipt.fileno())
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    reserve(alias, directory)
     replacement = literal(request("/secret-id", {})["data"]["secret_id"])
     if replacement == old or expiry(replacement) <= now + dt.timedelta(days=10):
         raise ValueError("Unexpected replacement")
@@ -245,7 +257,6 @@ def main():
             os.replace(staged, STORE)
 
         if pilot:
-            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
             def guarded_request(path, payload=None):
                 nonlocal issuance_attempted
@@ -258,6 +269,8 @@ def main():
                 "Encrypted candidate prepared. Hold remains until operator reconciliation."
             )
             return 0
+        if reader:
+            reserve(alias, directory)
         issuance_attempted = True
         save(literal(request("/secret-id", {})["data"]["secret_id"]))
         if reader:
