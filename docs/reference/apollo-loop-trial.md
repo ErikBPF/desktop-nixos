@@ -1,5 +1,7 @@
 # Apollo Qwen4 looped adapter trial
 
+**Status:** Completed offline comparison. Production keeps compact Qwen4 with looping disabled.
+
 Use only during an approved Apollo inference maintenance window. Ordinary
 chat, HA and dictation will return 503 until production resumes. Keep
 the boot generation, HA routes, firewall and production files unchanged.
@@ -113,3 +115,27 @@ grader, paired results and instructions. Run `python3 compare.py baseline one tw
 and `python3 retr-report.py` there. The full patch applied to Basalt
 `14a54d72362ff3c92d15acc19fd3054cf20bc3b6` reproduces source tree
 `be6b2c3d8bf9d3f3d6957e7cd71a2f35e3fe0846`.
+
+### Home Assistant replay
+
+The frozen v2 suite in ha-harness at `7bcf6594f1cba8d9fae356f8a78c473ab44b9621`
+exercised PQNLD 0.4.0 on Apollo. Run `scripts/eval_decision_endpoint.py`
+with two workers and the same Qwen4 descriptor on both endpoints.
+All 116 cases completed on both. The offline Rust gate evaluated the
+structured predictions serialized with the harness's Qwen tool renderer.
+No executor or live audio was connected.
+
+| Measure | Production | Two passes |
+| --- | ---: | ---: |
+| Correct route | 103/116 | 104/116 |
+| Correct HA tool | 42/62 | 42/62 |
+| Exact HA calls | 19/62 | 19/62 |
+| HA proposals on no-op cases | 2/38 | 2/38 |
+| Mismatched HA calls marked for automatic execution | 14 | 16 |
+| Elapsed time | 311.74 s | 428.87 s |
+
+Two passes gained two exact calls and lost two. Both builds required
+confirmation for one false HA proposal and rejected the other. A mismatch
+means the normalized call differed from the frozen reference. The evaluator
+substitutes the utterance for free-form arguments. The small synthetic
+tool check above covers a narrower task. Keep looping disabled.
