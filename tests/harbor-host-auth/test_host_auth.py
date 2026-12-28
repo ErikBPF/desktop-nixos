@@ -114,3 +114,15 @@ def test_fleet_reader_approles_rotate_directly_into_sops():
     assert '${key_prefix}_secret_id' in recipe
     assert recipe.count("sops set --value-stdin") == 2
     assert 'echo "$credentials"' not in recipe
+
+
+def test_challenger_enrollment_exists_in_the_encrypted_store():
+    import yaml
+
+    store = yaml.safe_load((ROOT / "secrets/sops/secrets.yaml").read_bytes())
+    for suffix in ("role_id", "secret_id"):
+        field = f"openbao_harbor_reader_challenger_{suffix}"
+        value = store.get(field)
+        encrypted = (isinstance(value, str) and value.startswith("ENC[AES256_GCM,")
+                     and value.endswith(",type:str]"))
+        assert encrypted, f"Missing encrypted Challenger {suffix}"
