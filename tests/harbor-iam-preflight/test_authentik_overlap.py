@@ -80,7 +80,8 @@ def test_occupied_slot(monkeypatch, capsys):
     assert len(slots) == 2 and BASE in slots
 
 
-def test_encrypted_candidate(tmp_path):
+@pytest.mark.parametrize("selective", [True, False])
+def test_encrypted_candidate(tmp_path, selective):
     store = tmp_path / "test.yaml"
     key = tmp_path / "age-key"
     env = {k: v for k, v in os.environ.items() if not k.startswith("SOPS_")}
@@ -102,6 +103,7 @@ def test_encrypted_candidate(tmp_path):
         run(
             "sops",
             "encrypt",
+            *(["--encrypted-regex", "^other$"] if selective else []),
             "--age",
             recipient,
             "--filename-override",
@@ -121,7 +123,7 @@ echo '{"user":{"username":"svc-homelab-iac-authentik-config-manager"}}'
     curl.chmod(0o700)
     kubectl = tmp_path / "kubectl"
     kubectl.write_text(
-        "#!/usr/bin/env bash\necho '"
+        "#!/usr/bin/env bash\ntouch invoked\necho '"
         + "AUTHENTIK_IAC_TOKEN="
         + json.dumps({"token": candidate})
         + "'\nexit ${FAIL:-0}\n"
@@ -133,6 +135,10 @@ echo '{"user":{"username":"svc-homelab-iac-authentik-config-manager"}}'
         run("bash", script)
     assert candidate.encode() not in err.value.stdout + err.value.stderr
     assert store.read_bytes() == previous
+    if selective:
+        assert not (tmp_path / "invoked").exists()
+        return
+    assert (tmp_path / "invoked").exists()
     del env["FAIL"]
     output = run("bash", script)
     assert candidate.encode() not in output + store.read_bytes()

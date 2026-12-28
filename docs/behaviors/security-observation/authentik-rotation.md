@@ -1,7 +1,7 @@
 # Authentik config-manager overlap
 
 Use `just rotate-authentik-iac-token` only after explicit approval. Run
-from a trusted clean checkout during an exclusive credential maintenance
+from a trusted clean checkout with Python and PyYAML during an exclusive credential maintenance
 window. Confirm the deployed token matches the only occupied slot for the
 service account. The API check proves account identity, not slot identity.
 The two slot names are the original managed identifier and its -b variant.

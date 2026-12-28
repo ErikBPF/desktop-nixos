@@ -17,6 +17,19 @@ cp "$store" "$tmp/original.yaml"
 cp "$tmp/original.yaml" "$tmp/candidate.yaml"
 field='["authentik_iac_token"]'
 sops set --help | grep -- --value-stdin >/dev/null
+require_ciphertext() {
+  # Successful SOPS decryption alone also accepts an excluded plaintext field.
+  python3 - "$1" 2>/dev/null <<'PYTHON'
+import sys
+import yaml
+
+with open(sys.argv[1], "rb") as store:
+    value = yaml.safe_load(store)["authentik_iac_token"]
+if not (isinstance(value, str) and value.startswith("ENC[AES256_GCM,data:") and value.endswith(",type:str]")):
+    sys.exit(1)
+PYTHON
+}
+require_ciphertext "$tmp/original.yaml"
 verify_manager() {
   [[ $1 =~ ^[[:graph:]]{32,4096}$ ]] || return 1
   printf 'Authorization: Bearer %s\n' "$1" |
@@ -37,6 +50,7 @@ candidate=$(kubectl --context homelab -n authentik exec -i \
 [[ "$previous" != "$candidate" ]]
 verify_manager "$candidate"
 printf %s "$candidate" | jq -Rs . | sops set --value-stdin "$tmp/candidate.yaml" "$field" 2>/dev/null
+require_ciphertext "$tmp/candidate.yaml"
 actual=$(sops --decrypt --extract "$field" "$tmp/candidate.yaml" 2>/dev/null)
 [[ -n $candidate && "$candidate" == "$actual" ]]
 cmp -s "$store" "$tmp/original.yaml"
