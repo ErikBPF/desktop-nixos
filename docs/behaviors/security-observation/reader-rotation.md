@@ -16,7 +16,7 @@ Use kepler-reader or endeavour-reader for a 30-day reader and harbor-discovery,
 harbor-kepler or harbor-endeavour for a 90-day reader.
 
 The writer checks the stored credential against the issuer. It accepts a
-positive lifetime remaining up to ten days, with the expected TTL and
+remaining lifetime over 24 hours and at most ten days, with the expected TTL and
 unlimited uses. It refuses expired credentials and does not use aggregate
 expiry as evidence. It records an exclusive hold before issuance, verifies
 the replacement and checks that only the selected encrypted field and SOPS
@@ -36,7 +36,7 @@ Publish just the encrypted candidate for review. Verify the reviewed
 generation before switching. Force fresh authentication by both Erik clients
 or verify an authenticated image pull for each Harbor consumer. Challenger
 still consumes Endeavour's reader. Verify both until an independently enrolled
-Challenger identity has passed its own pull test. Keep the old generation
+Challenger identity has passed its own pull test. Recheck the old deadline at activation. If a full day of overlap cannot be assured, stop for supervised recovery. Keep the old generation
 through 24 hours of observed health. On failure stop and roll back only to a
 confirmed valid, uncompromised credential. Retire only the verified previous
 accessor with separate approval, or track natural expiry. Only then archive

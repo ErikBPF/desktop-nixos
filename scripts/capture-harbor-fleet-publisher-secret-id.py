@@ -115,13 +115,21 @@ def prepare(alias, old, request, save, directory):
         return dt.datetime.fromisoformat(data["expiration_time"])
 
     deadline = expiry(old)
-    now = dt.datetime.now(dt.timezone.utc)
-    if not now < deadline <= now + dt.timedelta(days=10):
-        raise ValueError("Outside overlap window")
+
+    def require_overlap():
+        remaining = deadline - dt.datetime.now(dt.timezone.utc)
+        if not dt.timedelta(days=1) < remaining <= dt.timedelta(days=10):
+            raise ValueError("Outside overlap window")
+
+    require_overlap()
     reserve(alias, directory)
+    require_overlap()
     replacement = literal(request("/secret-id", {})["data"]["secret_id"])
-    if replacement == old or expiry(replacement) <= now + dt.timedelta(days=10):
+    if replacement == old or expiry(replacement) <= dt.datetime.now(
+        dt.timezone.utc
+    ) + dt.timedelta(days=10):
         raise ValueError("Unexpected replacement")
+    require_overlap()
     save(replacement)
 
 
