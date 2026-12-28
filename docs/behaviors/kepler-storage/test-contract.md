@@ -17,4 +17,4 @@ Check the mount dependency for all three servers, failed preparation on the
 wrong disk and valid measurements despite historical SMART warnings.
 The GitOps consumer owns platform/monitoring/files/alerting/storage-rules.yaml
 and its adjacent feature. Its monitoring contract evaluates the exact expressions
-with promtool. Deliver the host metrics before enabling the dependent alerts.
+with promtool. Expect a missing-collector alert until the separately authorized host rollout delivers metrics.

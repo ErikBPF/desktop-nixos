@@ -40,7 +40,7 @@ Promtool exercises the Grafana expressions against healthy, stale, absent,
 misdirected and frozen inputs, both latency limits and repeated elections.
 The alert defaults allow three hours beyond the twelve-hour snapshot interval.
 WAL and backend p99 warnings use 10 and 25 ms for ten minutes. Two leader
-changes within fifteen minutes trigger a warning after two minutes.
+changes within fifteen minutes trigger a warning without a pending delay.
 
 ## Independent review and limits
 
@@ -62,7 +62,8 @@ Keep running members up while restoring storage. Do not restart all guests
 together. Use a reviewed host rollout that reopens one member’s share
 at a time. Confirm quorum, backing and a new snapshot on the intended
 dataset before proceeding.
-Verify Alloy ingestion before enabling the Grafana rules. Existing shares
+The approved GitOps merge enables alerts ahead of host deployment. Expect
+a missing-collector alert until Alloy ingests all three members. Existing shares
 retain their original roots until reopened. On regression stop the rollout,
 restore the last working configuration through the owner workflow and
 verify the actual share roots again. Retain the encrypted copies.
@@ -77,3 +78,7 @@ runner in the same private namespace. The replacement test verifies the
 original receives the write and the substitute stays empty. Both the host
 unit and matching guest runner must be updated together. Existing guests
 still need a supervised rollout.
+
+The follow-up collector test replaced the share after identity comparison.
+The original probe returned timestamp 456 from the replacement. Opening the
+export once and scanning via its descriptor returned the original 123.

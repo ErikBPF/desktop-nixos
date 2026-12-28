@@ -58,19 +58,26 @@ def snapshot(share, roots):
         return 0, 0
     for root in roots:
         try:
-            if not root.samefile(share):
-                continue
-            latest = 0
-            prefix = f"etcd-snapshot-{share.name}-"
-            for path in share.glob(prefix + "*"):
-                # K3s names scheduled snapshots by creation time. Copies change mtime.
-                stamp = path.name[len(prefix):]
-                if not stamp.isdecimal() or int(stamp) > time.time():
+            fd = os.open(root, os.O_DIRECTORY)
+            try:
+                if not os.path.samestat(os.fstat(fd), share.stat()):
                     continue
-                info = path.lstat()
-                if stat.S_ISREG(info.st_mode) and info.st_size:
-                    latest = max(latest, int(stamp))
-            return 1, latest
+                latest = 0
+                prefix = f"etcd-snapshot-{share.name}-"
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        if not entry.name.startswith(prefix):
+                            continue
+                        # Copies change mtime. K3s embeds creation time in scheduled names.
+                        stamp = entry.name[len(prefix):]
+                        if not stamp.isdecimal() or int(stamp) > time.time():
+                            continue
+                        info = entry.stat(follow_symlinks=False)
+                        if stat.S_ISREG(info.st_mode) and info.st_size:
+                            latest = max(latest, int(stamp))
+                return 1, latest
+            finally:
+                os.close(fd)
         except FileNotFoundError:
             continue
     return 0, 0

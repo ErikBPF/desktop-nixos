@@ -62,3 +62,24 @@ def test_only_expected_mount(storage, tmp_path):
     assert not ready(tmp_path, [])
     assert not ready(tmp_path, [row.replace("bulk-pool", "fast-pool")])
     assert not ready(tmp_path, [row.replace(" / ", " /subdir ")])
+
+
+def test_replaced_share_cannot_refresh_export(storage, tmp_path, monkeypatch):
+    base = tmp_path / "snapshots"
+    share = base / "cp-1"
+    share.mkdir(parents=True)
+    (share / "etcd-snapshot-cp-1-123").write_bytes(b"old")
+    root = Path(f"/proc/{os.getpid()}/root") / share.relative_to("/")
+    original_stat = Path.stat
+
+    def replace_after_stat(path, *args, **kwargs):
+        info = original_stat(path, *args, **kwargs)
+        if path == share and kwargs.get("follow_symlinks", True):
+            base.rename(tmp_path / "original")
+            share.mkdir(parents=True)
+            (share / "etcd-snapshot-cp-1-456").write_bytes(b"new")
+        return info
+
+    monkeypatch.setattr(Path, "stat", replace_after_stat)
+    assert storage["snapshot"](share, [root]) == (1, 123)
+    assert (tmp_path / "original").exists()
