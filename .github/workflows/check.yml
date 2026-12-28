@@ -245,6 +245,9 @@ jobs:
       - name: Reader rotation overlap and replay
         run: nix develop -c python tests/reader-rotation.py
 
+      - name: Authentik operator overlap (offline)
+        run: nix develop -c "$PYTEST_PYTHON" -m pytest -q tests/harbor-iam-preflight/test_authentik_overlap.py
+
       - name: Harbor publisher bootstrap contract
         run: nix develop -c python -m unittest discover -s tests/harbor-publisher-bootstrap -p 'test_*.py'
 

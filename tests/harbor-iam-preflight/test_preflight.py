@@ -290,18 +290,17 @@ def test_authentik_iac_token_rotation_is_service_scoped_and_direct_to_sops():
 
     assert 'action == "rotate-iac"' in model
     assert 'username="svc-homelab-iac-authentik-config-manager"' in model
-    assert 'identifier="svc-homelab-iac-authentik-config-manager-api-token"' in model
+    assert 'primary = "svc-homelab-iac-authentik-config-manager-api-token"' in model
     assert "default_token_key()" in model
-    assert '"expiring": True' in model
-    assert '"expires": now() + timedelta(days=90)' in model
+    assert "expiring=True" in model
+    assert "expires=now() + timedelta(days=90)" in model
     assert 'service_account.type not in ("service_account", "internal_service_account")' in model
     assert "service_account.is_superuser" in model
     assert "kubectl --context homelab" in helper
     assert "AUTHENTIK_TOKEN_ACTION=rotate-iac" in helper
-    assert "sops --decrypt" in helper
-    assert "sops --encrypt" in helper
-    assert ".authentik_iac_token = load_str" in helper
-    assert 'install -m 0600 "$tmp/encrypted.yaml" "$sops_file"' in helper
+    assert "sops set --value-stdin" in helper
+    assert "sops --decrypt --extract" in helper
+    assert "plain.yaml" not in helper
     assert 'echo "$token"' not in helper
 
 
