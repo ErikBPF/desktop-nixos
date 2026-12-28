@@ -89,3 +89,13 @@ Feature: Deterministic recognition of repeated Grafana alert episodes
     And terminal and kanban remain disabled
     And the alert-dedupe plugin is enabled and mounted read-only
     And the plugin imports no network or subprocess module
+
+  Scenario: Hermes routes a recovery through its registered Discord adapter
+    Given a firing episode with an unlocked open thread in the incident channel
+    When the same episode resolves
+    Then the registered adapter returns the original thread
+
+  Scenario: Authentik escalates without splitting the incident
+    Given a live offsite age warning for Kepler
+    When the recovery point crosses the critical threshold
+    Then both rules use the same open thread and keep separate states

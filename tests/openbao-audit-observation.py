@@ -37,14 +37,14 @@ with tempfile.TemporaryDirectory() as tmp:
     fake.write_text('#!/bin/sh\nshift\nexec "$@"\n')
     fake.chmod(0o700)
 
-    def observe(success=True):
+    def observe(success=True, **env):
         result = subprocess.run(
             ["bash", "-s"],
             check=False,
             input=local,
             text=True,
             capture_output=True,
-            env={"PATH": tmp + ":" + os.environ["PATH"]},
+            env={**env, "PATH": tmp + ":" + os.environ["PATH"]},
         )
         assert "private" not in result.stderr + result.stdout
         assert (result.returncode == 0) == success, result.stderr
@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     old.chmod(0o600)
     audit.chmod(0o600)
+    assert observe(AUDIT_WINDOW_END=str(int(now.timestamp()) - 30))["responses"] == 0
     counts = observe()
     assert abs(counts.pop("window_end_seconds") - now.timestamp()) < 60
     quiet = {

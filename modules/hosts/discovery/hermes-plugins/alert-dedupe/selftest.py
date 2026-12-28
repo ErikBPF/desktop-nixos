@@ -200,10 +200,11 @@ def _adapter_classes():
 
 def with_fake_adapter(fn):
     adapter, client = _adapter_classes()
-    fake = types.ModuleType("plugins.platforms.discord.adapter")
-    fake.DiscordAdapter = adapter
-    names = ("plugins", "plugins.platforms", "plugins.platforms.discord",
-             "plugins.platforms.discord.adapter")
+    fake = types.ModuleType("gateway.platform_registry")
+    fake.platform_registry = types.SimpleNamespace(
+        create_adapter=lambda name, config: adapter(config) if name == "discord" else None
+    )
+    names = ("gateway", "gateway.platform_registry")
     saved = {name: sys.modules.get(name) for name in names}
     for name in names[:-1]:
         mod = types.ModuleType(name)
@@ -224,13 +225,16 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         first = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         assert len(Adapter.created) == 1, Adapter.created
         ledger = mod.Ledger.load()
         ledger.commit(mod.classify(FIRING, ledger, thread_id=first.id), thread_id=first.id)
 
         repeat = asyncio.run(adapter._auto_create_thread(_FakeMessage(REPEAT)))
+        recovery = asyncio.run(adapter._auto_create_thread(_FakeMessage(RESOLVED)))
+        assert recovery.id == first.id, "recovery split from firing"
         assert repeat.id == first.id, (repeat.id, first.id)
         assert len(Adapter.created) == 1, Adapter.created
 
@@ -241,11 +245,25 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
     with_fake_adapter(lambda adapter, client: with_ledger(lambda: run(adapter, client)))
 
 
+def test_authentik_escalation_keeps_independent_states():
+    def run():
+        mod = load_plugin()
+        ledger = mod.Ledger.load()
+        warning = FIRING.replace("host-systemd-unit-failed", "authentik-offsite-aging")
+        breach = warning.replace("authentik-offsite-aging", "authentik-offsite-rpo-breached")
+        ledger.commit(mod.classify(warning, ledger), thread_id="111")
+        assert mod.repeat_thread(breach, ledger) == "111"
+        assert mod.classify(breach, ledger).kind == "new"
+        assert mod.repeat_thread(breach.replace("**orion**", "**other**"), ledger) is None
+    with_ledger(run)
+
+
 def test_archived_thread_is_not_reused():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         first = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         ledger = mod.Ledger.load()
         ledger.commit(mod.classify(FIRING, ledger, thread_id=first.id), thread_id=first.id)
@@ -261,7 +279,8 @@ def test_delayed_repeat_uses_matched_episode_thread():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         older = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         ledger = mod.Ledger.load()
         ledger.commit(mod.classify(FIRING, ledger, thread_id=older.id), thread_id=older.id)
