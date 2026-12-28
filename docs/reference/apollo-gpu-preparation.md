@@ -239,3 +239,36 @@ establish a general speed change or code quality. PQNLD selected the
 same class and the exact token ID order was preserved. Log probabilities
 changed, so check calibration before relying on prior score thresholds.
 For rollback, deploy the previous 467d658e profile with its retained artifacts.
+
+### Coding prompt follow-up, 2026-12-28
+
+With v0.11.0 and the same 150 W limit per GPU, the original 256-token
+LRU prompt repeated at 293.4, 297.8 and 297.5 decode tokens/s. All three
+replies stopped at the token limit with identical incomplete code.
+That probe measures throughput only.
+
+For a completion check, run three Python tasks sequentially in each of
+four rounds (A, B, B, A). Use temperature zero, reasoning off and a
+2,048-token cap. Ask for interval merging, a topological sort and lazy
+batching, each with tests. B adds this instruction to each request.
+
+> Return one compact Python code block including assert tests. No explanation, docstrings or test framework.
+
+| Six requests per variant | A | B |
+| --- | ---: | ---: |
+| Total wall time | 27.59 s | 8.18 s |
+| Generated tokens | 8,748 | 2,602 |
+| Median decode tokens/s | 322.35 | 351.20 |
+| Functions passing independent checks | 6 | 6 |
+
+All replies finished naturally. The checks ran the extracted functions
+in isolated Python containers and covered input preservation, overlapping
+endpoints, cycles, isolated nodes, lazy consumption and invalid sizes.
+They did not grade the generated test suites. Most of the time saved
+came from shorter answers. The compact format omits explanation and
+does not suit every client.
+
+Keep DFlash2 at the eight-token maximum. Across both variants the engine
+accepted 684 of 1,099 seventh-position drafts. The installed pack has no
+DMTP section. No alternate engine width was timed, so this does not
+establish an optimal width.
