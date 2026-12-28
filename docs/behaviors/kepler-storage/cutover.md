@@ -64,3 +64,7 @@ the higher count. This is a manual step for new names through w-9 (the
 single-digit MAC suffix limit). Never use it for recovery. Existing guest
 directories, including those missing an image, must be investigated.
 The missing provisioning assertion failed before adding this path.
+The failed-format case exposed a directory left behind on retry.
+Provisioning now stages the new disk privately, cleans up a failed format
+and publishes only on success. The retry test passed, as did a real
+ext4 format on disposable tmpfs with the mount identity simulated.

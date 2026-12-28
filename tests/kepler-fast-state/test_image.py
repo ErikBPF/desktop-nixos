@@ -36,7 +36,7 @@ blkid() { echo ext4; }
     assert not accepted()
 
 
-def test_provision_only_a_new_worker(tmp_path):
+def test_provision_only_a_new_worker(tmp_path, monkeypatch):
     source = Path(__file__).parents[2] / "scripts/kepler-new-worker.sh"
     assert source.is_file()
     command = source.read_text().replace("/fast/microvms", str(tmp_path))
@@ -44,7 +44,7 @@ def test_provision_only_a_new_worker(tmp_path):
 findmnt() { echo fast-pool/kepler-vms16; }
 zfs() { echo 16384; }
 sudo() { shift 2; "$@"; }
-mkfs.ext4() { echo formatted >> "$1"; }
+mkfs.ext4() { test -z "$FAIL_FORMAT" || return 1; echo formatted >> "$1"; }
 export -f mkfs.ext4
 """
     def prepare(name):
@@ -52,6 +52,10 @@ export -f mkfs.ext4
 
     for name in ("cp-1", "w-3", "w-4/../w-1"):
         assert prepare(name) != 0
+    monkeypatch.setenv("FAIL_FORMAT", "yes")
+    assert prepare("w-4") != 0
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setenv("FAIL_FORMAT", "")
     assert prepare("w-4") == 0
     image = tmp_path / "w-4/root.img"
     assert image.stat().st_size == (128 << 30) + len("formatted\n")
