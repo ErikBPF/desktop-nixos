@@ -43,3 +43,12 @@ The added WAL assertion failed before the guard changed. Validate with
 the storage, bootstrap maintenance and reproduction Nix evaluations,
 the private mount namespace share check and Kepler pytest suites.
 Live recovery, boot and write volume require separate observations.
+
+Review of the first build identified a dependency across otherwise
+independent images. The per-instance dependency assertion failed on the
+shared gate and passed after isolating each check. In a private mount
+namespace the built cp-1 check accepted its migrated disk while w-3 was
+absent and rejected the original mount and a foreign image. The w-3
+check rejected the absent image. The load balancer contract now checks
+the one API target at both tested worker counts. All 32 focused tests
+and the new host build passed.

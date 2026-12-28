@@ -624,25 +624,6 @@ in {
       };
       systemd.services =
         {
-          kepler-vm-storage = {
-            description = "Verify the dedicated VM dataset and migrated images";
-            unitConfig.RequiresMountsFor = "/fast/microvms";
-            serviceConfig.Type = "oneshot";
-            path = [pkgs.util-linux config.boot.zfs.package];
-            script = ''
-              set -eu
-              test "$(findmnt -nro SOURCE -M /fast/microvms)" = fast-pool/kepler-vms16
-              test "$(zfs get -Hp -o value recordsize fast-pool/kepler-vms16)" = 16384
-              for spec in ${lib.concatMapStringsSep " " (name: "${name}:${toString ((nodeSpec name).disk * 1048576)}") allNames}; do
-                vm=''${spec%:*}
-                image=/fast/microvms/$vm/root.img
-                test -f "$image" && test ! -L "$image" || exit 1
-                test "$(findmnt -nro SOURCE -T "$image")" = fast-pool/kepler-vms16
-                test "$(stat -c %s "$image")" -eq "''${spec#*:}"
-                test "$(blkid -p -s TYPE -o value "$image")" = ext4
-              done
-            '';
-          };
           wazuh-syslog = {
             description = "Forward UniFi syslog to the ready Wazuh worker";
             wantedBy = ["multi-user.target"];
@@ -723,8 +704,8 @@ in {
 
           # Do not start guests until their persistent ZFS state is mounted.
           "microvm@" = {
-            requires = ["kepler-vm-storage.service"];
-            after = ["kepler-vm-storage.service"];
+            requires = ["kepler-vm-storage@%i.service"];
+            after = ["kepler-vm-storage@%i.service"];
             unitConfig.RequiresMountsFor = "/fast/microvms";
           };
           "microvm-set-booted@" = {
@@ -749,9 +730,26 @@ in {
             };
           })
         // lib.genAttrs' allNames (name:
+          lib.nameValuePair "kepler-vm-storage@${name}" {
+            description = "Verify the dedicated VM dataset and ${name} image";
+            unitConfig.RequiresMountsFor = "/fast/microvms";
+            serviceConfig.Type = "oneshot";
+            path = [pkgs.util-linux config.boot.zfs.package];
+            script = ''
+              set -eu
+              test "$(findmnt -nro SOURCE -M /fast/microvms)" = fast-pool/kepler-vms16
+              test "$(zfs get -Hp -o value recordsize fast-pool/kepler-vms16)" = 16384
+              image=/fast/microvms/${name}/root.img
+              test -f "$image" && test ! -L "$image" || exit 1
+              test "$(findmnt -nro SOURCE -T "$image")" = fast-pool/kepler-vms16
+              test "$(stat -c %s "$image")" -eq ${toString ((nodeSpec name).disk * 1048576)}
+              test "$(blkid -p -s TYPE -o value "$image")" = ext4
+            '';
+          })
+        // lib.genAttrs' allNames (name:
           lib.nameValuePair "install-microvm-${name}" {
-            requires = ["kepler-vm-storage.service"];
-            after = ["kepler-vm-storage.service"];
+            requires = ["kepler-vm-storage@${name}.service"];
+            after = ["kepler-vm-storage@${name}.service"];
             unitConfig.RequiresMountsFor = "/fast/microvms";
           })
         # Order worker startup after the server VM.

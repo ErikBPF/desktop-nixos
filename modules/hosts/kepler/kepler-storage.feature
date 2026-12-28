@@ -37,3 +37,8 @@ Feature: Kepler control plane storage
     Given a missing or incorrect VM dataset or a missing root image
     When the host starts a guest
     Then startup fails before creating an empty replacement
+
+  Scenario: Isolate a missing worker image
+    Given the VM dataset and cp-1 image are valid but w-3 has no image
+    When Kepler starts the cluster
+    Then w-3 fails its storage check and cp-1 can still start
