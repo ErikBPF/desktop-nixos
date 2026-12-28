@@ -1,6 +1,6 @@
 # Prepare reader rotation on the trusted writer
 
-This is a supervised first step. Keep the fleet SOPS key off unattended
+Rotation is supervised. Keep the fleet SOPS key off unattended
 workers. Keep PR publication independent of the readers being repaired.
 Obtain explicit authority for each issuance and separate approval for
 retirement. Use one trusted controller account with a persistent private
@@ -13,7 +13,7 @@ arguments or a shell history. The operator must verify the scoped policy
 allows only reading the exact RoleID, looking up SecretIDs and issuing an
 additional SecretID for this role. The helper does not inspect token policy.
 Use kepler-reader or endeavour-reader for a 30-day reader and harbor-discovery,
-harbor-kepler, harbor-endeavour or harbor-challenger for a 90-day reader.
+harbor-kepler, harbor-endeavour or harbor-challenger for Harbor readers. Their configured TTL is 90 days, but the observed validity was 32 days. Use the actual expiration timestamp.
 
 The writer checks the stored credential against the issuer. It accepts a
 remaining lifetime over 24 hours and at most ten days, with the expected TTL and
@@ -21,6 +21,29 @@ unlimited uses. It refuses expired credentials and does not use aggregate
 expiry as evidence. It records an exclusive hold before issuance, verifies
 the replacement and checks that only the selected encrypted field and SOPS
 metadata changed. An unsuccessful command is never an instruction to retry.
+
+## Prepare and publish after approval
+
+The [Discovery observer](approle-expiry.md) checks every six hours, including
+weekends. The 14-day warning starts review. At ten days check the installed
+generation. A warning about an older unused ID does not authorize issuance.
+The observer cannot write credentials. Do not put this writer on a timer.
+
+Use a dedicated clean checkout at published main with independent GitHub
+push and pull-request permissions. Pipe the same scoped issuer token to
+`just --no-dotenv publish-reader-rotation <alias>` **instead of** the
+prepare-only command. Type the exact reader alias on the controlling terminal
+to confirm one issuance and publication. This operation supports the six
+readers above. It does not run the legacy publisher or recovery paths.
+
+The command calls the existing writer once. It checks the resulting encrypted
+diff byte by byte, creates a branch from the approved revision, uploads the
+encrypted file and opens a PR. The local checkout retains the candidate.
+On any failure, inspect the hold and the branch named
+`rotate/<alias>-<first 12 characters of main SHA>`. If an ID was issued,
+finish publication of the saved candidate without issuing again.
+Neither publication nor CI merges, deploys or retires credentials.
+Run `python3 -B tests/reader-rotation-pr.py` for the supervised handoff.
 
 ## Recovery and retirement
 

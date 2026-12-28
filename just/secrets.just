@@ -495,3 +495,8 @@ escrow-secrets:
 prepare-reader-rotation reader:
     #!/usr/bin/env bash
     exec python3 scripts/capture-harbor-fleet-publisher-secret-id.py --prepare "$1" --exclusive-secret-store
+
+# Pipe one exact-role issuer token on stdin. Confirm the reader on the controlling terminal.
+[positional-arguments]
+publish-reader-rotation reader:
+    @python3 -B scripts/reader-rotation-pr.py "$1"
