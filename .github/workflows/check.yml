@@ -150,6 +150,13 @@ jobs:
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
+          # Codeberg Git can return 504 while its archive serves the same pinned tree.
+          lint=$(nix eval --json .#nixosConfigurations.endeavour.pkgs.vimPlugins.nvim-lint.src \
+            --apply 's: { inherit (s) name rev outputHash; }')
+          nix store prefetch-file --unpack --name "$(jq -er .name <<<"$lint")" \
+            --expected-hash "$(jq -er .outputHash <<<"$lint")" \
+            "https://codeberg.org/mfussenegger/nvim-lint/archive/$(jq -er .rev <<<"$lint").tar.gz" \
+            || echo "Archive unavailable, using the normal Nix fetcher"
           package=$(nix build --no-link --print-out-paths "$NVIM_DRV^out")
           PATH="$package/bin:$PATH" python3 tests/nvim-sessions/test_sessions.py
       - name: Tmux resume picker and Kepler persistence (+ build)
