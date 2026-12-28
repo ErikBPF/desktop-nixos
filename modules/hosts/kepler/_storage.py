@@ -1,0 +1,141 @@
+"""Prepare Kepler's snapshot shares and report what virtiofsd actually serves."""
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+BULK = Path("/bulk")
+BASE = BULK / "k3s-etcd-snapshots"
+
+
+def bulk_ready(mount=BULK, rows=None):
+    device = mount.stat().st_dev
+    expected = [f"{os.major(device)}:{os.minor(device)}", "/", str(mount)]
+    if rows is None:
+        rows = Path("/proc/self/mountinfo").read_text().splitlines()
+    for row in rows:
+        fields, fs = row.split(" - ", 1)
+        if fields.split()[2:5] == expected and fs.split()[:2] == ["zfs", "bulk-pool/data"]:
+            return True
+    return False
+
+
+def prepare(base, node, ready):
+    if not ready:
+        raise RuntimeError("Expected bulk-pool/data on /bulk")
+    # /bulk is user-owned. Never chmod through a replaced path or symlink.
+    fd = os.open(base.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for name in (base.name, node):
+            try:
+                os.mkdir(name, 0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            child = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or info.st_dev != base.parent.stat().st_dev:
+                raise RuntimeError("Unexpected snapshot directory owner or device")
+            os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
+
+
+def snapshot(share, roots):
+    if share.parent.is_symlink() or share.is_symlink():
+        return 0, 0
+    for root in roots:
+        try:
+            if not root.samefile(share):
+                continue
+            latest = 0
+            prefix = f"etcd-snapshot-{share.name}-"
+            for path in share.glob(prefix + "*"):
+                # K3s names scheduled snapshots by creation time. Copies change mtime.
+                stamp = path.name[len(prefix):]
+                if not stamp.isdecimal() or int(stamp) > time.time():
+                    continue
+                info = path.lstat()
+                if stat.S_ISREG(info.st_mode) and info.st_size:
+                    latest = max(latest, int(stamp))
+            return 1, latest
+        except FileNotFoundError:
+            continue
+    return 0, 0
+
+
+def share_roots(node):
+    # Each virtiofsd service contains several exporters and their sandboxed children.
+    pattern = f"system.slice/*/microvm-virtiofsd@{node}.service/cgroup.procs"
+    for group in Path("/sys/fs/cgroup").glob(pattern):
+        for pid in group.read_text().split():
+            yield Path("/proc") / pid / "root"
+
+
+def attributes(data, status):
+    # smartctl's higher bits include historical warnings on otherwise readable disks.
+    if status < 0 or status & 7:
+        raise ValueError("SMART read failed")
+    fields = {
+        (231, "SSD_Life_Left"): ("life_left_percent", 1),
+        (233, "Flash_Writes_GiB"): ("nand_written_bytes_total", 1 << 30),
+        (241, "Lifetime_Writes_GiB"): ("host_written_bytes_total", 1 << 30),
+        (244, "Average_Erase_Count"): ("average_erase_cycles", 1),
+    }
+    values = {}
+    for row in data["ata_smart_attributes"]["table"]:
+        key = (row["id"], row["name"])
+        if key in fields:
+            metric, scale = fields[key]
+            values[metric] = int(row["raw"]["value"]) * scale
+    if len(values) != len(fields) or min(values.values()) < 0 or values["life_left_percent"] > 100:
+        raise ValueError("Missing or invalid A400 attributes")
+    return values
+
+
+def collect(nodes):
+    ready = bulk_ready()
+    for node in nodes:
+        share = BASE / node
+        ok, timestamp = 0, 0
+        if ready and share.exists() and share.stat().st_dev == BULK.stat().st_dev:
+            ok, timestamp = snapshot(share, share_roots(node))
+        yield f'kepler_etcd_snapshot_backing_ok{{node="{node}"}} {ok}'
+        yield f'kepler_etcd_snapshot_timestamp_seconds{{node="{node}"}} {timestamp}'
+
+    # Only these Kingston SSDs expose the GiB and erase attributes above.
+    for disk in sorted(Path("/dev/disk/by-id").glob("ata-KINGSTON_SA400S37*")):
+        if "-part" in disk.name:
+            continue
+        label = disk.name[-8:]
+        if not label.isalnum():
+            raise ValueError("Invalid disk ID")
+        try:
+            result = subprocess.run(["smartctl", "-j", "-A", disk], capture_output=True, timeout=10)
+            values = attributes(json.loads(result.stdout), result.returncode)
+        except (OSError, subprocess.TimeoutExpired, KeyError, ValueError):
+            print(f"Cannot read Kingston SMART attributes for {label}", file=sys.stderr)
+            continue
+        for key, value in values.items():
+            yield f'kepler_ssd_{key}{{disk="{label}"}} {value}'
+    yield f"kepler_storage_collection_timestamp_seconds {int(time.time())}"
+
+
+def publish(directory, nodes):
+    content = "\n".join(collect(nodes)) + "\n"
+    with tempfile.NamedTemporaryFile(dir=directory, mode="w", delete=False) as tmp:
+        tmp.write(content)
+        os.fchmod(tmp.fileno(), 0o644)
+    os.replace(tmp.name, directory / "kepler-storage.prom")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "prepare":
+        prepare(BASE, sys.argv[2], bulk_ready())
+    else:
+        publish(Path("/var/lib/node-exporter-textfile"), sys.argv[2:])

@@ -125,6 +125,7 @@ in {
 
     # --- topology -----------------------------------------------------------
     # 3 control-plane nodes (fixed — etcd quorum). cp-1 bootstraps, cp-2/3 join.
+    storage = "${pkgs.python3}/bin/python3 ${./_storage.py}";
     cpNames = ["cp-1" "cp-2" "cp-3"];
     workerNames = map (n: "w-${toString n}") (lib.range 1 cfg.workerCount);
     allNames = cpNames ++ workerNames;
@@ -618,6 +619,13 @@ in {
         restartIfChanged = false;
       });
 
+      systemd.timers.kepler-storage = {
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnBootSec = "2min";
+          OnUnitActiveSec = "5min";
+        };
+      };
       systemd.services =
         {
           wazuh-syslog = {
@@ -630,6 +638,15 @@ in {
               DynamicUser = true;
               Restart = "on-failure";
               RestartSec = "5s";
+            };
+          };
+          kepler-storage = {
+            description = "Export Kepler snapshot placement and SSD wear";
+            path = [pkgs.smartmontools];
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${storage} collect ${lib.concatStringsSep " " cpNames}";
+              TimeoutStartSec = "90s";
             };
           };
           # Pool-import restarts propagate through mounts to every guest.
@@ -671,15 +688,9 @@ in {
             '';
           };
 
-          # Provision host-side state before any node starts: the shared join
-          # token + the per-CP etcd-snapshot share sources. `before = microvm@*`
-          # guarantees the dirs exist before virtiofsd opens them. (tmpfiles can't
-          # make these: /bulk is owned by the fleet user and tmpfiles refuses to
-          # descend a non-root parent to create root dirs — "unsafe path
-          # transition". Plain mkdir as root has no such qualm.) RFC §13.
           k3s-cluster-token = {
             restartIfChanged = false;
-            description = "Provision the k3s join token + etcd-snapshot dirs";
+            description = "Provision the k3s join token";
             wantedBy = ["multi-user.target"];
             before = map (n: "microvm@${n}.service") allNames;
             serviceConfig = {
@@ -692,10 +703,6 @@ in {
                 umask 077
                 head -c 32 /dev/urandom | base64 > ${tokenDir}/token
               fi
-
-              for d in ${lib.concatMapStringsSep " " (n: "${etcdSnapshotBase}/${n}") cpNames}; do
-                mkdir -p "$d" && chmod 700 "$d"
-              done
             '';
           };
 
@@ -707,6 +714,14 @@ in {
             unitConfig.RequiresMountsFor = "/fast/microvms";
           };
         }
+        # virtiofsd captures the underlying directory before the guest starts.
+        // lib.genAttrs' cpNames (name:
+          lib.nameValuePair "microvm-virtiofsd@${name}" {
+            overrideStrategy = "asDropin";
+            restartIfChanged = false;
+            unitConfig.RequiresMountsFor = ["/bulk"];
+            serviceConfig.ExecStartPre = ["${storage} prepare ${name}"];
+          })
         // lib.genAttrs' allNames (name:
           lib.nameValuePair "install-microvm-${name}" {
             unitConfig.RequiresMountsFor = "/fast/microvms";

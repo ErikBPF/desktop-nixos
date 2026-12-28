@@ -213,6 +213,8 @@ jobs:
           image=$("$PYTEST_PYTHON" -c 'import runpy; print(runpy.run_path("tests/wazuh-agent-canary/trust_handshake.py")["IMAGE"])')
           docker pull "$image"
           "$PYTEST_PYTHON" -m pytest -q tests/wazuh-agent-canary/trust_handshake.py tests/wazuh-agent-canary/fim_host_view.py
+      - name: Kepler snapshot mount ordering
+        run: nix eval --impure --raw --file tests/kepler-fast-state/storage.nix
       - name: Wazuh manager capture policy evaluation
         run: nix eval --impure --raw --file tests/wazuh-manager-capture/evaluate.nix
 

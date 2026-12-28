@@ -1,0 +1,68 @@
+# Kepler snapshot storage and wear monitoring
+
+**Status:** Off-host preservation verified on 2026-12-23. Deployment pending.
+
+## Outcome
+
+[Scope](behavior.md) and [verification plan](test-contract.md) cover the
+control-plane snapshot race and storage observability. On the December 22 boot,
+virtiofsd for cp-1 started at 18:56:05 BRT. The bulk mount arrived at 18:56:12.
+All three live share roots resolved to the boot filesystem. A host lookup at
+the configured path instead saw older files on ZFS.
+
+The December 23 09:00 scheduled snapshots and shared recovery material were
+encrypted before transfer to Endeavour. All three ciphertext checksums matched.
+The archives decrypted, contained matching tokens and passed separate offline
+etcdutl 3.6.14 restores at revisions 80025561, 80025546 and 80025559.
+Validation never started an etcd server. Application recovery and K3s bootstrap
+remain untested. See [recovery precautions](../../reference/kepler-etcd-member-recovery.md).
+
+## Changes and verification
+
+The [host contract](../../../modules/hosts/kepler/kepler-storage.feature)
+requires each control-plane exporter to wait for the bulk mount and verify
+the exact ZFS dataset before preparing its own private directory. Workers
+and cluster token creation remain independent of snapshot provisioning.
+The five-minute collector compares each sandbox root with its intended
+share and reads the newest nonempty scheduled snapshot's filename timestamp.
+Freshness cannot establish database integrity.
+
+The initial Nix assertion failed on missing share guards. The Python tests
+identified the absent collector, then reproduced a false fresh result after
+copying an old file. The revised checks passed. A temporary textfile from
+the live collector detected all three wrong roots and exported four SMART
+measurements for each of six Kingston A400s. The disk label uses the last
+eight characters of its persistent identifier. The Toshiba reports different
+attributes. Do not infer equivalent NAND writes from its LBA counter.
+
+On the GitOps side, the missing-rule assertion failed before implementation.
+Promtool exercises the Grafana expressions against healthy, stale, absent,
+misdirected and frozen inputs, both latency limits and repeated elections.
+The alert defaults allow three hours beyond the twelve-hour snapshot interval.
+WAL and backend p99 warnings use 10 and 25 ms for ten minutes. Two leader
+changes within fifteen minutes trigger a warning after two minutes.
+
+## Independent review and limits
+
+Review found that a copied file could reset apparent freshness. A failing
+fixture confirmed it. The collector now rejects partial names and future
+timestamps. The alert tests distinguish 15 ms WAL and backend observations
+and check pending durations. The evaluated host guard, six Python tests,
+`just check-fast` with Alejandra 5, GitOps `just test` and the coordination
+suite passed. Both latency conditions held on all three members at sampling.
+Live Grafana delivery and post-boot placement remain unverified.
+The feature files express the contracts. Nix, pytest and promtool exercise
+their cases directly without a Gherkin runner.
+
+## Rollout and recovery
+
+Before rollout, verify current encrypted recovery copies, quorum and bulk
+availability. A missing bulk dataset blocks every new control-plane share.
+Keep running members up while restoring storage. Do not restart all guests
+together. Use a reviewed host rollout that reopens one member’s share
+at a time. Confirm quorum, backing and a new snapshot on the intended
+dataset before proceeding.
+Verify Alloy ingestion before enabling the Grafana rules. Existing shares
+retain their original roots until reopened. On regression stop the rollout,
+restore the last working configuration through the owner workflow and
+verify the actual share roots again. Retain the encrypted copies.
