@@ -202,7 +202,7 @@ def with_fake_adapter(fn):
     adapter, client = _adapter_classes()
     fake = types.ModuleType("gateway.platform_registry")
     fake.platform_registry = types.SimpleNamespace(
-        get=lambda name: types.SimpleNamespace(adapter_factory=adapter) if name == "discord" else None
+        create_adapter=lambda name, config: adapter(config) if name == "discord" else None
     )
     names = ("gateway", "gateway.platform_registry")
     saved = {name: sys.modules.get(name) for name in names}
@@ -225,7 +225,8 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         first = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         assert len(Adapter.created) == 1, Adapter.created
         ledger = mod.Ledger.load()
@@ -261,7 +262,8 @@ def test_archived_thread_is_not_reused():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         first = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         ledger = mod.Ledger.load()
         ledger.commit(mod.classify(FIRING, ledger, thread_id=first.id), thread_id=first.id)
@@ -277,7 +279,8 @@ def test_delayed_repeat_uses_matched_episode_thread():
     def run(Adapter, Client):
         mod = load_plugin()
         assert mod.install_thread_reuse(), "thread reuse hook not installed"
-        adapter = Adapter(Client())
+        from gateway.platform_registry import platform_registry
+        adapter = platform_registry.create_adapter("discord", Client())
         older = asyncio.run(adapter._auto_create_thread(_FakeMessage(FIRING)))
         ledger = mod.Ledger.load()
         ledger.commit(mod.classify(FIRING, ledger, thread_id=older.id), thread_id=older.id)

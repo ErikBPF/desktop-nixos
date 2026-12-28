@@ -383,10 +383,26 @@ def install_thread_reuse() -> bool:
     try:
         from gateway.platform_registry import platform_registry
 
-        DiscordAdapter = platform_registry.get("discord").adapter_factory
+        create = platform_registry.create_adapter
     except Exception as exc:
         logger.debug("[alert-dedupe] thread reuse unavailable: %s", exc)
         return False
+    if getattr(create, "_alert_dedupe_reuse", False):
+        return False
+
+    # Resolving a deferred platform during plugin discovery deadlocks the loader.
+    def create_adapter(name: str, config: Any) -> Any:
+        adapter = create(name, config)
+        if name == "discord" and adapter is not None:
+            _patch_discord(type(adapter))
+        return adapter
+
+    create_adapter._alert_dedupe_reuse = True
+    platform_registry.create_adapter = create_adapter
+    return True
+
+
+def _patch_discord(DiscordAdapter: type) -> bool:
     original = getattr(DiscordAdapter, "_auto_create_thread", None)
     if original is None or getattr(original, "_alert_dedupe_reuse", False):
         return False
