@@ -1,11 +1,28 @@
 {config, ...}: let
   m = config.flake.modules;
+  inherit (config) username;
 in {
   # Full non-GUI development tool set for ordinary Kepler. Endeavour is the
   # thin client; commands and editors run here. The recovery host keeps the
   # smaller shared kepler-development module for containment.
-  flake.modules.nixos.kepler-devtools = _: {
+  flake.modules.nixos.kepler-devtools = {
+    config,
+    pkgs,
+    ...
+  }: let
+    uid = toString config.users.users.${username}.uid;
+  in {
     imports = [m.nixos.profile-erik];
+
+    # Wait for the optional mount before OpenCode checks its directories.
+    # A generated overrides.conf would shadow the user@ template's OOM settings.
+    systemd.packages = [
+      (pkgs.writeTextDir "lib/systemd/system/user@${uid}.service.d/opencode.conf" ''
+        [Unit]
+        Wants=fast.mount
+        After=fast.mount
+      '')
+    ];
   };
 
   flake.modules.home.kepler-devtools = {

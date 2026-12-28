@@ -59,6 +59,15 @@ class ErikProfile(unittest.TestCase):
               kepler.sops = hosts.kepler.config.home-manager.users.erik.sops;
               kepler.files = builtins.attrNames hosts.kepler.config.home-manager.users.erik.home.file;
               kepler.packages = map (p: p.name or "") hosts.kepler.config.home-manager.users.erik.home.packages;
+              kepler.manager = let
+                c = hosts.kepler.config;
+                unit = "user@${toString c.users.users.erik.uid}.service";
+              in {
+                inherit unit;
+                generated = builtins.hasAttr unit c.systemd.units;
+                dropins = map (p: p.drvPath)
+                  (builtins.filter (p: p.name == "opencode.conf") c.systemd.packages);
+              };
               kepler.backends = builtins.mapAttrs (_: unit: {
                 inherit (unit.Service) Environment;
                 pre = unit.Service.ExecStartPre or [];
@@ -133,6 +142,20 @@ class ErikProfile(unittest.TestCase):
             }
             self.assertFalse(missing, f"{host} missing {sorted(missing)}")
 
+    def test_kepler_waits_for_fast_before_starting_user_services(self):
+        manager = self.config["kepler"]["manager"]
+        self.assertFalse(manager["generated"], "instance overrides can shadow the user@ template")
+        self.assertEqual(len(manager["dropins"]), 1)
+        # Building the entire unit tree would also build every Home Manager package.
+        package = subprocess.check_output([
+            "nix", "build", "--no-link", "--print-out-paths", manager["dropins"][0] + "^out",
+        ], cwd=ROOT, text=True).strip()
+        directory = Path(package) / "lib/systemd/system" / (manager["unit"] + ".d")
+        self.assertFalse((directory / "overrides.conf").exists(), "would shadow user@.service.d/overrides.conf")
+        lines = (directory / "opencode.conf").read_text().splitlines()
+        self.assertIn("After=fast.mount", lines)
+        self.assertIn("Wants=fast.mount", lines)
+        self.assertNotIn("Requires=fast.mount", lines)
 
     def test_kepler_opencode_uses_fast_pool_directly(self):
         for project in ("homelab", "dataplatform"):
