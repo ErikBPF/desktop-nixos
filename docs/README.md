@@ -15,6 +15,8 @@ line. This index names purpose only, so the two cannot drift apart.
 
 ## Operational references
 
+[Kepler snapshot storage and wear monitoring](behaviors/kepler-storage/one-pager.md)
+
 [K3s bootstrap recovery reproduction](behaviors/k3s-bootstrap-reproduction/one-pager.md)
 records exact-version disposable evidence and rejected recovery assumptions.
 

@@ -150,6 +150,13 @@ jobs:
       - name: Neovim opener and session recovery (+ build)
         run: |
           python3 tests/nvim-opener/test_opener.py
+          # Codeberg Git can return 504 while its archive serves the same pinned tree.
+          lint=$(nix eval --json .#nixosConfigurations.endeavour.pkgs.vimPlugins.nvim-lint.src \
+            --apply 's: { inherit (s) name rev outputHash; }')
+          nix store prefetch-file --unpack --name "$(jq -er .name <<<"$lint")" \
+            --expected-hash "$(jq -er .outputHash <<<"$lint")" \
+            "https://codeberg.org/mfussenegger/nvim-lint/archive/$(jq -er .rev <<<"$lint").tar.gz" \
+            || echo "Archive unavailable, using the normal Nix fetcher"
           package=$(nix build --no-link --print-out-paths "$NVIM_DRV^out")
           PATH="$package/bin:$PATH" python3 tests/nvim-sessions/test_sessions.py
       - name: Tmux resume picker and Kepler persistence (+ build)
@@ -213,6 +220,10 @@ jobs:
           image=$("$PYTEST_PYTHON" -c 'import runpy; print(runpy.run_path("tests/wazuh-agent-canary/trust_handshake.py")["IMAGE"])')
           docker pull "$image"
           "$PYTEST_PYTHON" -m pytest -q tests/wazuh-agent-canary/trust_handshake.py tests/wazuh-agent-canary/fim_host_view.py
+      - name: Kepler snapshot mount ordering
+        run: |
+          nix eval --impure --raw --file tests/kepler-fast-state/storage.nix
+          sudo unshare --mount --propagation private python3 tests/kepler-fast-state/share.py
       - name: Wazuh manager capture policy evaluation
         run: nix eval --impure --raw --file tests/wazuh-manager-capture/evaluate.nix
 
