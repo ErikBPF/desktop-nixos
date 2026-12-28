@@ -37,7 +37,8 @@ def kepler():
 
 
 def test_kepler_closes_retired_buzz_port(kepler):
-    assert {9187, 8085, 8087} <= set(kepler["ports"])
+    assert 9187 in kepler["ports"]
+    assert not {8085, 8087, 8088, 9000, 9001, 11560} & set(kepler["ports"])
     assert "wt0" not in kepler["interfaces"]
     assert 3000 not in kepler["ports"]
 

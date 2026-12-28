@@ -7,7 +7,8 @@ _: {
         "monitoring" # prometheus-podman-exporter
         "sync" # restic backup
         # hermes-agent relocated to Discovery 2026-05-23 (always-on host)
-        # voice retired 2026-11-28 — ASR stays on Kepler, no Orion ASR server.
+        "qwen4b-gpu"
+        "retrieval-vulkan"
       ];
     };
   };

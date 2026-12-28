@@ -78,7 +78,6 @@
           1514 # Wazuh agent events
           1515 # Wazuh agent enrollment
           8765 # reserved for the docs-search MCP; no server runs here yet
-          9000 # faster-whisper OpenAI API (LiteLLM on discovery)
         ];
         interfaces.${uplink}.allowedUDPPorts = [5514]; # UniFi SIEM syslog
         allowedUDPPorts = [
@@ -100,9 +99,8 @@
       };
     };
 
-    # Postgres exporter and local-only inference backends. Tailnet ACLs
-    # still restrict which peers may initiate each connection.
-    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [9187 8085 8087 8088 9000 9001 11560];
+    # Inference moved to Orion. Only the PostgreSQL exporter remains here.
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [9187];
 
     # Tailscale client — no subnet routing needed (not the gateway host)
     services.tailscale = {

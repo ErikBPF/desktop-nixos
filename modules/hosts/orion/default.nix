@@ -43,6 +43,9 @@ in {
       m.nixos.kepler-nfs
       m.nixos.orchestration
       m.nixos.orion-compose
+      m.nixos.orion-parakeet
+      m.nixos.orion-whisper
+      m.nixos.orion-pqnld
       m.nixos.power-desktop
       m.nixos.lact
       m.nixos.orion-lact
