@@ -47,3 +47,9 @@ Feature: Kepler control plane storage
     Given a guest directory is a symlink or its image has another hard link
     When the host checks that guest
     Then startup fails before two guests can write the same disk
+
+  Scenario: Explicitly prepare a new worker before scaling
+    Given a new worker name from w-4 through w-9 with no guest directory
+    When the operator provisions its disk on the verified VM dataset
+    Then the operator gets a fresh 128 GiB ext4 disk
+    And provisioning rejects an existing directory even when its disk is missing

@@ -131,7 +131,7 @@ in {
     cpIndex = name: lib.toInt (lib.removePrefix "cp-" name); # 1..3
     workerIndex = name: lib.toInt (lib.removePrefix "w-" name); # 1..N
 
-    # Per-node spec, derived from the name so scaling = bump workerCount.
+    # Per-node spec, derived from the name with new disks provisioned before scaling.
     nodeSpec = name:
       if lib.hasPrefix "cp-" name
       then let
@@ -494,7 +494,7 @@ in {
       workerCount = lib.mkOption {
         type = lib.types.int;
         default = 2;
-        description = "Number of worker (agent) microvm nodes. Scale: bump + switch.";
+        description = "Number of worker (agent) microvm nodes. Before raising the count, run scripts/kepler-new-worker.sh for each new guest.";
       };
       workerMem = lib.mkOption {
         type = lib.types.int;

@@ -34,3 +34,28 @@ blkid() { echo ext4; }
     worker.mkdir()
     image.hardlink_to(peer / "root.img")
     assert not accepted()
+
+
+def test_provision_only_a_new_worker(tmp_path):
+    source = Path(__file__).parents[2] / "scripts/kepler-new-worker.sh"
+    assert source.is_file()
+    command = source.read_text().replace("/fast/microvms", str(tmp_path))
+    probes = """
+findmnt() { echo fast-pool/kepler-vms16; }
+zfs() { echo 16384; }
+sudo() { shift 2; "$@"; }
+mkfs.ext4() { echo formatted >> "$1"; }
+export -f mkfs.ext4
+"""
+    def prepare(name):
+        return subprocess.run(["bash", "-c", probes + command, "test", name]).returncode
+
+    for name in ("cp-1", "w-3", "w-4/../w-1"):
+        assert prepare(name) != 0
+    assert prepare("w-4") == 0
+    image = tmp_path / "w-4/root.img"
+    assert image.stat().st_size == (128 << 30) + len("formatted\n")
+    assert prepare("w-4") != 0
+    image.unlink()
+    assert prepare("w-4") != 0
+    assert not image.exists()

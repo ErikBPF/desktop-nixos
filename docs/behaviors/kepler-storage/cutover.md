@@ -57,3 +57,10 @@ A second review identified symlinked guest directories and hard-linked
 images as ways two VMs could open one writable file. The evaluated guard
 accepted each case before its corresponding repair. Both are now rejected.
 The rebuilt system and all 33 focused tests passed.
+
+For future expansion only, authorize a new worker and run
+`sudo bash scripts/kepler-new-worker.sh w-4` on Kepler before deploying
+the higher count. This is a manual step for new names through w-9 (the
+single-digit MAC suffix limit). Never use it for recovery. Existing guest
+directories, including those missing an image, must be investigated.
+The missing provisioning assertion failed before adding this path.
