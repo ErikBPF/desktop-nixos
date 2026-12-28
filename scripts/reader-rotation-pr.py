@@ -67,7 +67,11 @@ def rotate(alias, store, revision, confirm, issue, api):
     field = READERS[alias][1] + "_secret_id"
     if not confirm(alias) or api("git/ref/heads/main")["object"]["sha"] != revision:
         raise ValueError
-    if store.read_bytes() != original:
+    branch = f"rotate/{alias}-{revision[:12]}"
+    if api("git/matching-refs/heads/" + branch):
+        raise ValueError
+    remote = api(f"contents/{STORE}?ref={revision}")
+    if base64.b64decode(remote["content"]) != original or store.read_bytes() != original:
         raise ValueError
 
     # The writer reserves a durable hold. Do not retry it on publication errors.
@@ -77,11 +81,9 @@ def rotate(alias, store, revision, confirm, issue, api):
 
     if api("git/ref/heads/main")["object"]["sha"] != revision:
         raise ValueError
-    branch = f"rotate/{alias}-{revision[:12]}"
     title = f"Stage overlapping credentials for {alias}"
-    blob = subprocess.check_output(["git", "hash-object", "--stdin"], input=original).decode().strip()
     api("git/refs", {"ref": "refs/heads/" + branch, "sha": revision})
-    api("contents/" + STORE, {"message": title, "branch": branch, "sha": blob,
+    api("contents/" + STORE, {"message": title, "branch": branch, "sha": remote["sha"],
                             "content": base64.b64encode(candidate).decode()})
     body = f"""## Context
 The operator approved a single rotation for {alias} at {revision}.

@@ -33,6 +33,7 @@ def exercise(case):
             return case != "deny"
 
         def prepare(reader):
+            assert case not in ("existing", "crlf"), "attempted issuance despite " + case
             assert reader == alias
             events.append("issue")
             after = original.copy()
@@ -46,9 +47,17 @@ def exercise(case):
                 return {"object": {"sha": "different" if case == "stale" or "advanced" in events or (case == "late" and events) else "abc"}}
             if endpoint == "":
                 return {"permissions": {"push": case != "readonly"}}
+            if endpoint == "git/matching-refs/heads/rotate/harbor-kepler-abc":
+                return [{"ref": "refs/heads/rotate/harbor-kepler-abc"}] if case == "existing" else []
+            if endpoint == "contents/secrets/sops/secrets.yaml?ref=abc":
+                blob = store.read_bytes()
+                if case == "crlf":
+                    blob = blob.replace(b"\n", b"\r\n")
+                return {"sha": "approved-blob", "content": base64.b64encode(blob).decode()}
             if endpoint.startswith("contents/"):
                 assert endpoint == "contents/secrets/sops/secrets.yaml"
                 assert base64.b64decode(payload["content"]) == store.read_bytes()
+                assert payload["sha"] == "approved-blob"
                 events.append("upload")
                 if case == "failure":
                     raise RuntimeError
@@ -77,7 +86,7 @@ def exercise(case):
         }.get(case, []), (case, events)
 
 
-for case in ("deny", "stale", "advanced", "late", "comment", "readonly", "extra", "plain", "failure", "ok"):
+for case in ("existing", "crlf", "deny", "stale", "advanced", "late", "comment", "readonly", "extra", "plain", "failure", "ok"):
     exercise(case)
 # Exercise the actual controlling terminal independently from the issuer pipe.
 pid, terminal = pty.fork()
