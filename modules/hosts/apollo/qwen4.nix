@@ -1,6 +1,6 @@
 {config, ...}: {
   flake.modules.nixos.apollo-qwen4 = {pkgs, ...}: let
-    root = "/var/lib/basalt/qwen4-0.11.0-pqnld";
+    root = "/var/lib/basalt/qwen4-0.11.0-compact";
     model = "Qwen4-35B-A3B-NVFP4.basalt";
     python = pkgs.python312.withPackages (p: with p; [numpy jinja2 regex pyyaml tqdm pillow pypdf psutil]);
     # Use the deployed system's loader even after the build host's glibc is collected.
@@ -53,7 +53,7 @@
         09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0  ${model}
         SUMS
         digest=$(find serve tools data uv.lock -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-        [[ $digest == '7a876bd9a237e416c907ed9268fa9b4a51cc6d498b7e1a60a03967ff1d71d18c  -' ]]
+        [[ $digest == '7bc4b325a3efd8cbb088d3f0633b5d882a014c55d93b599cefa479257dc16886  -' ]]
         ${engine} --list-flags >/dev/null
       '';
     };
@@ -125,6 +125,7 @@
       requires = ["nvidia-conservative-clocks.service"];
       environment = {
         CUDA_VISIBLE_DEVICES = "0,1";
+        BASALT_QWEN4_CHAT_INSTRUCTION = "Default to short, direct replies. Answer simple questions in up to three sentences without headings. For code, give one compact block and a few simple assertions if tests are requested. Omit commentary and docstrings. Follow explicit requests for detail, format or tools. Preserve all facts, constraints and negations in rewrites.";
         HOME = "/var/cache/apollo-qwen4";
       };
       serviceConfig = {

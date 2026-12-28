@@ -17,13 +17,14 @@ def test_qwen4_is_local_and_mutually_exclusive():
     assert 'conflicts = ["apollo-ai.service"]' in unit
     assert 'after = ["apollo-ai.service" "nvidia-conservative-clocks.service"]' in unit
     assert 'host = "127.0.0.1"' in unit
+    assert 'BASALT_QWEN4_CHAT_INSTRUCTION = "Default to short' in unit
     assert "max-context = 262144;" in unit
     assert "max-running = 2;" in unit
     assert 'kv-pool = "full";' in unit
     assert "18641" not in (APOLLO / "networking.nix").read_text()
     assert 'User = config.username' in unit
     assert "/mnt/data" not in unit
-    assert 'root = "/var/lib/basalt/qwen4-0.11.0-pqnld"' in unit
+    assert 'root = "/var/lib/basalt/qwen4-0.11.0-compact"' in unit
     assert 'requires = ["nvidia-conservative-clocks.service"]' in unit
     assert "ExecStartPost = warmup;" in unit
 

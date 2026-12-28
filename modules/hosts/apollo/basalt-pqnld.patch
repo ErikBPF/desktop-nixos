@@ -329,6 +329,49 @@ index 91c7764..910bf49 100644
          if not isinstance(content, str):
              raise ValueError("content: a string")
          if not isinstance(parse, bool):
+diff --git a/serve/models/qwen4.py b/serve/models/qwen4.py
+index 9b06727..53b14a6 100644
+--- a/serve/models/qwen4.py
++++ b/serve/models/qwen4.py
+@@ -8,6 +8,7 @@ writes (`is_qwen4_template`).
+ from __future__ import annotations
+
+ import json
++import os
+
+ from serve import frontend
+ from serve.models.qwen import Qwen
+@@ -38,13 +39,16 @@ class Qwen4Template:
+         return self.render_spans(messages, tools, **kwargs)[0]
+
+     def render_spans(self, messages, tools=None, add_generation_prompt=True, enable_thinking=None,
+-                     reasoning_effort=None, preserve_thinking=True, **_) -> tuple[str, list, list]:
++                     reasoning_effort=None, preserve_thinking=True, scoring=False, **_) -> tuple[str, list, list]:
+         """(prompt, plain, cuts): the encoder's segments joined, the character spans of its data segments (control-token
+         text there is text) and the offsets between segments. The model's tokenizer reads each segment on its own, so
+         tokenizing starts afresh at every cut."""
+         # text the client sent in parts is read part by part, as the encoder takes a list of text parts
+         messages = [dict(m, content=[{"type": "text", "text": p} for p in m["content"].parts])
+                     if isinstance(m.get("content"), frontend.TextParts) else m for m in messages]
++        instruction = os.environ.get("BASALT_QWEN4_CHAT_INSTRUCTION")
++        if instruction and messages and not scoring:
++            messages.insert(0, {"role": "system", "content": instruction})
+         try:
+             segments = self.encoder.encode(messages, tools, add_generation_prompt=add_generation_prompt,
+                                            enable_thinking=enable_thinking, reasoning_effort=reasoning_effort,
+@@ -192,6 +196,12 @@ class Qwen4(Qwen):
+     marked_controls = MARKED
+     video_max_tokens = 12288    # the video processor's own budget (video_preprocessor_config.json's longest_edge)
+
++    def openai_to_messages(self, req):
++        messages, tools, kwargs = super().openai_to_messages(req)
++        if req.get("logprobs"):
++            kwargs["scoring"] = True
++        return messages, tools, kwargs
++
+     def template(self, source):
+         return Qwen4Template()
+
 diff --git a/serve/service.py b/serve/service.py
 index e5de896..dfec456 100644
 --- a/serve/service.py
@@ -549,6 +592,35 @@ index 3b849e3..f6d7055 100644
              else:
                  held_slot[slot] = [int(x) for x in ids] + toks[:out][:-1]
              print(f"BADM {slot} {1 if cont else 0}", flush=True)
+diff --git a/serve/tests/test_qwen4_dialect.py b/serve/tests/test_qwen4_dialect.py
+index f394159..d468f25 100644
+--- a/serve/tests/test_qwen4_dialect.py
++++ b/serve/tests/test_qwen4_dialect.py
+@@ -343,3 +343,24 @@ class RealTemplateTest(unittest.TestCase):
+
+ if __name__ == "__main__":
+     unittest.main()
++
++
++class TestChatInstruction(unittest.TestCase):
++    def test_compact_chat_preserves_instructions_and_scoring(self):
++        from unittest.mock import patch
++        dialect = Qwen4()
++        template = dialect.template(None)
++        messages = [{"role": "system", "content": "Preserve deadlines."},
++                    {"role": "user", "content": "Send this by Friday."}]
++
++        def render(**options):
++            rows, tools, kw = dialect.openai_to_messages(dict(messages=messages, **options))
++            return template.render(rows, tools, **dialect.template_kwargs(kw))
++
++        baseline = render()
++        with patch.dict(os.environ, BASALT_QWEN4_CHAT_INSTRUCTION="Be concise."):
++            self.assertEqual(render().count("Be concise."), 1)
++            self.assertIn("Preserve deadlines.", render())
++            self.assertIn("Send this by Friday.", render())
++            self.assertEqual(render(logprobs=True, logprob_token_ids=[32, 33]), baseline)
++            self.assertIn("Be concise.", template.render(messages[1:]))
 diff --git a/serve/tests/test_tokenize.py b/serve/tests/test_tokenize.py
 index 438e3ac..d3b7db2 100644
 --- a/serve/tests/test_tokenize.py

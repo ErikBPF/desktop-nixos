@@ -124,6 +124,11 @@ that same model. Only Discovery can use the Tailscale proxy on port 18643.
 LiteLLM uses `/v1/chat/completions` for tools and text and
 `/pqnld/v1/chat/completions` for classification.
 
+Ordinary Qwen4 chat defaults to concise replies, including Home Assistant
+and dictation. Explicit task and format requirements still apply. OpenAI
+chat requests with log probabilities bypass the style instruction to preserve
+PQNLD scoring. Raw completions also bypass the chat template.
+
 ### Upgrade to Basalt 0.11.0
 
 The [scoring patch](../../modules/hosts/apollo/basalt-pqnld.patch) ports
@@ -144,7 +149,7 @@ git clone --depth 1 --branch v0.11.0 https://github.com/jesdga95/basalt.git basa
 cd basalt-0.11.0
 test "$(git rev-parse HEAD)" = 14a54d72362ff3c92d15acc19fd3054cf20bc3b6
 git apply --index "$patch"
-test "$(git write-tree)" = 91167c3d9db4e9ff72598f5f0abc5e82b28778d8
+test "$(git write-tree)" = b3f8f9b20723b6f7a11a0de2c1ad2e08c91f036b
 # Run these two commands in the builder at /opt/basalt.
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=qwen4exp \
   -DBASALT_PYTHON_ENV=OFF -DBUILD_TESTING=OFF -DBASALT_CUDA_RUNPATH=OFF
@@ -158,7 +163,7 @@ tar -C stage -cf - bin serve tools data uv.lock | ssh apollo '
   umask 077
   cd /var/lib/basalt
   old=qwen4-6c9e40bab
-  new=qwen4-0.11.0-pqnld
+  new=qwen4-0.11.0-compact
   mkdir "$new"
   cp -r --reflink=always "$old/lib" "$old/Qwen4-35B-A3B-NVFP4.basalt" "$new/"
   tar -C "$new" -xf -
@@ -272,3 +277,23 @@ Keep DFlash2 at the eight-token maximum. Across both variants the engine
 accepted 684 of 1,099 seventh-position drafts. The installed pack has no
 DMTP section. No alternate engine width was timed, so this does not
 establish an optimal width.
+
+### Compact chat deployment, 2026-12-28
+
+Apollo sets `BASALT_QWEN4_CHAT_INSTRUCTION` in the Qwen4 unit. It requests
+a compact answer without forcing Python, capping the response length or
+disabling reasoning. On the same three coding tasks with the original
+requests, one live round used 1,553 output tokens in 5.11 seconds. The
+three extracted functions passed the independent checks. A general
+explanation still used headings despite the preference.
+
+Direct synthetic requests preserved a Portuguese deadline correction
+and a prohibition, produced the expected kitchen light tool call and
+classified a lamp correctly through PQNLD. No device action was executed.
+The scoring template omitted the style instruction. Repeated log
+probabilities varied. These probes did not exercise the full voice or
+Home Assistant applications.
+
+To disable compact replies, remove the environment setting and redeploy.
+The previous `qwen4-0.11.0-pqnld` directory also remains available for
+a full rollback to the 3fa0518e profile.
