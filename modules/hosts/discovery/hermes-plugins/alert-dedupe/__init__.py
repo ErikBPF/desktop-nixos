@@ -325,16 +325,30 @@ def input_note(verdict: Verdict, prior_thread_id: Optional[str]) -> Optional[str
 
 
 def repeat_thread(text: str, ledger: Ledger) -> Optional[str]:
-    """Thread of the matched live episode, when this occurrence is a repeat.
+    """Route a repeat or recovery to the matching episode.
 
     The key is the episode the message's own ``since`` matches, not the newest
     episode of the family. A delayed repeat of an older episode must not be
     routed into a newer episode's thread.
     """
     verdict = classify(text, ledger)
-    if verdict.kind != "repeat":
-        return None
-    return verdict.prior_thread
+    if verdict.kind == "resolved" and len(verdict.instances) == 1:
+        episode = ledger.find(verdict.family, verdict.since)
+        return episode.get("thread_id") if episode else None
+    if verdict.kind == "repeat":
+        return verdict.prior_thread
+    if verdict.kind in ("new", "new_episode") and len(verdict.instances) == 1:
+        inst = verdict.instances[0]
+        pair = {
+            "authentik-offsite-aging": "authentik-offsite-rpo-breached",
+            "authentik-offsite-rpo-breached": "authentik-offsite-aging",
+        }
+        if inst.rule in pair and inst.host != "-":
+            sibling = Instance(inst.host, "", pair[inst.rule], "", inst.unit)
+            episodes = ledger.episodes(sibling.family)
+            if episodes and not episodes[-1]["resolved"]:
+                return episodes[-1]["thread_id"]
+    return None
 
 
 def _usable_thread(thread: Any, parent_channel_id: str) -> bool:
@@ -343,6 +357,7 @@ def _usable_thread(thread: Any, parent_channel_id: str) -> bool:
         thread is not None
         and str(getattr(thread, "parent_id", "")) == str(parent_channel_id)
         and not bool(getattr(thread, "archived", False))
+        and not bool(getattr(thread, "locked", False))
     )
 
 
@@ -366,7 +381,9 @@ def install_thread_reuse() -> bool:
     added; the adapter's own client fetches the thread.
     """
     try:
-        from plugins.platforms.discord.adapter import DiscordAdapter
+        from gateway.platform_registry import platform_registry
+
+        DiscordAdapter = platform_registry.get("discord").adapter_factory
     except Exception as exc:
         logger.debug("[alert-dedupe] thread reuse unavailable: %s", exc)
         return False

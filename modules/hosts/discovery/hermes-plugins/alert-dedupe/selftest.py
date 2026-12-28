@@ -200,10 +200,11 @@ def _adapter_classes():
 
 def with_fake_adapter(fn):
     adapter, client = _adapter_classes()
-    fake = types.ModuleType("plugins.platforms.discord.adapter")
-    fake.DiscordAdapter = adapter
-    names = ("plugins", "plugins.platforms", "plugins.platforms.discord",
-             "plugins.platforms.discord.adapter")
+    fake = types.ModuleType("gateway.platform_registry")
+    fake.platform_registry = types.SimpleNamespace(
+        get=lambda name: types.SimpleNamespace(adapter_factory=adapter) if name == "discord" else None
+    )
+    names = ("gateway", "gateway.platform_registry")
     saved = {name: sys.modules.get(name) for name in names}
     for name in names[:-1]:
         mod = types.ModuleType(name)
@@ -231,6 +232,8 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
         ledger.commit(mod.classify(FIRING, ledger, thread_id=first.id), thread_id=first.id)
 
         repeat = asyncio.run(adapter._auto_create_thread(_FakeMessage(REPEAT)))
+        recovery = asyncio.run(adapter._auto_create_thread(_FakeMessage(RESOLVED)))
+        assert recovery.id == first.id, "recovery split from firing"
         assert repeat.id == first.id, (repeat.id, first.id)
         assert len(Adapter.created) == 1, Adapter.created
 
@@ -239,6 +242,19 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
         assert other.id != first.id, (other.id, first.id)
         assert len(Adapter.created) == 2, Adapter.created
     with_fake_adapter(lambda adapter, client: with_ledger(lambda: run(adapter, client)))
+
+
+def test_authentik_escalation_keeps_independent_states():
+    def run():
+        mod = load_plugin()
+        ledger = mod.Ledger.load()
+        warning = FIRING.replace("host-systemd-unit-failed", "authentik-offsite-aging")
+        breach = warning.replace("authentik-offsite-aging", "authentik-offsite-rpo-breached")
+        ledger.commit(mod.classify(warning, ledger), thread_id="111")
+        assert mod.repeat_thread(breach, ledger) == "111"
+        assert mod.classify(breach, ledger).kind == "new"
+        assert mod.repeat_thread(breach.replace("**orion**", "**other**"), ledger) is None
+    with_ledger(run)
 
 
 def test_archived_thread_is_not_reused():
