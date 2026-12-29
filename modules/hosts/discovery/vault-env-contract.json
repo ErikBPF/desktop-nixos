@@ -37,6 +37,7 @@
     "NORDVPN_PASSWORD",
     "NORDVPN_USER",
     "OCR_LLM_TOKEN",
+    "OPENAI_API_KEY",
     "OPENCODE_GO_KEY",
     "OPENCODE_ZEN_KEY",
     "POSTGRES_PASSWORD",
@@ -167,6 +168,14 @@
       "perms": "0440"
     },
     {
+      "destination": "/run/vault-agent/hermes-agent.env",
+      "group": "vault-consumers",
+      "names": [
+        "OPENAI_API_KEY"
+      ],
+      "perms": "0400"
+    },
+    {
       "destination": "/run/vault-agent/hermes-pr-review-upstream.env",
       "group": "vault-consumers",
       "names": [
@@ -249,5 +258,5 @@
     "user": "root"
   },
   "source": "modules/hosts/discovery/_vault-agent.nix",
-  "source_sha256": "47072ec8d6af8b2782063224b16184bcc454f389b23261da207c533a7d57f936"
+  "source_sha256": "a0a26217a6042ca431f0ce825120e3c83c03d47c5c1ca7e2e2a4661343afadaa"
 }

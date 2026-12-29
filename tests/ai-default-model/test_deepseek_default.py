@@ -24,8 +24,8 @@ def test_hermes_brains_default_to_their_documented_models():
     primary = (ROOT / "modules/hosts/discovery/hermes-oci.nix").read_text()
     agents = (ROOT / "modules/hosts/discovery/hermes-agents.nix").read_text()
 
-    # The primary agent keeps the shared block.
-    assert f'default = "{MODEL}";' in primary
+    # Romozina uses Apollo. Other agents retain the shared default.
+    assert 'default = "qwen4-basalt";' in primary
     assert f'default = "{MODEL}";' in agents
     # Both container overrides name their effective model explicitly.
     daedalus = agents.split("services.hermes-agent-oci-daedalus = {", 1)[1].split(
@@ -51,8 +51,8 @@ def test_hermes_marks_litellm_opencode_routes_for_session_affinity():
     primary = (ROOT / "modules/hosts/discovery/hermes-oci.nix").read_text()
     agents = (ROOT / "modules/hosts/discovery/hermes-agents.nix").read_text()
 
-    assert primary.count('provider = "opencode-go";') == 5
-    assert primary.count('provider = "custom";') == 1
+    assert primary.count('provider = "opencode-go";') == 0
+    assert primary.count('provider = "custom";') == 3
     assert agents.count('provider = "opencode-go";') == 4
     assert 'provider = "custom";' not in agents
 

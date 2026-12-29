@@ -32,6 +32,7 @@ developer-tool changes and preserved runtime boundaries.
 | Doc | Covers |
 |-----|--------|
 | [`reference/graphify-package.md`](reference/graphify-package.md) | Exact Graphify wheel artifacts, offline builds and explicit dependency updates. |
+| [Romozina voice](reference/romozina-voice.md) · [behavior](behaviors/hermes-voice.feature) | Local Portuguese voice notes on Discovery. |
 | [`reference/hermes-state-backup-one-pager.md`](reference/hermes-state-backup-one-pager.md) · [`behavior contract`](behaviors/hermes-state-backup.feature) | Optional encrypted two-agent backup/isolated restore helpers and retained attempt history. |
 | [`reference/argus-owner-verification-one-pager.md`](reference/argus-owner-verification-one-pager.md) | Argus runtime-aware model checks and scoped render verification. |
 | [`reference/hermes-agent-runtime-one-pager.md`](reference/hermes-agent-runtime-one-pager.md) · [`behavior contract`](behaviors/hermes-agent-runtime.feature) | Verified image pins, Argus lifecycle/dedup and synthetic state roundtrip. |

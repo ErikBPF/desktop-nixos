@@ -8,6 +8,7 @@
   # Hermes' opencode-go provider resolves only its native credential variable.
   # Keep the original scoped LiteLLM key for custom/auxiliary routes too.
   hermesEnv = field: ''{{ with secret \"secret/data/home/hermes\" }}{{ .Data.data.${field} | regexReplaceAll \"(?m)^OPENAI_API_KEY=(.*)$\" \"$0\\nOPENCODE_GO_API_KEY=$1\" }}\nOPENCODE_GO_BASE_URL=http://litellm:4000/v1\n{{ end }}'';
+  romozinaEnv = ''{{ with secret \"secret/data/home/hermes\" }}{{ .Data.data.SERVER_ENV | regexReplaceAll \"(?m)^(OPENAI_API_KEY|OPENCODE_GO_API_KEY)=.*$\" \"\" }}{{ end }}\n{{ with secret \"secret/data/home/romozina-litellm\" }}OPENAI_API_KEY={{ .Data.data.ROMOZINA_LITELLM_API_KEY }}\n{{ end }}'';
 in {
   users.groups.vault-consumers = {};
   users.users.${username}.extraGroups = ["vault-consumers"];
@@ -146,7 +147,7 @@ in {
           }
         }
         template {
-          contents = "${hermesEnv "SERVER_ENV"}"
+          contents = "${romozinaEnv}"
           destination = "/run/vault-agent/hermes-agent.env"
           perms = "0400"
         }
