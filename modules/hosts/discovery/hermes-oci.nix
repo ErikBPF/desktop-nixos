@@ -14,6 +14,15 @@ in {
     # exactly as the live compose config does — no TLS needed in-cluster.
     litellmUrl = "http://litellm:4000/v1";
 
+    skillPin = builtins.fromJSON (builtins.readFile ./romozina-skills.json);
+    skillRoot = "/var/lib/romozina-skills/${skillPin.rev}";
+    romozinaGuard = pkgs.writeShellScript "romozina-guard" ''
+      export PATH=${pkgs.docker}/bin:${pkgs.systemd}/bin
+      export EXPECTED_VAULT_COMMAND="${config.systemd.services.vault-agent.serviceConfig.ExecStart}"
+      export SKILL_ROOT=${skillRoot}
+      exec ${pkgs.python3}/bin/python3 -I ${./_romozina.py} "$@"
+    '';
+
     speech = import ./_hermes-speech.nix {inherit pkgs;};
 
     # rtk (Rust Token Killer) — Erik's CLI-output compressor, store-mounted into
@@ -88,8 +97,9 @@ in {
       extraVolumes = [
         "${speech}:/opt/speech:ro"
         "${rtk}/bin/rtk:/usr/local/bin/rtk:ro"
-        "/home/${username}/hermes-skills/meta:/opt/skills-meta:ro"
-        "/home/${username}/hermes-skills/research:/opt/skills-research:ro"
+        "${skillRoot}/meta:/opt/skills-meta:ro"
+        "${skillRoot}/research:/opt/skills-research:ro"
+        "${skillRoot}/development:/opt/skills-development:ro"
         # Native hermes plugin: pre_tool_call rewrites terminal commands to
         # `rtk <cmd>` (output compressed before entering context). Read-only
         # store mount into the plugin search dir (~/.hermes/plugins = /opt/data
@@ -185,7 +195,7 @@ in {
         };
 
         # Local /opt/data/skills wins on name collision with these read-only mounts.
-        skills.external_dirs = ["/opt/skills-meta" "/opt/skills-research"];
+        skills.external_dirs = ["/opt/skills-meta" "/opt/skills-research" "/opt/skills-development"];
 
         # Permanent auto-approve (declarative). The runtime "always" choice can't
         # persist (config.yaml is :ro), so set it here. Covers the non-command
@@ -215,12 +225,31 @@ in {
       startLimitIntervalSec = 0;
       serviceConfig.RestartSec = "10s";
       serviceConfig.ExecStartPre = pkgs.writeShellScript "wait-for-hermes-agent-env" ''
-        for _ in $(seq 1 100); do
-          [ -s /run/vault-agent/hermes-agent.env ] && exit 0
-          sleep 0.1
-        done
-        exit 1
+        test -s ${skillRoot}/development/homelab-repo-ops/SKILL.md || exit 1
+        exec ${romozinaGuard} ready
       '';
+    };
+
+    # Preserve the upstream HTTP probe. This second check makes no inference calls.
+    systemd.services.hermes-agent-healthcheck.serviceConfig.ExecStartPost = "${romozinaGuard} health";
+
+    # A periodic comparison catches missed renders and retries after proxy downtime.
+    systemd.services.romozina-credential = {
+      after = ["docker-hermes-agent.service" "vault-agent.service"];
+      unitConfig.Requisite = "docker-hermes-agent.service";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${romozinaGuard} reconcile";
+        TimeoutStartSec = "30s";
+      };
+    };
+    systemd.timers.romozina-credential = {
+      wantedBy = ["timers.target"];
+      timerConfig = {
+        OnActiveSec = "1min";
+        OnUnitActiveSec = "1min";
+        AccuracySec = "10s";
+      };
     };
 
     # No host firewall rules here: ports aren't published to the host
