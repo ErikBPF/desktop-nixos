@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -14,6 +15,17 @@ FFMPEG = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
 def run(*args, **kwargs):
     return subprocess.run(args, cwd=ROOT, check=True, stderr=subprocess.DEVNULL,
                           timeout=45, **kwargs)
+
+
+def crc_entry(byte):
+    # Ogg uses the non-reflected CRC-32 polynomial with no final XOR.
+    value = byte << 24
+    for _ in range(8):
+        value = ((value << 1) ^ (0x04C11DB7 if value & 0x80000000 else 0)) & 0xFFFFFFFF
+    return value
+
+
+OGG_CRC = tuple(map(crc_entry, range(256)))
 
 
 def check_ogg(audio):
@@ -31,8 +43,14 @@ def check_ogg(audio):
             break
         segments = audio.read(header[26])
         size = sum(segments)
-        if len(segments) != header[26] or len(audio.read(size)) != size:
+        payload = audio.read(size)
+        if len(segments) != header[26] or len(payload) != size:
             break
+        crc = 0
+        for byte in header[:22] + bytes(4) + header[26:] + segments + payload:
+            crc = ((crc << 8) & 0xFFFFFFFF) ^ OGG_CRC[(crc >> 24) ^ byte]
+        if crc != int.from_bytes(header[22:26], "little"):
+            sys.exit("Corrupt Ogg voice note. Please resend.")
         if header[5] & 4:
             if audio.read(1):
                 break
@@ -42,9 +60,15 @@ def check_ogg(audio):
     sys.exit("Incomplete Ogg voice note. Please resend.")
 
 
-def listen(source, wav):
-    with source.open("rb") as audio:
+@contextmanager
+def open_note(source):
+    with source.open("rb", buffering=0) as audio:
         check_ogg(audio)
+        yield audio
+
+
+def listen(source, wav):
+    with open_note(source) as audio:
         run(*FFMPEG, "-xerror", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-t", "31",
             "-ar", "16000", "-ac", "1", wav, stdin=audio)
     with wave.open(str(wav)) as stream:
