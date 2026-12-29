@@ -24,5 +24,7 @@ for field in ("role-id", "secret-id"):
     assert settings["secrets"]["openbao-" + name] == {
         "path": path, "key": "openbao_" + name.replace("-", "_"), "mode": "0400", "owner": "erik"}
     assert path in settings["shell"] and path in exporter
+    key = settings["secrets"]["openbao-" + name]["key"]
+    assert any(line.startswith(key + ": ENC[") for line in Path("secrets/sops/secrets.yaml").read_text().splitlines()), "missing encrypted input"
 assert "github-token-reader-endeavour" not in settings["shell"]
 print("PASS Challenger login")
