@@ -293,6 +293,21 @@ def test_grouped_repeats_require_one_shared_thread():
     with_ledger(run)
 
 
+def test_startup_records_only_successful_gateway_install():
+    from unittest.mock import patch
+    from startup import handler
+    with tempfile.TemporaryDirectory() as directory:
+        marker = pathlib.Path(directory) / "installed.json"
+        plugin = types.SimpleNamespace(install_thread_reuse=lambda: False)
+        with patch.dict(sys.modules, {"hermes_plugins.alert_dedupe": plugin}), patch.object(handler, "MARKER", marker):
+            handler.handle("gateway:startup", {})
+            assert not marker.exists()
+            plugin.install_thread_reuse = lambda: True
+            handler.handle("gateway:startup", {})
+            pid, start = json.loads(marker.read_text())
+            assert pid == os.getpid() and start > 0
+
+
 def test_no_network_or_subprocess_imports():
     src = PLUGIN.read_text()
     for banned in ("import subprocess", "import socket", "urllib.request", "requests."):
