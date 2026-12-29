@@ -186,6 +186,7 @@ jobs:
         run: |
           python=$(nix build --no-link --print-out-paths --impure --expr 'let f = builtins.getFlake (toString ./.); in f.inputs.nixpkgs.legacyPackages.x86_64-linux.python3.withPackages (p: [p.pytest p.tomlkit])')
           echo "PYTEST_PYTHON=$python/bin/python" >> "$GITHUB_ENV"
+          echo "$(nix build --no-link --print-out-paths --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.x86_64-linux.ffmpeg-headless.bin')/bin" >> "$GITHUB_PATH"
       - name: Static contracts and repository hygiene (+ alloy/clamav builds)
         run: |
           alloy=$(nix build --no-link --print-out-paths --impure --expr 'let f = builtins.getFlake (toString ./.); in f.inputs.nixpkgs.legacyPackages.x86_64-linux.grafana-alloy')

@@ -16,8 +16,35 @@ def run(*args, **kwargs):
                           timeout=45, **kwargs)
 
 
+def check_ogg(audio):
+    # FFmpeg can decode a truncated Opus prefix without reporting an error.
+    header = audio.read(27)
+    audio.seek(0)
+    if not header.startswith(b"OggS"):
+        return
+    serial = header[14:18]
+    index = 0
+    while True:
+        header = audio.read(27)
+        if (len(header) != 27 or header[:5] != b"OggS\x00" or header[14:18] != serial
+                or int.from_bytes(header[18:22], "little") != index):
+            break
+        segments = audio.read(header[26])
+        size = sum(segments)
+        if len(segments) != header[26] or len(audio.read(size)) != size:
+            break
+        if header[5] & 4:
+            if audio.read(1):
+                break
+            audio.seek(0)
+            return
+        index += 1
+    sys.exit("Incomplete Ogg voice note. Please resend.")
+
+
 def listen(source, wav):
     with source.open("rb") as audio:
+        check_ogg(audio)
         run(*FFMPEG, "-xerror", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-t", "31",
             "-ar", "16000", "-ac", "1", wav, stdin=audio)
     with wave.open(str(wav)) as stream:

@@ -43,7 +43,7 @@ _: {
       stale = [j["id"] for j in jobs if j.get("name") == "wiki-consolidate"]
       save_jobs([j for j in jobs if j["id"] not in stale], removed_ids=stale)
       create_job(prompt=PROMPT, schedule="0 4 * * *", name="wiki-consolidate",
-                 model="deepseek-v4.1-flash", enabled_toolsets=["terminal"], workdir="/opt/wiki")
+                 model="qwen4-basalt", enabled_toolsets=["terminal"], workdir="/opt/wiki")
       print("seeded wiki-consolidate")
     '';
 

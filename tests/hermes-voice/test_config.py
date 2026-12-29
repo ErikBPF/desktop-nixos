@@ -19,3 +19,7 @@ def test_primary_has_only_apollo_chat_and_text_auxiliaries():
     assert 'context_length = 262144' in primary
     assert 'deepseek-v4.1-flash' not in primary
     assert 'agent.disabled_toolsets = ["vision"]' in primary
+
+
+def test_existing_wiki_job_uses_allowed_romozina_model():
+    assert 'model="qwen4-basalt"' in (ROOT / "hermes-wiki.nix").read_text()
