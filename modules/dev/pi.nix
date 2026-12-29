@@ -57,14 +57,14 @@
                   "reasoning": true
                 },
                 {
-                  "id": "glm-5.3",
-                  "name": "GLM-5.3 (LiteLLM → OpenCode Go)",
+                  "id": "glm-5.4",
+                  "name": "GLM-5.4 (LiteLLM → OpenCode Go)",
+                  "input": ["text", "image"],
                   "cost": {"input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0},
                   "contextWindow": 1000000,
                   "maxTokens": 131072,
                   "reasoning": true
                 },
-                {"id":"deepseek-flash-local","name":"DeepSeek V4.1 Flash (local)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":262144,"maxTokens":8192,"input":["text"],"reasoning":true},
                 {"id":"codex-gpt-6.3-astra","name":"Astra (Codex via LiteLLM)","api":"openai-responses","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
                 {"id":"codex-gpt-6.2-sol","name":"Sol (Codex via LiteLLM)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},
                 {"id":"codex-gpt-6.1-terra","name":"Terra (Codex via LiteLLM)","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":272000,"maxTokens":32768,"input":["text","image"],"reasoning":true},

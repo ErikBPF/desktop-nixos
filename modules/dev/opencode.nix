@@ -186,8 +186,12 @@
                 medium.disabled = true;
               };
             };
-            "glm-5.3" = {
-              name = "GLM-5.3 (LiteLLM → OpenCode Go)";
+            "glm-5.4" = {
+              name = "GLM-5.4 (LiteLLM → OpenCode Go)";
+              modalities = {
+                input = ["text" "image" "pdf"];
+                output = ["text"];
+              };
               cost = {
                 input = 1.4;
                 output = 4.4;
@@ -203,17 +207,6 @@
                 low.reasoningEffort = "low";
                 high.reasoningEffort = "high";
                 max.reasoningEffort = "max";
-              };
-            };
-            "deepseek-flash-local" = {
-              name = "DeepSeek V4.1 Flash (local)";
-              cost = {
-                input = 0.0;
-                output = 0.0;
-              };
-              limit = {
-                context = 262144;
-                output = 8192;
               };
             };
           };

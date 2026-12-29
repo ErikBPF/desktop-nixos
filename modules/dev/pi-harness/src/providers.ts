@@ -61,25 +61,15 @@ const MODELS: Readonly<Record<GatewayProviderId, Readonly<Record<string, ModelCo
 			contextWindow: 1_000_000,
 			maxTokens: 384_000,
 		},
-		"glm-5.3": {
-			name: "GLM-5.3 (LiteLLM → OpenCode Go)",
+		"glm-5.4": {
+			name: "GLM-5.4 (LiteLLM → OpenCode Go)",
 			reasoning: true,
-			input: ["text"],
+			input: ["text", "image"],
 			inputCost: 1.4,
 			outputCost: 4.4,
 			cacheReadCost: 0.26,
 			contextWindow: 1_000_000,
 			maxTokens: 131_072,
-		},
-		"deepseek-flash-local": {
-			name: "DeepSeek V4.1 Flash (local)",
-			reasoning: true,
-			input: ["text"],
-			inputCost: 0,
-			outputCost: 0,
-			cacheReadCost: 0,
-			contextWindow: 262_144,
-			maxTokens: 8_192,
 		},
 		// Declared locally, not derived from the Codex provider catalog: the
 		// pinned provider predates gpt-6.3-astra. LiteLLM exposes it through the
