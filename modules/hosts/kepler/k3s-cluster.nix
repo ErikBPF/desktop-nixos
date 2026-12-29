@@ -1,9 +1,8 @@
 # Stable k3s cluster on kepler — each node a NixOS MicroVM.
 # See docs/proposals/2026-06-19-kepler-k3s-microvm-cluster.md.
 #
-# STAGE 2: full topology — 3 control-plane (HA embedded etcd, NoSchedule-tainted)
-# + a scalable worker pool. Nodes join via cp-1 directly for now; the kepler L4 LB
-# (.245 admin / .250 ingress) and platform baseline are the next steps.
+# One existing embedded-etcd server and three workers behind Kepler's L4 proxy.
+# The guest must never silently form a fresh SQLite cluster.
 #
 # Plumbing proven in stage 1: cloud-hypervisor + virtiofs /nix + private br-k3s
 # bridge + k3s offline from baked airgap images (cp-1 Ready on real hardware).
@@ -122,9 +121,9 @@ in {
     sshKeys = config.users.users.${fleetUser}.openssh.authorizedKeys.keys;
 
     # --- topology -----------------------------------------------------------
-    # 3 control-plane nodes (fixed — etcd quorum). cp-1 bootstraps, cp-2/3 join.
+    # Retain the existing server identity and all worker-local claims.
     storage = "${pkgs.python3}/bin/python3 ${./_storage.py}";
-    cpNames = ["cp-1" "cp-2" "cp-3"];
+    cpNames = ["cp-1"];
     workerNames = map (n: "w-${toString n}") (lib.range 1 cfg.workerCount);
     allNames = cpNames ++ workerNames;
     addressOf = name: (nodeSpec name).nodeIp;
@@ -132,7 +131,7 @@ in {
     cpIndex = name: lib.toInt (lib.removePrefix "cp-" name); # 1..3
     workerIndex = name: lib.toInt (lib.removePrefix "w-" name); # 1..N
 
-    # Per-node spec, derived from the name so scaling = bump workerCount.
+    # Per-node spec, derived from the name with new disks provisioned before scaling.
     nodeSpec = name:
       if lib.hasPrefix "cp-" name
       then let
@@ -146,11 +145,7 @@ in {
         # networking works via the networkd-leaves-CNI fix (§mkGuest).
         controlPlane = true;
         clusterInit = i == 1;
-        # Join via the kepler LB (fronts all 3 apiservers) for HA, not a single CP.
-        serverAddr =
-          if i == 1
-          then null
-          else "https://${hostIp}:6443";
+        serverAddr = null;
         # apiserver cert must cover the LB + LAN admin addresses + the admin
         # domain (kubectl via k8s.${domain} -> discovery stream-proxy).
         tlsSan = [hostIp apiVip "k8s.${domain}"];
@@ -161,8 +156,7 @@ in {
         # (grill §3), so 4G/2vcpu was the established headroom point. 2vcpu/3G
         # is a deliberate, monitored deviation — watch cp-* memory and etcd
         # fsync latency after rollout and revert to 4096 if it flaps. The
-        # configured 3×3G control planes + 3×10G workers use 39 GiB of kepler's
-        # ~94 GiB.
+        # server is now the sole API backend.
         vcpu = 2;
         mem = 3072;
         disk = 32768;
@@ -388,12 +382,16 @@ in {
       # discovery's LAN IP (reached from the private subnet via kepler's NAT).
       networking.hosts."192.168.10.210" = ["harbor.homelab.${domain}"];
       services.k3s.extraFlags = ["--private-registry=/run/harbor-reader/registries.yaml"];
-      # cp-1 joins as an existing etcd member (clusterInit stays off) but runs
-      # the same unit defaults as cp-2/cp-3: enabled at boot, Restart=always.
-      # The earlier manual-start override left one node NotReady after every
-      # kepler reboot until an operator started k3s by hand.
-      services.k3s.clusterInit = lib.mkIf (name == "cp-1") (lib.mkForce false);
-      services.k3s.serverAddr = lib.mkIf (name == "cp-1") (lib.mkForce "https://10.250.0.13:6443");
+      # Existing embedded etcd only. A missing disk must not initialize SQLite.
+      services.k3s.clusterInit = lib.mkIf s.controlPlane (lib.mkForce false);
+      systemd.services.k3s = lib.mkIf s.controlPlane {
+        unitConfig.ConditionPathExists = "!/var/lib/rancher/k3s/server/maintenance";
+        preStart = lib.mkBefore ''
+          test -s /var/lib/rancher/k3s/server/db/etcd/member/snap/db
+          set -- /var/lib/rancher/k3s/server/db/etcd/member/wal/*.wal
+          test -s "$1"
+        '';
+      };
 
       # SSH for admin / kubectl over the bridge (ssh -A kepler; ssh root@<nodeIp>).
       services.openssh.enable = true;
@@ -496,7 +494,7 @@ in {
       workerCount = lib.mkOption {
         type = lib.types.int;
         default = 2;
-        description = "Number of worker (agent) microvm nodes. Scale: bump + switch.";
+        description = "Number of worker (agent) microvm nodes. Before raising the count, run scripts/kepler-new-worker.sh for each new guest.";
       };
       workerMem = lib.mkOption {
         type = lib.types.int;
@@ -613,7 +611,7 @@ in {
       microvm.autostart = allNames;
       microvm.vms = lib.genAttrs allNames (name: {
         config = mkGuest name;
-        # Activate guest updates one node at a time, preserving etcd quorum.
+        # Schedule API downtime explicitly when replacing the server runner.
         restartIfChanged = false;
       });
 
@@ -706,6 +704,8 @@ in {
 
           # Do not start guests until their persistent ZFS state is mounted.
           "microvm@" = {
+            requires = ["kepler-vm-storage@%i.service"];
+            after = ["kepler-vm-storage@%i.service"];
             unitConfig.RequiresMountsFor = "/fast/microvms";
           };
           "microvm-set-booted@" = {
@@ -730,11 +730,31 @@ in {
             };
           })
         // lib.genAttrs' allNames (name:
+          lib.nameValuePair "kepler-vm-storage@${name}" {
+            description = "Verify the dedicated VM dataset and ${name} image";
+            unitConfig.RequiresMountsFor = "/fast/microvms";
+            serviceConfig.Type = "oneshot";
+            path = [pkgs.util-linux config.boot.zfs.package];
+            script = ''
+              set -eu
+              test "$(findmnt -nro SOURCE -M /fast/microvms)" = fast-pool/kepler-vms16
+              test "$(zfs get -Hp -o value recordsize fast-pool/kepler-vms16)" = 16384
+              image=/fast/microvms/${name}/root.img
+              test ! -L /fast/microvms/${name}
+              test -f "$image" && test ! -L "$image" || exit 1
+              test "$(stat -c %h "$image")" = 1
+              test "$(findmnt -nro SOURCE -T "$image")" = fast-pool/kepler-vms16
+              test "$(stat -c %s "$image")" -eq ${toString ((nodeSpec name).disk * 1048576)}
+              test "$(blkid -p -s TYPE -o value "$image")" = ext4
+            '';
+          })
+        // lib.genAttrs' allNames (name:
           lib.nameValuePair "install-microvm-${name}" {
+            requires = ["kepler-vm-storage@${name}.service"];
+            after = ["kepler-vm-storage@${name}.service"];
             unitConfig.RequiresMountsFor = "/fast/microvms";
           })
-        # Existing etcd members must start in parallel to form quorum after a
-        # reboot. Workers still wait for cp-1's apiserver.
+        # Order worker startup after the server VM.
         // lib.genAttrs' cpNames (name:
           lib.nameValuePair "microvm@${name}" {
             overrideStrategy = "asDropin";

@@ -32,10 +32,7 @@ in {
       m.nixos.containers
       m.nixos.kepler-containers
       m.nixos.kepler-compose
-      m.nixos.kepler-parakeet
-      m.nixos.kepler-whisper
       m.nixos.kepler-recovery-tooling
-      m.nixos.kepler-pqnld
       m.nixos.kepler-k1-inventory-tooling
       m.nixos.kepler-k3s-cluster
       m.nixos.harbor-reader
@@ -83,7 +80,7 @@ in {
       };
     };
 
-    # Keep three workers for node-local storage and three etcd members for quorum.
+    # Keep three workers for node-local storage and one dedicated embedded-etcd server.
     # ⚠ Brings up systemd-networkd — deploy supervised (see the module header).
     kepler.k3s.enable = true;
     kepler.k3s.workerCount = 3;

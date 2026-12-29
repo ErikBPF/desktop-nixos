@@ -93,16 +93,30 @@ directive in `servarr` `config/swag/nginx/proxy-confs/harbor.subdomain.conf`
 
 - **Public `library` project** holds OSS mirrors (anon pull, authed push) — e.g.
   `harbor.homelab.pastelariadev.com/library/kindle-dash:<tag>`.
-- **Push auth:** a **scoped robot `robot$library+mirror`** (project `library`,
-  `repository` push+pull, no expiry) — created 2026-06-29 via the admin API
-  (admin pw from OpenBao `secret/home/harbor` → `/run/vault-agent/harbor.env`,
-  `sudo`-read). Least-priv: it can push only `library`, not the whole registry.
-- **Mirror tool:** `servarr` `machines/discovery/scripts/harbor-mirror.sh` reads
-  `HARBOR_ROBOT_USER`/`HARBOR_ROBOT_SECRET` from env, copies GHCR→Harbor `library`
-  (skopeo if present, else docker pull/tag/push), and **strips a leading `v`** —
-  pass `0.1.0` or `v0.1.0`, it mirrors the v-less tag CI publishes
-  (`docker/metadata-action` drops the `v`). Run on discovery (reaches GHCR + the
-  LAN-only Harbor); public GH runners can't, so CI publishes GHCR only.
+- **Mirror publishing.** For an authorized signed release, use
+  `just --no-dotenv mirror-kindle "$version" "$digest"` from the
+  [Kindle recipes](../../just/kindle.just). Supply the published tag including
+  its leading `v` and the full `sha256:` digest. This command pushes an image.
+  The [Discovery mirror](../../modules/hosts/discovery/servarr-harbor/scripts/harbor-mirror.sh)
+  verifies the signature and tag, requires Skopeo and preserves the digest.
+- **Credential ownership.** Discovery's Vault Agent renders
+  `HARBOR_ROBOT_USER` and `HARBOR_ROBOT_SECRET` from OpenBao
+  `secret/home/harbor` into the root-only `/run/vault-agent/harbor.env`.
+  The recipe reads those fields on Discovery. The manual export example in
+  the pinned script predates the cutover. Use the recipe to keep credentials
+  out of shell history.
+  The publisher has pull and push access to the `library` project.
+- **Cognee pulls.** The separate pull-only robot uses
+  `HARBOR_DOCKERCONFIGJSON` in `secret/lab/cognee`. The `cognee-harbor`
+  ExternalSecret delivers it to the workload. Keep that configuration separate
+  from the mirror login. [Cognee bootstrap](https://github.com/ErikBPF/homelab-gitops/pull/334)
+  preserves the pull configuration and cannot rotate either robot.
+- **Rotation checks.** Both robots issued on December 28, 2026 expire on
+  December 28, 2027. Check the live deadlines before rotation. Verify each
+  rendered identity and its token permissions independently. The public
+  project allows anonymous pulls, so confirm the authenticated account in
+  Harbor's token request logs alongside the digest transfer. Retain previous
+  access until all consumers are accounted for and retirement is approved.
 
 ## Private HA managed-reader verification (source-only, 2026-10-18)
 
@@ -158,14 +172,6 @@ separate gates; no live credential read or image pull has occurred.
 
 ## Follow-ups
 
-- **Robot secret sealed (DONE 2026-06-30).** `HARBOR_ROBOT_USER`/`HARBOR_ROBOT_SECRET`
-  now live in OpenBao `secret/home/harbor` beside the admin/db passwords; the 600
-  plaintext file on discovery is removed. (Required recovering the lost root token
-  first — see [`../implemented/2026-06-30-openbao-root-recovery.md`](../implemented/2026-06-30-openbao-root-recovery.md).)
-  Fetch for a mirror with the root token: `bao kv get -mount=secret
-  -field=HARBOR_ROBOT_SECRET home/harbor`. Optional follow-up: add the two keys to
-  the vault-agent `harbor.env` render template so they land in
-  `/run/vault-agent/harbor.env` (currently only admin/db are templated).
 - **The X-Forwarded-Proto fix is registry-wide**, not kindle-dash-specific: it
   unblocks *every* future `docker push` to Harbor. Keep the defensive comment in
   `harbor.subdomain.conf` so the duplicate header isn't reintroduced.

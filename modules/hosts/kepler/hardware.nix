@@ -104,6 +104,13 @@
       fsType = "zfs";
       options = ["zfsutil" "X-mount.mkdir" "nofail"];
     };
+    # Legacy mountpoint. Never mount the historical fast-pool/microvms tree.
+    fileSystems."/fast/microvms" = {
+      device = "fast-pool/kepler-vms16";
+      fsType = "zfs";
+      depends = ["/fast"];
+      options = ["nofail"];
+    };
     fileSystems."/bulk" = {
       device = "bulk-pool/data";
       fsType = "zfs";
@@ -144,6 +151,7 @@
         autosnap = true;
         autoprune = true;
       };
+      datasets."fast-pool/kepler-vms16".useTemplate = ["production"];
       datasets."fast-pool/data" = {
         useTemplate = ["production"];
         recursive = true;
