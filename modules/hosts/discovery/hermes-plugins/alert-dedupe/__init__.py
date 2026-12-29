@@ -166,10 +166,15 @@ class Ledger:
         now = time.time() if now is None else now
         families = self.data.setdefault("families", {})
         # Grafana groups several hosts and can mix recoveries with active alerts.
-        episodes = {(i.family, i.since): i for i in verdict.instances}
-        for (family, since), inst in episodes.items():
+        # Multiple series can share the same minute and family. Close only
+        # when every matching block resolved, regardless of rendering order.
+        episodes = {}
+        for inst in verdict.instances:
+            key = (inst.family, inst.since)
+            episodes[key] = episodes.get(key, True) and inst.resolved
+        for (family, since), resolved in episodes.items():
             ep = self.find(family, since)
-            if inst.resolved:
+            if resolved:
                 if ep is not None:
                     ep["resolved"] = True
                     ep["last_seen"] = now

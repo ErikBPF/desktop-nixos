@@ -293,6 +293,20 @@ def test_grouped_repeats_require_one_shared_thread():
     with_ledger(run)
 
 
+def test_firing_wins_same_episode_recovery_in_either_order():
+    def run():
+        mod = load_plugin()
+        ledger = mod.Ledger.load()
+        for count, blocks in enumerate(((FIRING, RESOLVED), (RESOLVED, FIRING)), 1):
+            text = "\n".join(blocks).replace("[Grafana] ", "")
+            verdict = mod.classify(text, ledger)
+            assert len(verdict.instances) == 2
+            ledger.commit(verdict, thread_id="123")
+            assert mod.repeat_thread(FIRING, ledger) == "123", "closed active episode"
+            assert ledger.find(verdict.family, verdict.since)["count"] == count
+    with_ledger(run)
+
+
 def test_startup_records_only_successful_gateway_install():
     from unittest.mock import patch
     from startup import handler

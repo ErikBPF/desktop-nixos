@@ -95,3 +95,4 @@ Feature: Deterministic recognition of repeated Grafana alert episodes
     When the registered Discord adapter receives both episodes again
     Then it reuses the thread only if both episodes still point to that thread
     And a mixed recovery marks only the recovered host resolved
+    And a firing block keeps its episode active regardless of recovery block order
