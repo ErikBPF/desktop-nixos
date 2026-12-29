@@ -34,8 +34,8 @@ in {
         install -d -m 0700 "$state"
         tmp="$(mktemp "$state/.dev.env.XXXXXX")"
         trap 'rm -f "$tmp"' EXIT
-        BAO_ROLE_ID="$(</run/secrets/openbao/github-token-reader-endeavour-role-id)" \
-        BAO_SECRET_ID="$(</run/secrets/openbao/github-token-reader-endeavour-secret-id)" \
+        BAO_ROLE_ID="$(</run/secrets/openbao/github-token-reader-challenger-role-id)" \
+        BAO_SECRET_ID="$(</run/secrets/openbao/github-token-reader-challenger-secret-id)" \
           secretspec export \
             --file "$HOME/.config/secretspec/desktop.toml" \
             --profile desktop \
@@ -112,6 +112,8 @@ in {
           ExecStart = "${resolveDevSecrets}/bin/resolve-dev-secrets";
           Restart = "on-failure";
           RestartSec = "30s";
+          RestartSteps = 5;
+          RestartMaxDelaySec = "15min";
         };
         Install.WantedBy = ["default.target"];
       };
@@ -119,11 +121,11 @@ in {
       programs.zsh.initContent = ''
         # A stale cache keeps working when OpenBao is unreachable; the login
         # service replaces it. Break-glass: `gh auth login` (device flow).
-        if [[ -r /run/secrets/openbao/github-token-reader-endeavour-role-id ]]; then
-          export BAO_ROLE_ID="$(</run/secrets/openbao/github-token-reader-endeavour-role-id)"
+        if [[ -r /run/secrets/openbao/github-token-reader-challenger-role-id ]]; then
+          export BAO_ROLE_ID="$(</run/secrets/openbao/github-token-reader-challenger-role-id)"
         fi
-        if [[ -r /run/secrets/openbao/github-token-reader-endeavour-secret-id ]]; then
-          export BAO_SECRET_ID="$(</run/secrets/openbao/github-token-reader-endeavour-secret-id)"
+        if [[ -r /run/secrets/openbao/github-token-reader-challenger-secret-id ]]; then
+          export BAO_SECRET_ID="$(</run/secrets/openbao/github-token-reader-challenger-secret-id)"
         fi
         export SECRETSPEC_FILE="$HOME/.config/secretspec/desktop.toml"
         if [[ -r "''${XDG_STATE_HOME:-$HOME/.local/state}/secretspec/dev.env" ]]; then
@@ -132,20 +134,20 @@ in {
       '';
     };
 
-    # Shared read-only AppRole credentials with endeavour (approved clone scope).
-    sops.secrets."openbao-github-token-reader-endeavour-role-id" = {
+    # Dedicated login keeps Challenger rotation independent of Endeavour.
+    sops.secrets."openbao-github-token-reader-challenger-role-id" = {
       sopsFile = ../../../secrets/sops/secrets.yaml;
-      key = "openbao_github_token_reader_endeavour_role_id";
+      key = "openbao_github_token_reader_challenger_role_id";
       owner = flakeConfig.username;
       mode = "0400";
-      path = "/run/secrets/openbao/github-token-reader-endeavour-role-id";
+      path = "/run/secrets/openbao/github-token-reader-challenger-role-id";
     };
-    sops.secrets."openbao-github-token-reader-endeavour-secret-id" = {
+    sops.secrets."openbao-github-token-reader-challenger-secret-id" = {
       sopsFile = ../../../secrets/sops/secrets.yaml;
-      key = "openbao_github_token_reader_endeavour_secret_id";
+      key = "openbao_github_token_reader_challenger_secret_id";
       owner = flakeConfig.username;
       mode = "0400";
-      path = "/run/secrets/openbao/github-token-reader-endeavour-secret-id";
+      path = "/run/secrets/openbao/github-token-reader-challenger-secret-id";
     };
 
     sops.secrets."openbao-harbor-reader-challenger-role-id" = {
