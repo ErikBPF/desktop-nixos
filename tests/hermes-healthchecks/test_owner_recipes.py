@@ -63,7 +63,14 @@ class OwnerRecipeTests(unittest.TestCase):
                 self.assertNotEqual(denied.returncode, 0, name)
 
     def test_scoped_render_accepts_unchanged_siblings_and_checks_metadata(self):
-        body = recipe('verify-hermes-argus-render') or recipe('verify-hermes-secret-renders')
+        self.check_metadata('verify-hermes-argus-render')
+
+    def test_hermes_render_metadata_accepts_unchanged_files(self):
+        self.check_metadata('verify-hermes-secret-renders')
+
+    def check_metadata(self, recipe_name):
+        body = recipe(recipe_name)
+        self.assertTrue(body)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             for name, script in {
@@ -71,7 +78,7 @@ class OwnerRecipeTests(unittest.TestCase):
                 'ssh': 'bash -c "${@: -1}"',
                 'sudo': 'exec "$@"',
                 'systemctl': 'for unit in "$@"; do case "$unit" in *.service) [ "$unit" != "${INACTIVE_UNIT:-}" ] && exit 0 ;; esac; done; exit 1',
-                'stat': 'printf "%s\\n" "${RENDER_METADATA:-400 root vault-consumers}"',
+                'stat': 'if [[ "${@: -1}" == */hermes-wiki.key ]]; then echo "${WIKI_METADATA:-400 hermes hermes}"; exit; fi; printf "%s\\n" "${RENDER_METADATA:-400 root vault-consumers}"',
                 'test': '[ "$1" = -s ] && [ "${RENDER_NONEMPTY:-1}" = 1 ]',
                 'find': 'exit 1',  # unchanged sibling renders are older than fifteen minutes
             }.items():
@@ -79,9 +86,16 @@ class OwnerRecipeTests(unittest.TestCase):
                 file.write_text('#!/usr/bin/env bash\n' + script + '\n')
                 file.chmod(0o755)
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH'])
-            for changes, success in [({}, True), ({'RENDER_METADATA': '644 root root'}, False), ({'INACTIVE_UNIT': 'vault-agent.service'}, False), ({'INACTIVE_UNIT': 'docker-hermes-argus.service'}, False), ({'RENDER_NONEMPTY': '0'}, False)]:
+            cases = [({}, True), ({'RENDER_METADATA': '644 root root'}, False), ({'INACTIVE_UNIT': 'vault-agent.service'}, False), ({'INACTIVE_UNIT': 'docker-hermes-argus.service'}, False), ({'RENDER_NONEMPTY': '0'}, False)]
+            if recipe_name == 'verify-hermes-secret-renders':
+                cases.extend([({'WIKI_METADATA': '400 root root'}, False),
+                              ({'INACTIVE_UNIT': 'docker-hermes-agent.service'}, False)])
+            for changes, success in cases:
                 result = subprocess.run(['bash', '-c', body], env=dict(env, **changes), capture_output=True, text=True)
-                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(result.returncode == 0, success, (changes, result.stderr))
+                if success and recipe_name == 'verify-hermes-secret-renders':
+                    self.assertIn('hermes_render_metadata=ok', result.stdout)
+                    self.assertNotIn('fresh=true', result.stdout)
 
 
 if __name__ == '__main__':
