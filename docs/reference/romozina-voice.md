@@ -61,3 +61,22 @@ Keep the old server environment for rollback. Restoring the previous host
 generation restores the previous model configuration and credential render.
 Existing wiki jobs and memory exports are unchanged. Do not assume that
 a voice transcript or a fact extracted from it remains private.
+
+## Discovery rollout
+
+From the reviewed desktop revision, run `just stage-romozina-skills` before
+`just deploy-rs-preview discovery`. The staging recipe verifies the private
+bundle against the committed digest and keeps each revision outside the
+Nix store. Preview dependent restarts before running `just switch-discovery`.
+
+After the gateway connects, run `just verify-hermes-secret-renders` and
+`just verify-romozina`. The latter checks the running Vault Agent command,
+the read-only skill mounts, the dedicated credential and model, the gateway
+heartbeat and both adapters. A recent render timestamp alone cannot prove
+the process uses the current template. These checks send no messages.
+
+The credential timer checks once per minute. A valid changed key restarts
+only the primary agent. If validation fails, inspect the renderer and proxy
+health before retrying. Never print the environment or Docker inspection
+data. For rollback, stage the previous reviewed skill revision and preview
+and switch the corresponding host revision. Keep prior bundles until verified.

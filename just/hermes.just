@@ -316,3 +316,11 @@ rehearse-discovery-hermes-kepler SNAPSHOT:
     [[ "$python" =~ ^/nix/store/[0-9a-z]{32}-python3-[0-9][0-9A-Za-z.+_-]*$ ]] && test -x "$python/bin/python3"
     nix copy --to "ssh-ng://erik@{{ip_discovery}}:2222" "$python"
     nix shell --inputs-from . --builders "{{orion_builder}}" --builders-use-substitutes --max-jobs 0 nixpkgs#restic -c bash scripts/hermes-state-backup.sh rehearse "{{ip_discovery}}" "{{ip_kepler}}" "$python/bin/python3" "$1"
+
+# Stage the pinned private skills before activating the Discovery generation.
+stage-romozina-skills:
+    python3 scripts/romozina-skills.py "$(just _host-ip discovery)"
+
+# Check both live credential convergence and the gateway's connected adapters.
+verify-romozina:
+    ssh -p 2222 "erik@$(just _host-ip discovery)" 'sudo -n systemctl start hermes-agent-healthcheck.service && systemctl is-active docker-hermes-agent.service'

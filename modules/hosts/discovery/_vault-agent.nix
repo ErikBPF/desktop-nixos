@@ -20,6 +20,10 @@ in {
     # race, slow raft replay), and an ordering edge would put that wait in front
     # of multi-user.target. The agent retries AppRole authentication until the
     # store is available; consumers already tolerate a delayed first render.
+    # Restart the old process in a single transaction when the HCL changes.
+    # Separate stop/start jobs can leave an old agent running between generations.
+    stopIfChanged = false;
+    restartIfChanged = true;
     startLimitIntervalSec = 0;
     wants = ["openbao-unseal.service"];
     path = [pkgs.bash];
