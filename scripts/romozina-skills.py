@@ -73,7 +73,11 @@ chmod 0700 "$stage/files"
 find "$stage/files" -mindepth 1 -type d -exec chmod 0755 {{}} +
 find "$stage/files" -type f -exec chmod a+r {{}} +
 if test -e "$base/{rev}"; then
-    diff -qr "$stage/files" "$base/{rev}"
+    test ! -L "$base/{rev}"
+    find "$stage/files" -printf '%P %y %U %G %m\\0' | sort -z > "$stage/expected"
+    find "$base/{rev}" -printf '%P %y %U %G %m\\0' | sort -z > "$stage/current"
+    cmp -s "$stage/expected" "$stage/current"
+    diff --no-dereference -qr "$stage/files" "$base/{rev}"
 else
     mv -T "$stage/files" "$base/{rev}"
 fi

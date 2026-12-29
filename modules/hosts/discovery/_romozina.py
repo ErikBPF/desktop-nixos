@@ -20,6 +20,8 @@ def require(condition):
 
 
 def parse_key(lines):
+    require(not any(s != s.lstrip() and s.lstrip().partition("=")[0] == "OPENAI_API_KEY"
+                    for s in lines))
     keys = [s.partition("=")[2] for s in lines if s.startswith("OPENAI_API_KEY=")]
     require(len(keys) == 1 and keys[0] and keys[0].isascii() and not any(c.isspace() for c in keys[0]))
     require(not any(s.lstrip().startswith("OPENCODE_GO_API_KEY=") for s in lines))

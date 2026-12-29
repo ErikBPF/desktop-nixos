@@ -32,6 +32,7 @@ def guard():
 
 def test_reject_stale_render(guard):
     for text in ("", "OPENAI_API_KEY=", "OPENAI_API_KEY=a\nOPENAI_API_KEY=b",
+                 "OPENAI_API_KEY=a\n  OPENAI_API_KEY=b",
                  "OPENAI_API_KEY=a\nOPENCODE_GO_API_KEY=old"):
         with pytest.raises(ValueError):
             guard.parse_key(text.splitlines())
