@@ -49,6 +49,13 @@ runs on Discovery. This does not reserve capacity across other clients.
 
 Verify the scoped credential can only see qwen4-basalt and can call it.
 Render the credential with Vault Agent, then recreate the primary agent.
+Run `just verify-hermes-secret-renders` to check ownership, permissions,
+nonempty files and active consumers. Vault Agent can leave unchanged
+files untouched. Their modification times cannot prove credential freshness.
+A legacy template can also pass this metadata check. Verify that the active
+template uses the dedicated handoff and check the allowed model with the
+running agent before declaring the rollout complete.
+
 Check the model in a new private session and verify both messaging adapters.
 Keep the old server environment for rollback. Restoring the previous host
 generation restores the previous model configuration and credential render.

@@ -113,7 +113,7 @@ seed-hermes-vault:
       echo "hermes_vault=seeded keys_added=4"
     '
 
-# Verify render metadata and consumers without exposing env contents.
+# Check file metadata and services. Unchanged templates retain their mtime.
 verify-hermes-secret-renders:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -123,17 +123,15 @@ verify-hermes-secret-renders:
       sudo systemctl is-active vault-agent.service
       for file in hermes-agent.env hermes-daedalus.env hermes-argus.env; do
         test "$(sudo stat -c '"'"'%a %U %G'"'"' /run/vault-agent/$file)" = "400 root vault-consumers"
-        sudo find "/run/vault-agent/$file" -mmin -15 -print -quit | grep -q .
         sudo test -s "/run/vault-agent/$file"
       done
       test "$(sudo stat -c '"'"'%a %U %G'"'"' /run/vault-agent/hermes-wiki.key)" = "400 hermes hermes"
-      sudo find /run/vault-agent/hermes-wiki.key -mmin -15 -print -quit | grep -q .
       sudo test -s /run/vault-agent/hermes-wiki.key
       sudo systemctl is-active docker-hermes-agent.service
       sudo systemctl is-active docker-hermes-daedalus.service
       sudo systemctl is-active docker-hermes-argus.service
       sudo systemctl is-active hermes-wiki-clone.service
-      echo "hermes_render=ready mode=0400 fresh=true files=4 wiki_owner=hermes"
+      echo "hermes_render_metadata=ok mode=0400 nonempty=true files=4 wiki_owner=hermes"
     '
 
 # Read-only Argus render metadata gate. The credential handoff separately
