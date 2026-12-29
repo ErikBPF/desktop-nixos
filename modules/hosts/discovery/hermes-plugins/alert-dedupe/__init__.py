@@ -165,16 +165,23 @@ class Ledger:
             return
         now = time.time() if now is None else now
         families = self.data.setdefault("families", {})
-        if verdict.kind == "resolved":
-            ep = self.find(verdict.family, verdict.since)
-            if ep is not None:
-                ep["resolved"] = True
-                ep["last_seen"] = now
-        else:
-            fam = families.setdefault(verdict.family, {"episodes": []})
-            ep = self.find(verdict.family, verdict.since)
+        # Grafana groups several hosts and can mix recoveries with active alerts.
+        # Multiple series can share the same minute and family. Close only
+        # when every matching block resolved, regardless of rendering order.
+        episodes = {}
+        for inst in verdict.instances:
+            key = (inst.family, inst.since)
+            episodes[key] = episodes.get(key, True) and inst.resolved
+        for (family, since), resolved in episodes.items():
+            ep = self.find(family, since)
+            if resolved:
+                if ep is not None:
+                    ep["resolved"] = True
+                    ep["last_seen"] = now
+                continue
+            fam = families.setdefault(family, {"episodes": []})
             if ep is None:
-                ep = {"since": verdict.since, "count": 0, "resolved": False, "thread_id": None}
+                ep = {"since": since, "count": 0, "resolved": False, "thread_id": None}
                 fam["episodes"].append(ep)
             ep["count"] = int(ep.get("count", 0)) + 1
             ep["resolved"] = False
@@ -229,8 +236,8 @@ def classify(text: str, ledger: Ledger, *, thread_id: Optional[str] = None) -> V
         return Verdict(kind="none")
     if not ledger.available:
         return Verdict(kind="unknown", instances=instances)
-    resolved = all(i.resolved for i in instances)
-    if resolved:
+    active = [i for i in instances if not i.resolved]
+    if not active:
         inst = instances[0]
         return Verdict(
             kind="resolved", instances=instances, family=inst.family,
@@ -241,7 +248,7 @@ def classify(text: str, ledger: Ledger, *, thread_id: Optional[str] = None) -> V
     counts: list[int] = []
     episode_counts: list[int] = []
     prior_thread = None
-    for inst in instances:
+    for inst in active:
         ep = ledger.find(inst.family, inst.since)
         if ep is not None and not ep.get("resolved"):
             kinds.append("repeat")
@@ -269,7 +276,7 @@ def classify(text: str, ledger: Ledger, *, thread_id: Optional[str] = None) -> V
         kind = "new_episode"
     else:
         kind = "repeat"
-    first = instances[0]
+    first = active[0]
     return Verdict(
         kind=kind,
         instances=instances,
@@ -334,7 +341,10 @@ def repeat_thread(text: str, ledger: Ledger) -> Optional[str]:
     verdict = classify(text, ledger)
     if verdict.kind != "repeat":
         return None
-    return verdict.prior_thread
+    if any(i.resolved for i in verdict.instances):
+        return None
+    threads = {ledger.find(i.family, i.since).get("thread_id") for i in verdict.instances}
+    return verdict.prior_thread if len(threads) == 1 else None
 
 
 def _usable_thread(thread: Any, parent_channel_id: str) -> bool:
@@ -343,6 +353,7 @@ def _usable_thread(thread: Any, parent_channel_id: str) -> bool:
         thread is not None
         and str(getattr(thread, "parent_id", "")) == str(parent_channel_id)
         and not bool(getattr(thread, "archived", False))
+        and not bool(getattr(thread, "locked", False))
     )
 
 
@@ -366,7 +377,10 @@ def install_thread_reuse() -> bool:
     added; the adapter's own client fetches the thread.
     """
     try:
-        from plugins.platforms.discord.adapter import DiscordAdapter
+        from gateway.platform_registry import platform_registry
+
+        # Importing the bundled adapter directly creates a second, unused class.
+        DiscordAdapter = platform_registry.get("discord").adapter_factory
     except Exception as exc:
         logger.debug("[alert-dedupe] thread reuse unavailable: %s", exc)
         return False
@@ -470,4 +484,3 @@ def transform_llm_output(*, response_text: str = "", session_id: str = "",
 def register(ctx: Any) -> None:
     ctx.register_hook("pre_llm_call", pre_llm_call)
     ctx.register_hook("transform_llm_output", transform_llm_output)
-    install_thread_reuse()

@@ -198,6 +198,8 @@ class ArgusSecurityContract(unittest.TestCase):
         )
         self.assertIn('ALERT_DEDUPE_MODE = "annotate";', argus)
         self.assertIn("/opt/data/plugins/alert-dedupe/selftest.py", healthcheck)
+        self.assertNotIn('handle("gateway:startup"', healthcheck)
+        self.assertIn('== [state["pid"], state["start_time"]]', healthcheck)
         self.assertIn('iter_hook_callbacks("pre_llm_call")', healthcheck)
         self.assertIn('"alert_dedupe" in getattr(_cb, "__module__", "")', healthcheck)
 

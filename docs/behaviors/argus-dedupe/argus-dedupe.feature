@@ -89,3 +89,10 @@ Feature: Deterministic recognition of repeated Grafana alert episodes
     And terminal and kanban remain disabled
     And the alert-dedupe plugin is enabled and mounted read-only
     And the plugin imports no network or subprocess module
+
+  Scenario: Route grouped repeats through the registered Discord adapter
+    Given a firing notification groups two hosts in the same open thread
+    When the registered Discord adapter receives both episodes again
+    Then it reuses the thread only if both episodes still point to that thread
+    And a mixed recovery marks only the recovered host resolved
+    And a firing block keeps its episode active regardless of recovery block order
