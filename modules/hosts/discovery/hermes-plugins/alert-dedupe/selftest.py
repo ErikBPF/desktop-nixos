@@ -200,16 +200,13 @@ def _adapter_classes():
 
 def with_fake_adapter(fn):
     adapter, client = _adapter_classes()
-    fake = types.ModuleType("plugins.platforms.discord.adapter")
-    fake.DiscordAdapter = adapter
-    names = ("plugins", "plugins.platforms", "plugins.platforms.discord",
-             "plugins.platforms.discord.adapter")
+    registry = types.ModuleType("gateway.platform_registry")
+    entry = types.SimpleNamespace(adapter_factory=adapter)
+    registry.platform_registry = types.SimpleNamespace(get={"discord": entry}.get)
+    names = ("gateway", "gateway.platform_registry")
     saved = {name: sys.modules.get(name) for name in names}
-    for name in names[:-1]:
-        mod = types.ModuleType(name)
-        mod.__path__ = []
-        sys.modules[name] = mod
-    sys.modules[names[-1]] = fake
+    sys.modules["gateway"] = types.ModuleType("gateway")
+    sys.modules["gateway.platform_registry"] = registry
     try:
         return fn(adapter, client)
     finally:
@@ -238,6 +235,8 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
         other = asyncio.run(adapter._auto_create_thread(_FakeMessage(changed)))
         assert other.id != first.id, (other.id, first.id)
         assert len(Adapter.created) == 2, Adapter.created
+        first.locked = True
+        assert not mod._usable_thread(first, first.parent_id)
     with_fake_adapter(lambda adapter, client: with_ledger(lambda: run(adapter, client)))
 
 
@@ -275,6 +274,23 @@ def test_delayed_repeat_uses_matched_episode_thread():
         assert delayed.id == older.id, (delayed.id, older.id)
         assert len(Adapter.created) == 2, Adapter.created
     with_fake_adapter(lambda adapter, client: with_ledger(lambda: run(adapter, client)))
+
+
+def test_grouped_repeats_require_one_shared_thread():
+    def run():
+        mod = load_plugin()
+        ledger = mod.Ledger.load()
+        second = FIRING.replace("[Grafana] ", "").replace("**orion**", "**kepler**")
+        grouped = FIRING + "\n" + second
+        ledger.commit(mod.classify(grouped, ledger), thread_id="123")
+        assert mod.repeat_thread(grouped, ledger) == "123", "lost second family"
+        ledger.commit(mod.classify(second, ledger), thread_id="456")
+        assert mod.repeat_thread(grouped, ledger) is None
+        mixed = RESOLVED + "\n" + second
+        ledger.commit(mod.classify(mixed, ledger), thread_id="456")
+        assert mod.repeat_thread(FIRING, ledger) is None
+        assert mod.repeat_thread(second, ledger) == "456"
+    with_ledger(run)
 
 
 def test_no_network_or_subprocess_imports():
