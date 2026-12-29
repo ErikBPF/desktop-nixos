@@ -13,7 +13,7 @@ def test_microvms_use_fast_pool_with_mount_ordering():
     assert 'microvm.stateDir = "/fast/microvms";' in module
     assert "disk = 32768;" in module
     assert "disk = 131072;" in module
-    assert module.count('unitConfig.RequiresMountsFor = "/fast/microvms";') == 3
+    assert module.count('unitConfig.RequiresMountsFor = "/fast/microvms";') == 4
     assert '"microvm-set-booted@"' in module
     assert '"install-microvm-${name}"' in module
 
