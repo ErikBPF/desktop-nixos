@@ -116,12 +116,12 @@ function textOf(message: AssistantMessage | undefined): string {
 }
 
 export type SubagentOptions = {
-	/** Model for children. Defaults to litellm/glm-5.3. */
+	/** Model for children. Defaults to litellm/glm-5.4. */
 	readonly childModel?: ModelRef;
 };
 
 export function createSubagentExtension(options: SubagentOptions = {}) {
-	const childModel: ModelRef = options.childModel ?? { provider: "litellm", modelId: "glm-5.3" };
+	const childModel: ModelRef = options.childModel ?? { provider: "litellm", modelId: "glm-5.4" };
 
 	const subagentTool = defineTool({
 		name: SUBAGENT_TOOL_NAME,
