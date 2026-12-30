@@ -161,6 +161,15 @@ in {
           perms = "0400"
         }
         template {
+          contents = "{{ with secret \"secret/data/home/romozinha-ntfy\" }}{{ .Data.data.NTFY_PUBLISHER_PASSWORD }}{{ end }}"
+          destination = "/run/romozinha-ntfy/password"
+          perms = "0400"
+          backup = false
+          exec {
+            command = ["${pkgs.coreutils}/bin/chown", "hermes:hermes", "/run/romozinha-ntfy/password"]
+          }
+        }
+        template {
           contents = "${hermesEnv "DAEDALUS_ENV"}"
           destination = "/run/vault-agent/hermes-daedalus.env"
           perms = "0400"

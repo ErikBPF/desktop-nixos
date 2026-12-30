@@ -32,6 +32,18 @@ def test_reject_spoofed_tailnet_source():
     assert "-d \"$address\" -p tcp --dport 443 -j DROP" in script
 
 
+def test_conduit_responses_discovery():
+    import re
+
+    render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    routes = re.findall(r"~(\S+) 1;", config)
+    for endpoint in ("capabilities", "toolsets", "models"):
+        assert any(re.fullmatch(route, f"GET:/v1/{endpoint}") for route in routes), endpoint
+    for denied in ("POST:/v1/toolsets", "GET:/v1/toolsets?all=1", "GET:/v1/toolsets/"):
+        assert not any(re.fullmatch(route, denied) for route in routes)
+
+
 def test_exchange_restricts_internal_clients():
     render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
     config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)

@@ -1,0 +1,53 @@
+--- a/ops.py
++++ b/ops.py
+@@ -26,2 +26,1 @@
+ from typing import Any, Callable, Dict, Mapping, Optional
+-from urllib.parse import urlsplit
+@@ -38,3 +37,2 @@
+ _SESSION = re.compile(r"^[^\s\x00-\x1f]{1,256}$")
+-MAX_ENDPOINT = 2048
+ DEFAULT_WATCH_TTL = 3600
+@@ -84,6 +82,3 @@
+     endpoint = raw.get("endpoint")
+-    if not isinstance(endpoint, str) or len(endpoint) > MAX_ENDPOINT:
+-        raise OpError("invalid_endpoint")
+-    parts = urlsplit(endpoint)
+-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
++    if not isinstance(endpoint, str) or not sender.NTFY_ENDPOINT.fullmatch(endpoint):
+         raise OpError("invalid_endpoint")
+--- a/sender.py
++++ b/sender.py
+@@ -13,2 +13,5 @@
+ import logging
++import os
++import re
++import stat
+ import threading
+@@ -18,2 +21,1 @@
+ from typing import Any, Callable, Container, Dict, Iterator, List, NamedTuple, Optional, Tuple
+-from urllib.parse import urlsplit
+@@ -30,2 +32,3 @@
+ DEFAULT_EVENTS = ("reply", "reply_failed", "cron")
++NTFY_ENDPOINT = re.compile(r"https://ntfy[.]homelab[.]pastelariadev[.]com/up[A-Za-z0-9]{12}[?]up=1")
+ TIMEOUT_SECONDS = 10.0
+@@ -164,4 +167,4 @@
+     endpoint = str(sub.get("endpoint") or "")
+-    if urlsplit(endpoint).scheme != "https":
+-        logger.warning("conduit push: skipped a subscription with a non-https endpoint")
++    if not NTFY_ENDPOINT.fullmatch(endpoint):
++        logger.warning("conduit push: skipped an unapproved destination")
+         return Attempt(sid, 0)
+@@ -174,3 +177,13 @@
+     try:
++        # Reopen the directory-mounted credential after every atomic rotation.
++        path = "/run/credentials/romozinha-ntfy/password"
++        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
++            info = os.fstat(stream.fileno())
++            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o400 or info.st_uid != os.getuid():
++                raise ValueError("invalid credential metadata")
++            password = stream.read(44)
++            if not re.fullmatch(r"[A-Za-z0-9_-]{43}", password):
++                raise ValueError("invalid credential")
+         with _quiet(), httpx.Client(
++            auth=("publisher", password), trust_env=False,
+             timeout=TIMEOUT_SECONDS, follow_redirects=False, transport=HTTP_TRANSPORT,
