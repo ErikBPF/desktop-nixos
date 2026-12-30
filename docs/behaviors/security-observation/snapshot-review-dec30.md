@@ -29,3 +29,21 @@ restore unreviewed status. No credentials or alert rules changed.
 Independent review of draft tree `f88f27f0` confirmed both exact matches
 and the negative controls. No broader exception is needed. The Python
 test exercises the classifier directly. No deployment is part of this change.
+
+## Deployment check at 5987547f
+
+The first daily scan after rollout credited all three homelab-iac matches
+and two of three desktop-nixos matches. PR #712 changed line 50 of
+`hermes-oci.nix` while the scanner change was under review. Line 120
+is byte-identical to the reviewed line at `2967e5ba`. Recomputing the
+unreviewed set from the new blob digest and the same Discord rule and
+coordinates reproduced the daily report digest exactly.
+
+The snapshot assertion failed before adding the new exact tuple. Retain
+both reviewed versions so older pinned snapshots still classify correctly.
+No new path exclusion or change to historical review is needed.
+
+PR #713 landed during verification and moved the identical line to 126.
+At `2a053e7b`, both the new test and pinned scan reproduced the missing
+credit. The one unreviewed digest matched the updated blob, rule and
+coordinates. The two exact additions retain both observed snapshots.

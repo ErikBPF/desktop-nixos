@@ -235,6 +235,10 @@ def test_snapshot_review_is_scoped_to_exact_repo_blob_and_span():
     assert reviewed("desktop-nixos", digest, "discord-client-id 106 10 106 53")
     assert reviewed("desktop-nixos", "4853918d05cbeffe28d02bbe8d784c82474366c306a57d29f32e6c30a2f7adf9",
                     "discord-client-id 120 10 120 53")
+    assert reviewed("desktop-nixos", "b5ea5cb9c043c0faf37d5ca5afe93650a56385fcdd0714839bf8214ea39ba915",
+                    "discord-client-id 126 10 126 53")
+    assert reviewed("desktop-nixos", "e79a4d761fce8d39e87d1ba090edd9fbe187d9e3d8b41b0cc7d03c4c4bbdfb06",
+                    "discord-client-id 120 10 120 53")
     assert reviewed("homelab-iac", "79105bf2b9d127ad3c22b298511ce403f2ce054dfb457d54f689749fd3409809",
                     "generic-api-key 7 5 7 72")
     for (repo, blob), span in scanner["REVIEWED_SPANS"].items():
