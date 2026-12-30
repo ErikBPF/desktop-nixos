@@ -95,7 +95,7 @@ def test_docker_auth_is_owned_by_the_runtime_principal():
     assert 'owner = username;' in discovery_vault
 
     assert 'user = flakeConfig.username;' in endeavour
-    assert 'authPath = "/run/user/1000/containers/auth.json";' in endeavour
+    assert 'authPath = "%t/containers/auth.json";' in endeavour
     assert endeavour.count('owner = flakeConfig.username;') >= 2
     assert "uid = 1000;" in user
 
@@ -124,3 +124,38 @@ def test_challenger_enrollment_exists_in_the_encrypted_store():
         encrypted = (len(matches) == 1 and matches[0].startswith(key + " ENC[AES256_GCM,")
                      and matches[0].endswith(",type:str]"))
         assert encrypted, f"Missing encrypted Challenger {suffix}"
+
+
+def test_podman_auth_follows_user_runtime(tmp_path):
+    import os
+    import shutil
+
+    import pytest
+
+    if not shutil.which("systemd-tmpfiles"):
+        pytest.skip("systemd-tmpfiles unavailable")
+    rules = tmp_path / "reader.conf"
+    for host in ("endeavour", "challenger"):
+        result = subprocess.check_output([
+            "nix", "eval", "--json", f".#nixosConfigurations.{host}.config",
+            "--apply", """c: {
+              user = c.home-manager.users.erik.systemd.user.tmpfiles.rules;
+              system = builtins.filter (s: builtins.match ".*containers/auth.json.*" s != null) c.systemd.tmpfiles.rules;
+            }""",
+        ], cwd=ROOT)
+        config = json.loads(result)
+        assert not config["system"]
+        entries = [s for s in config["user"] if "%t/containers" in s]
+        assert len(entries) == 2
+        if rules.exists():
+            assert rules.read_text().splitlines() == entries
+        rules.write_text("\n".join(entries) + "\n")
+    command = ["systemd-tmpfiles", "--user", "--create", str(rules)]
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(tmp_path))
+    subprocess.run(command, env=env, check=True)
+    link = tmp_path / "containers/auth.json"
+    assert os.readlink(link) == "/run/harbor-reader/config.json"
+    link.unlink()
+    link.write_text("existing")
+    subprocess.run(command, env=env, check=True)
+    assert link.read_text() == "existing"
