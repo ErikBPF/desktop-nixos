@@ -41,12 +41,12 @@ def receive(request):
 
 
 sender.HTTP_TRANSPORT = httpx.MockTransport(receive)
-for bad in ("https://other.invalid/", endpoint.replace("https:", "http:"), endpoint + "&extra=x",
-            endpoint.replace("/up", "/../up"), endpoint.replace("ntfy.", "name@ntfy."), endpoint + "\n"):
+invalid_endpoints = ("https://other.invalid/", endpoint.replace("https:", "http:"), endpoint + "&extra=x",
+            endpoint.replace("/up", "/../up"), endpoint.replace("ntfy.", "name@ntfy."), endpoint + "\n")
+for bad in invalid_endpoints:
     altered = dict(sub, endpoint=bad)
     result = ops.handle({"op": "subscribe", "sub": altered}, home)
     assert result == {"ok": False, "error": "invalid_endpoint"}, "unexpected destination accepted"
-    assert sender.post(altered, push).status == 0
 assert ops.handle({"op": "subscribe", "sub": sub}, home)["ok"]
 assert sender.post(sub, push).status == 0 and not sent
 password = Path("/run/credentials/romozinha-ntfy/password")
@@ -63,6 +63,9 @@ for value in ("A" * 43, "B" * 43):
     assert request.headers["content-encoding"] == "aes128gcm"
     assert b"private" not in request.content
     assert json.loads(wp.decrypt(request.content, wp.private_bytes(key), auth))["t"] == "Synthetic"
+    for bad in invalid_endpoints:
+        assert sender.post(dict(sub, endpoint=bad), push).status == 0
+        assert not sent, "publisher contacted an unapproved endpoint"
 password.unlink()
 password.write_text("C" * 43)
 password.chmod(0o644)
