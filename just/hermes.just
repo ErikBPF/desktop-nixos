@@ -324,3 +324,25 @@ stage-romozina-skills:
 # Check both live credential convergence and the gateway's connected adapters.
 verify-romozina:
     ssh -p 2222 "erik@$(just _host-ip discovery)" 'sudo -n systemctl start hermes-agent-healthcheck.service && systemctl is-active docker-hermes-agent.service'
+
+# Bootstrap only. Requires authorized OpenBao operator access and an owner-only handoff.
+seed-romozinha-conduit handoff:
+    @python3 -I scripts/seed-romozinha-conduit.py {{quote(handoff)}}
+
+# Exercise the internal SWAG-to-Hermes hop without printing a token or model response.
+verify-romozinha-conduit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ssh -p 2222 "erik@$(just _host-ip discovery)" 'bash -se' <<'REMOTE'
+    set -euo pipefail
+    systemctl is-active --quiet docker-romozinha-conduit.service
+    url=http://localhost/v1/models
+    check() {
+      sudo -n docker exec -i swag curl -q --unix-socket /config/romozinha-socket/chat.sock --noproxy '*' -sS --max-time 15 --config - -o /dev/null -w '%{http_code}' "$url"
+    }
+    test "$(check </dev/null)" = 401
+    token=$(sudo -n cat /run/vault-agent/romozinha-conduit.token)
+    [[ $token =~ ^[a-zA-Z0-9_-]{43}$ ]]
+    test "$(printf 'header = "Authorization: Bearer %s"\n' "$token" | check)" = 200
+    echo 'Internal Conduit authorization passed.'
+    REMOTE

@@ -47,7 +47,7 @@ in {
       meta.platforms = ["x86_64-linux"];
     };
   in {
-    imports = [inputs.hermes-flake.nixosModules.hermes-agent-oci];
+    imports = [inputs.hermes-flake.nixosModules.hermes-agent-oci ./_conduit.nix];
 
     assertions = [
       {

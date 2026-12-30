@@ -151,6 +151,11 @@ in {
           }
         }
         template {
+          contents = "{{ with secret \"secret/data/home/romozinha-conduit\" }}{{ .Data.data.ROMOZINHA_CONDUIT_TOKEN }}{{ end }}"
+          destination = "/run/vault-agent/romozinha-conduit.token"
+          perms = "0400"
+        }
+        template {
           contents = "${romozinaEnv}"
           destination = "/run/vault-agent/hermes-agent.env"
           perms = "0400"
