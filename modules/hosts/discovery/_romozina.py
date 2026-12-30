@@ -142,6 +142,15 @@ print(json.dumps([state,time.monotonic()-heartbeat['monotonic'],model]))
     gateway(*json.loads(status))
 
 
+def check_skills(root):
+    for category in ("meta", "research", "development"):
+        directory = root / category
+        require(directory.is_dir() and any(p.is_file() and p.stat().st_size
+                                           for p in directory.rglob("SKILL.md")))
+    guidance = root / "development/homelab-repo-ops/SKILL.md"
+    require(guidance.is_file() and guidance.stat().st_size)
+
+
 def write_mobile_env(path, model_key):
     # A new internal credential lives only for this container generation.
     path.unlink(missing_ok=True)
@@ -152,8 +161,20 @@ def write_mobile_env(path, model_key):
 def render(token, env, mobile_env):
     upstream = server_key(env.splitlines())
     require(re.fullmatch(r"[A-Za-z0-9_-]{43}", token) and token != upstream)
-    mobile = server_key(mobile_env.splitlines())
-    require(mobile not in (upstream, token))
+    mobile_route = "            return 503;"
+    if mobile_env is not None:
+        mobile = server_key(mobile_env.splitlines())
+        require(mobile not in (upstream, token))
+        mobile_route = f"""
+            proxy_set_header Accept $http_accept;
+            proxy_set_header Content-Type $http_content_type;
+            proxy_set_header Last-Event-ID $http_last_event_id;
+            proxy_set_header X-Hermes-Session-Id $http_x_hermes_session_id;
+            proxy_set_header X-Hermes-Session-Key $http_x_hermes_session_key;
+            set $agent hermes-conduit:8642;
+            proxy_pass http://$agent;
+            proxy_set_header Connection "";
+            proxy_set_header Authorization "Bearer {mobile}";"""
     session = (r"(api_[0-9]{10}_[0-9a-f]{8}|run_[0-9a-f]{32}|"
                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})")
     return f"""
@@ -196,15 +217,7 @@ http {{
             proxy_set_header Authorization "Bearer {upstream}";
         }}
         location / {{
-            proxy_set_header Accept $http_accept;
-            proxy_set_header Content-Type $http_content_type;
-            proxy_set_header Last-Event-ID $http_last_event_id;
-            proxy_set_header X-Hermes-Session-Id $http_x_hermes_session_id;
-            proxy_set_header X-Hermes-Session-Key $http_x_hermes_session_key;
-            set $agent hermes-conduit:8642;
-            proxy_pass http://$agent;
-            proxy_set_header Connection "";
-            proxy_set_header Authorization "Bearer {mobile}";
+{mobile_route}
         }}
     }}
 }}
@@ -220,7 +233,13 @@ def live_env(container):
 
 
 def live_config(token):
-    return render(token, live_env("hermes-agent"), live_env("hermes-conduit"))
+    primary = live_env("hermes-agent")
+    try:
+        mobile = live_env("hermes-conduit")
+    except (subprocess.SubprocessError, json.JSONDecodeError):
+        # A successful mobile start refreshes the proxy. Never fall back to primary chat.
+        mobile = None
+    return render(token, primary, mobile)
 
 
 def prepare_socket(directory):
@@ -273,6 +292,7 @@ if __name__ == "__main__":
         elif sys.argv[1] == "prepare-socket":
             prepare_socket(Path(sys.argv[2]))
         elif sys.argv[1] == "mobile-env":
+            check_skills(Path(os.environ["SKILL_ROOT"]))
             key, _ = rendered_keys()
             authorize(key)
             write_mobile_env(Path("/run/hermes-conduit/api.env"), key)

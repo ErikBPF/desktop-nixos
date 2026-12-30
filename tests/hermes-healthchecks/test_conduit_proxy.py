@@ -209,3 +209,35 @@ def test_conduit_env_excludes_primary_credentials(tmp_path):
     first = guard["server_key"](lines)
     guard["write_mobile_env"](env, "rotated")
     assert guard["server_key"](env.read_text().splitlines()) != first
+
+
+def test_phone_refresh_preserves_jobs_during_mobile_outage(monkeypatch):
+    import json
+    import subprocess
+
+    def inspect(command, **kwargs):
+        if command[-1] == "hermes-conduit":
+            return ""
+        return json.dumps(["API_SERVER_KEY=" + "P" * 32])
+
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    config = runpy.run_path(str(HOST / "_romozina.py"))["live_config"]("R" * 43)
+    jobs, chat = config.split("location /api/jobs {")[1].split("location / {")
+    assert 'if ($http_authorization != "Bearer ' + "R" * 43 in config
+    assert "hermes-agent:8642" in jobs and "P" * 32 in jobs
+    assert "return 503;" in chat and "proxy_pass" not in chat
+
+
+def test_missing_skills_prevent_mobile_start(tmp_path):
+    validate = runpy.run_path(str(HOST / "_romozina.py"))["check_skills"]
+    for category in ("meta", "research", "development"):
+        with pytest.raises(ValueError):
+            validate(tmp_path)
+        assert not (tmp_path / category).exists()
+        skill = tmp_path / category / "homelab-repo-ops"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("synthetic")
+    validate(tmp_path)
+    (tmp_path / "development/homelab-repo-ops/SKILL.md").write_text("")
+    with pytest.raises(ValueError):
+        validate(tmp_path)

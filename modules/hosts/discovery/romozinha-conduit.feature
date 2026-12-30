@@ -47,3 +47,8 @@ Feature: Romozinha chat from the registered phone
     When Conduit sends a permitted job request
     Then only the primary gateway receives it with the primary credential
     And mobile session headers are omitted
+    And a proxy refresh during a mobile outage keeps schedules available and returns 503 for chat
+
+  Scenario: Start only with the staged skill release
+    When any required skill category or repository guidance is missing
+    Then the mobile preflight fails before Docker can create empty source directories

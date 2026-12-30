@@ -34,7 +34,7 @@ in {
   };
 
   systemd.services.docker-romozinha-conduit = {
-    after = ["vault-agent.service" "docker-hermes-agent.service" "docker-hermes-conduit.service"];
+    after = ["vault-agent.service" "docker-hermes-agent.service"];
     requires = ["vault-agent.service"];
     wants = ["docker-hermes-conduit.service"];
     path = [pkgs.docker];
