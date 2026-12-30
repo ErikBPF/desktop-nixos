@@ -3,7 +3,7 @@
   lib,
   ...
 }: let
-  refresh = "${pkgs.systemd}/bin/systemctl --no-block try-restart docker-romozinha-conduit.service";
+  refresh = "${pkgs.systemd}/bin/systemctl --no-block restart docker-romozinha-conduit.service";
   proxy = pkgs.dockerTools.buildLayeredImage {
     name = "romozinha-conduit";
     config = {
@@ -36,7 +36,7 @@ in {
       RuntimeDirectory = "romozinha-conduit";
       RuntimeDirectoryMode = "0700";
       RestartSec = "10s";
-      ExecStartPre = ["${pkgs.python3}/bin/python3 -I ${./_conduit.py}"];
+      ExecStartPre = ["${pkgs.python3}/bin/python3 -I ${./_romozina.py} conduit"];
     };
   };
 

@@ -7,7 +7,7 @@ HOST = Path(__file__).resolve().parents[2] / "modules/hosts/discovery"
 
 
 def test_mobile_credentials_are_separate():
-    script = HOST / "_conduit.py"
+    script = HOST / "_romozina.py"
     assert script.exists()
     render = runpy.run_path(str(script))["render"]
     token = "T" * 43
@@ -33,7 +33,7 @@ def test_reject_spoofed_tailnet_source():
 
 
 def test_exchange_restricts_internal_clients():
-    render = runpy.run_path(str(HOST / "_conduit.py"))["render"]
+    render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
     config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
     assert "map $request_method:$request_uri $chat" in config
     assert 'if ($chat = 0) { return 404; }' in config
@@ -54,7 +54,7 @@ def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch
         return json.dumps(["API_SERVER_KEY=" + active, "OTHER=private"])
 
     monkeypatch.setattr(subprocess, "check_output", inspect)
-    config = runpy.run_path(str(HOST / "_conduit.py"))["live_config"]
+    config = runpy.run_path(str(HOST / "_romozina.py"))["live_config"]
     before = config("T" * 43)
     revoked = config("R" * 43)
     assert "T" * 43 in before and "T" * 43 not in revoked
@@ -65,3 +65,9 @@ def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch
     unit = (HOST / "_conduit.nix").read_text()
     assert "docker-hermes-agent.serviceConfig.ExecStartPost" in unit
     assert "romozina-credential.service" not in unit
+
+
+def test_recovery_starts_inactive_gateway():
+    unit = (HOST / "_conduit.nix").read_text()
+    assert "systemctl --no-block restart docker-romozinha-conduit.service" in unit
+    assert "docker-hermes-agent.serviceConfig.ExecStartPost = lib.mkAfter [refresh]" in unit

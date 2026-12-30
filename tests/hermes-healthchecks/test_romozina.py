@@ -96,12 +96,23 @@ def test_api_rotation_reconciles_only_when_server_changes(guard, monkeypatch):
     restart = Mock()
     monkeypatch.setattr(guard, "restart", restart)
     monkeypatch.setattr(guard, "authorize", lambda key: None)
-    env = ["OPENAI_API_KEY=synthetic", "API_SERVER_KEY=existing"]
+    env = ["OPENAI_API_KEY=synthetic", "API_SERVER_KEY=existing-server-key"]
     monkeypatch.setattr(guard, "docker", lambda *args: json.dumps(env))
     guard.check("reconcile", guard.credentials(env + ["ROMOZINHA_CONDUIT_TOKEN=mobile-only"]))
     restart.assert_not_called()
-    guard.check("reconcile", guard.credentials([env[0], "API_SERVER_KEY=replaced"]))
+    guard.check("reconcile", guard.credentials([env[0], "API_SERVER_KEY=replaced-server-key"]))
     restart.assert_called_once_with()
     for bad in (env[:1], env + [env[1]], env + [" API_SERVER_KEY=bad"]):
         with pytest.raises(ValueError):
             guard.credentials(bad)
+
+
+def test_bad_api_render_never_restarts_hermes(guard, monkeypatch):
+    restart = Mock()
+    monkeypatch.setattr(guard, "restart", restart)
+    monkeypatch.setattr(guard, "authorize", lambda key: None)
+    monkeypatch.setattr(guard, "running_keys", lambda: (KEY, "A" * 32))
+    for bad in ("short", "B" * 31 + "$", "C" * 513):
+        with pytest.raises(ValueError):
+            guard.check("reconcile", guard.credentials(["OPENAI_API_KEY=" + KEY, "API_SERVER_KEY=" + bad]))
+    restart.assert_not_called()

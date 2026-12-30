@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -28,8 +29,14 @@ def parse_key(lines, name="OPENAI_API_KEY"):
     return keys[0]
 
 
+def server_key(lines):
+    key = parse_key(lines, "API_SERVER_KEY")
+    require(re.fullmatch(r"[A-Za-z0-9_./+=~-]{16,512}", key))
+    return key
+
+
 def credentials(lines):
-    return parse_key(lines), parse_key(lines, "API_SERVER_KEY")
+    return parse_key(lines), server_key(lines)
 
 
 def rendered_keys():
@@ -119,8 +126,73 @@ print(json.dumps([state,time.monotonic()-heartbeat['monotonic'],model]))
     gateway(*json.loads(status))
 
 
+def render(token, env):
+    upstream = server_key(env.splitlines())
+    require(re.fullmatch(r"[A-Za-z0-9_-]{43}", token) and token != upstream)
+    return f"""
+pid /tmp/nginx.pid;
+error_log stderr crit;
+events {{}}
+http {{
+    access_log off;
+    resolver 127.0.0.11 ipv6=off valid=10s;
+    map $request_method:$request_uri $chat {{
+        default 0;
+        ~^GET:/health$ 1;
+        ~^GET:/v1/(models|capabilities)$ 1;
+        ~^GET:/v1/responses/[A-Za-z0-9_-]+$ 1;
+        ~^GET:/v1/runs/[A-Za-z0-9_-]+(/events)?$ 1;
+        ~^POST:/v1/(responses|runs)$ 1;
+        ~^POST:/v1/runs/[A-Za-z0-9_-]+/stop$ 1;
+    }}
+    server {{
+        listen 8080;
+        client_max_body_size 16m;
+        location / {{
+            if ($http_authorization != "Bearer {token}") {{ return 401; }}
+            if ($chat = 0) {{ return 404; }}
+            proxy_pass_request_headers off;
+            proxy_set_header Accept $http_accept;
+            proxy_set_header Content-Type $http_content_type;
+            proxy_set_header Last-Event-ID $http_last_event_id;
+            proxy_set_header X-Hermes-Session-Id $http_x_hermes_session_id;
+            proxy_set_header X-Hermes-Session-Key $http_x_hermes_session_key;
+            set $agent hermes-agent:8642;
+            proxy_pass http://$agent;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Authorization "Bearer {upstream}";
+            proxy_buffering off;
+            proxy_read_timeout 10m;
+        }}
+    }}
+}}
+"""
+
+
+def live_config(token):
+    # A pending render may not have passed the agent's authorization gate yet.
+    raw = subprocess.check_output(
+        ["docker", "inspect", "--format", "{{if .State.Running}}{{json .Config.Env}}{{end}}",
+         "hermes-agent"], timeout=8, stderr=subprocess.DEVNULL)
+    return render(token, "\n".join(line for line in json.loads(raw)
+                                    if line.lstrip().startswith("API_SERVER_KEY=")))
+
+
+def configure_proxy():
+    root = Path("/run/vault-agent")
+    config = live_config((root / "romozinha-conduit.token").read_text())
+    # The non-root container receives just this file via a read-only bind mount.
+    dest = Path("/run/romozinha-conduit/nginx.conf")
+    dest.write_text(config)
+    dest.chmod(0o444)
+
+
 if __name__ == "__main__":
     try:
-        check(sys.argv[1], rendered_keys())
+        if sys.argv[1] == "conduit":
+            configure_proxy()
+        else:
+            check(sys.argv[1], rendered_keys())
     except Exception:
         sys.exit("Romozina check failed: " + sys.argv[1])
