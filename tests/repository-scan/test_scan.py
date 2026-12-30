@@ -233,6 +233,10 @@ def test_snapshot_review_is_scoped_to_exact_repo_blob_and_span():
     reviewed = scanner["reviewed_match"]
     digest = "4bd23d11c25a3f1e1b6a8fbbd7991183476b8f6b5613dc1ab57d0eea6324f570"
     assert reviewed("desktop-nixos", digest, "discord-client-id 106 10 106 53")
+    assert reviewed("desktop-nixos", "4853918d05cbeffe28d02bbe8d784c82474366c306a57d29f32e6c30a2f7adf9",
+                    "discord-client-id 120 10 120 53")
+    assert reviewed("homelab-iac", "79105bf2b9d127ad3c22b298511ce403f2ce054dfb457d54f689749fd3409809",
+                    "generic-api-key 7 5 7 72")
     for (repo, blob), span in scanner["REVIEWED_SPANS"].items():
         assert reviewed(repo, blob, span)
         assert not reviewed("homelab-gitops", blob, span)
