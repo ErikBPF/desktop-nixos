@@ -98,10 +98,10 @@ def parse_instances(text: str) -> list[Instance]:
         return []
     # Persisted text is prefixed with the sender label, e.g. "[Grafana] 🔴 ...".
     text = re.sub(r"^\s*\[[^\]\n]{1,40}\]\s*", "", text)
-    rule_match = _RULE.search(text)
-    if not rule_match:
+    rules = set(_RULE.findall(text))
+    if len(rules) != 1:
         return []
-    rule = _clean(rule_match.group(1))
+    rule = _clean(rules.pop())
     out: list[Instance] = []
     for block in _INSTANCE_SPLIT.split(text):
         block = block.strip()
@@ -109,9 +109,9 @@ def parse_instances(text: str) -> list[Instance]:
             continue
         first, _, body = block.partition("\n")
         severity_match = re.search(r"\b(critical|warning|info)\b", first, re.I)
-        since_match = _SINCE.search(block)
-        if not since_match:
-            continue
+        starts = _SINCE.findall(block)
+        if len(starts) != 1:
+            return []
         host_match = _HOST.search(first)
         unit_match = _UNIT.search(body or first)
         out.append(
@@ -119,12 +119,12 @@ def parse_instances(text: str) -> list[Instance]:
                 host=host_match.group(1).strip() if host_match else "-",
                 severity=(severity_match.group(1).lower() if severity_match else "unknown"),
                 rule=rule,
-                since=since_match.group(1),
+                since=starts[0],
                 unit=unit_match.group(1) if unit_match else "",
                 resolved=("Previous condition:" in block) or ("\U0001F7E2" in block[:2]),
             )
         )
-    return out
+    return out if len(out) == text.count("🔴") + text.count("🟢") else []
 
 
 class Ledger:
@@ -332,19 +332,19 @@ def input_note(verdict: Verdict, prior_thread_id: Optional[str]) -> Optional[str
 
 
 def repeat_thread(text: str, ledger: Ledger) -> Optional[str]:
-    """Thread of the matched live episode, when this occurrence is a repeat.
-
-    The key is the episode the message's own ``since`` matches, not the newest
-    episode of the family. A delayed repeat of an older episode must not be
-    routed into a newer episode's thread.
-    """
-    verdict = classify(text, ledger)
-    if verdict.kind != "repeat":
+    """Reuse one shared thread only when every episode is accounted for."""
+    if not ledger.available:
         return None
-    if any(i.resolved for i in verdict.instances):
+    instances = parse_instances(text)
+    if not instances:
         return None
-    threads = {ledger.find(i.family, i.since).get("thread_id") for i in verdict.instances}
-    return verdict.prior_thread if len(threads) == 1 else None
+    threads = set()
+    for inst in instances:
+        episode = ledger.find(inst.family, inst.since)
+        if not episode or (episode["resolved"] and not inst.resolved):
+            return None
+        threads.add(episode.get("thread_id"))
+    return threads.pop() if len(threads) == 1 else None
 
 
 def _usable_thread(thread: Any, parent_channel_id: str) -> bool:
@@ -368,7 +368,7 @@ async def _fetch_thread(adapter: Any, thread_id: str) -> Any:
 
 
 def install_thread_reuse() -> bool:
-    """Route a repeat into its recorded open thread before the adapter creates one.
+    """Route a repeat or recovery into its recorded open thread before the adapter creates one.
 
     Hermes has no plugin hook at the auto-thread creation site, so this wraps the
     Discord adapter's private ``_auto_create_thread``. The wrapper is fail-open:
@@ -390,7 +390,7 @@ def install_thread_reuse() -> bool:
 
     async def _auto_create_thread(self: Any, message: Any) -> Any:
         try:
-            if _mode() != "off":
+            if _mode() != "off" and getattr(message, "webhook_id", None):
                 text = getattr(message, "content", "") or ""
                 ledger = Ledger.load()
                 prior = repeat_thread(text, ledger)

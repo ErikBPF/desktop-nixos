@@ -96,3 +96,10 @@ Feature: Deterministic recognition of repeated Grafana alert episodes
     Then it reuses the thread only if both episodes still point to that thread
     And a mixed recovery marks only the recovered host resolved
     And a firing block keeps its episode active regardless of recovery block order
+
+  Scenario: Grafana recovery follows the open thread of the firing episode
+    Given every notification block matches a known episode in one open thread
+    When the Discord webhook reports a partial or full recovery
+    Then the adapter reuses that thread without archiving it
+    And human copies, unknown episodes, mixed rules and split threads use normal Discord routing
+    And mixed rules or ambiguous start times leave existing episode mappings unchanged
