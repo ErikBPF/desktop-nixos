@@ -117,12 +117,14 @@ REVIEWED_SPANS = {
     ("servarr", "4e8a02160f38c889e847654f75daf38fc8c9ab43bce5122f17e245d53b0e5a31"): "generic-api-key 6 35 6 70",
     # Discord allowed user IDs
     ("desktop-nixos", "4bd23d11c25a3f1e1b6a8fbbd7991183476b8f6b5613dc1ab57d0eea6324f570"): "discord-client-id 106 10 106 53",
+    ("desktop-nixos", "4853918d05cbeffe28d02bbe8d784c82474366c306a57d29f32e6c30a2f7adf9"): "discord-client-id 120 10 120 53",
     # Kepler migration prerequisites in prose
     ("desktop-nixos", "ef799497290401739014dcb288104faec4f9ae8b4f9861816d91724949624ea0"): "generic-api-key 56 45 56 85",
     # Synthetic PEM delimiters around a non-key test string
     ("desktop-nixos", "6b17ae85e0218e1a7dbcf9047e74e6ab31dcef4422098dbe4748d5a04c5fa8fc"): "private-key 399 15 401 39",
     # Provider signing key fingerprint
     ("homelab-iac", "8b398e60a893d03181beb48adfbc0302964a72ca5e2f2a38c7838e15b41ab268"): "generic-api-key 7 5 7 72",
+    ("homelab-iac", "79105bf2b9d127ad3c22b298511ce403f2ce054dfb457d54f689749fd3409809"): "generic-api-key 7 5 7 72",
     # Authentik signing key object UUID
     ("homelab-iac", "5be529950c34ad26f330d94eba4dfb12de10ccd17a1435a4f36c06892bbc3888"): "generic-api-key 36 4 36 70",
     # Contract fixture for the same public UUID
