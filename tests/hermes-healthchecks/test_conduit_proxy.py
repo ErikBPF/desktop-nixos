@@ -144,3 +144,26 @@ def test_missed_rotation_is_repaired_without_authorizing_hermes(tmp_path):
     unit = (HOST / "_conduit.nix").read_text()
     assert "systemd.timers.romozinha-conduit-refresh" in unit
     assert "ExecCondition" in unit and "phone-current" in unit
+
+
+def test_conduit_schedule_routes():
+    import re
+
+    render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    rules = re.findall(r'^\s*"?~(\^\S+\$)"? 1;', config, re.MULTILINE)
+    job = "/api/jobs/abcdef123456"
+    for allowed in (
+        "GET:/api/jobs?include_disabled=true", "POST:/api/jobs",
+        "PATCH:" + job, "DELETE:" + job,
+        *(f"POST:{job}/{action}" for action in ("pause", "resume", "run")),
+    ):
+        assert any(re.fullmatch(rule, allowed) for rule in rules), allowed
+    for denied in (
+        "GET:/api/jobs", "GET:/api/jobs?include_disabled=true&extra=1",
+        "GET:/api/jobsXinclude_disabled=true", "POST:/api/jobs?run=true",
+        "DELETE:/api/jobs", "DELETE:/api/jobs/name", "DELETE:" + job + "0",
+        "PATCH:" + job + "?x", "POST:" + job + "/%72un", "GET:" + job + "/run",
+        "POST:" + job + "/run/", "POST:" + job + "/unknown",
+    ):
+        assert not any(re.fullmatch(rule, denied) for rule in rules), denied

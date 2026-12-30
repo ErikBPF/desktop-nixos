@@ -146,6 +146,10 @@ http {{
         ~^GET:/v1/runs/[A-Za-z0-9_-]+(/events)?$ 1;
         ~^POST:/v1/(responses|runs)$ 1;
         ~^POST:/api/platforms/conduit/events$ 1;
+        ~^GET:/api/jobs[?]include_disabled=true$ 1;
+        ~^POST:/api/jobs$ 1;
+        "~^(PATCH|DELETE):/api/jobs/[0-9a-f]{{12}}$" 1;
+        "~^POST:/api/jobs/[0-9a-f]{{12}}/(pause|resume|run)$" 1;
         ~^POST:/v1/runs/[A-Za-z0-9_-]+/stop$ 1;
     }}
     server {{
