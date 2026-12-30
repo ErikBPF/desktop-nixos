@@ -80,3 +80,29 @@ only the primary agent. If validation fails, inspect the renderer and proxy
 health before retrying. Never print the environment or Docker inspection
 data. For rollback, stage the previous reviewed skill revision and preview
 and switch the corresponding host revision. Keep prior bundles until verified.
+
+## Conduit mobile chat
+
+Use the phone's system Tailscale client with the registered device identity,
+tailnet DNS and subnet routes. Choose Hermes Agent and Responses API in
+Conduit. Enter the HTTPS origin from the private SWAG runbook without a
+`/v1` suffix. Keep certificate verification enabled. The token grants chat
+access to an agent that can execute tools. Treat it as a privileged credential.
+
+Before activation, save the generated token privately on the device.
+Run `just seed-romozinha-conduit /absolute/path/to/handoff.secrets.json`
+only with operator approval. The mode-0600 file must contain exactly
+`ROMOZINHA_CONDUIT_TOKEN` with 32 random bytes encoded as unpadded base64url.
+The recipe uses the bootstrap credential over stdin, creates only an absent
+KV entry, and verifies the value. Remove the handoff after verification.
+A different existing token requires a separate authorized rotation.
+
+Preview the Discovery switch, check the Vault Agent and private gateway
+with `just verify-romozinha-conduit` before activating the reviewed SWAG pin, then validate Nginx. Verify an
+unregistered peer receives 403. From the registered phone verify model
+discovery and a streamed chat. A 401 indicates failed authentication.
+The mobile gateway has no published ports. It reads the rendered credentials
+at startup and rebinds them on render changes. No push routes are enabled.
+
+To withdraw access, remove the reviewed SWAG route first and revert the
+host change. The OpenBao entry survives rollback. Revoke it separately.
