@@ -232,14 +232,18 @@ def live_env(container):
     return "\n".join(line for line in json.loads(raw) if line.lstrip().startswith("API_SERVER_KEY="))
 
 
-def live_config(token):
-    primary = live_env("hermes-agent")
+def mobile_env():
     try:
         mobile = live_env("hermes-conduit")
-    except (subprocess.SubprocessError, json.JSONDecodeError):
-        # A successful mobile start refreshes the proxy. Never fall back to primary chat.
-        mobile = None
-    return render(token, primary, mobile)
+        server_key(mobile.splitlines())
+        return mobile
+    except (subprocess.SubprocessError, ValueError, OSError):
+        # Keep jobs available without ever falling back to primary chat.
+        return None
+
+
+def live_config(token):
+    return render(token, live_env("hermes-agent"), mobile_env())
 
 
 def prepare_socket(directory):
@@ -271,8 +275,12 @@ def phone_matches(device, active):
     # starts. Compare it independently of Hermes and LiteLLM availability.
     try:
         token = device.read_text()
-        return bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
-                    and f'if ($http_authorization != "Bearer {token}")' in active.read_text())
+        current = active.read_text()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token) or (
+                f'if ($http_authorization != "Bearer {token}")' not in current):
+            return False
+        # Retry a failed inspection without cycling the jobs route every minute.
+        return "return 503;" not in current or mobile_env() is None
     except (OSError, UnicodeError):
         return False
 

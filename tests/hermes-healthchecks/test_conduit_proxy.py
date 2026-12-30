@@ -241,3 +241,30 @@ def test_missing_skills_prevent_mobile_start(tmp_path):
     (tmp_path / "development/homelab-repo-ops/SKILL.md").write_text("")
     with pytest.raises(ValueError):
         validate(tmp_path)
+
+
+def test_reconcile_transient_inspection_without_phone_rotation(tmp_path, monkeypatch):
+    import json
+    import subprocess
+
+    unavailable = True
+
+    def inspect(command, **kwargs):
+        if command[-1] == "hermes-conduit" and unavailable:
+            raise subprocess.TimeoutExpired(command, 8)
+        key = "P" if command[-1] == "hermes-agent" else "M"
+        return json.dumps(["API_SERVER_KEY=" + key * 32])
+
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    guard = runpy.run_path(str(HOST / "_romozina.py"))
+    token, active = tmp_path / "phone", tmp_path / "active"
+    token.write_text("T" * 43)
+    active.write_text(guard["live_config"](token.read_text()))
+    assert "return 503;" in active.read_text() and "hermes-agent:8642" in active.read_text()
+    assert guard["phone_matches"](token, active)  # Preserve jobs while still offline.
+    unavailable = False
+    assert not guard["phone_matches"](token, active)
+    active.write_text(guard["live_config"](token.read_text()))
+    assert "hermes-conduit:8642" in active.read_text()
+    assert "hermes-agent:8642" in active.read_text()
+    assert guard["phone_matches"](token, active)

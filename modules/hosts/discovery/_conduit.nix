@@ -66,6 +66,7 @@ in {
       AccuracySec = "5s";
     };
   };
+  systemd.services.romozinha-conduit-refresh.path = [pkgs.docker];
   systemd.services.romozinha-conduit-refresh.serviceConfig = {
     Type = "oneshot";
     ExecCondition = "${pkgs.python3}/bin/python3 -I ${./_romozina.py} phone-current";
