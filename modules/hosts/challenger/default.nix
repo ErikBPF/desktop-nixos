@@ -172,7 +172,7 @@ in {
       secretIdFile = config.sops.secrets.openbao-harbor-reader-challenger-secret-id.path;
       format = "docker";
       user = flakeConfig.username;
-      authPath = "/run/user/1000/containers/auth.json";
+      authPath = "%t/containers/auth.json";
     };
 
     system.stateVersion = "25.11";

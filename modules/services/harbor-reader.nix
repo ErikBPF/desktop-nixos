@@ -1,4 +1,6 @@
-{config, ...}: {
+{config, ...}: let
+  inherit (config) username;
+in {
   flake.modules.nixos.harbor-reader = {
     config,
     lib,
@@ -6,6 +8,7 @@
     ...
   }: let
     cfg = config.services.harborReader;
+    sessionAuth = cfg.authPath != null && lib.hasPrefix "%t/" cfg.authPath;
     registry = "harbor.homelab.pastelariadev.com";
     secretPath = "secret/data/fleet/harbor/readers/${cfg.secretName}";
     userGroup =
@@ -84,6 +87,10 @@
     config = lib.mkIf cfg.enable {
       assertions = [
         {
+          assertion = !sessionAuth || cfg.user == username;
+          message = "Harbor runtime links must belong to the Home Manager user";
+        }
+        {
           assertion = cfg.format == "k3s" || (cfg.user != null && cfg.authPath != null);
           message = "services.harborReader docker format requires user and authPath";
         }
@@ -152,7 +159,13 @@
           };
       };
 
-      systemd.tmpfiles.rules = lib.optionals (cfg.authPath != null) [
+      # logind recreates the Podman runtime directory after system tmpfiles runs.
+      home-manager.users.${username}.systemd.user.tmpfiles.rules = lib.optionals sessionAuth [
+        "d ${builtins.dirOf cfg.authPath} 0700 - - - -"
+        "L ${cfg.authPath} - - - - /run/harbor-reader/config.json"
+      ];
+
+      systemd.tmpfiles.rules = lib.optionals (cfg.authPath != null && !sessionAuth) [
         "d ${builtins.dirOf cfg.authPath} 0700 ${cfg.user} ${userGroup} -"
         "L+ ${cfg.authPath} - - - - /run/harbor-reader/config.json"
       ];

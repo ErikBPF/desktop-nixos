@@ -121,7 +121,7 @@ in {
       secretIdFile = config.sops.secrets.openbao-harbor-reader-endeavour-secret-id.path;
       format = "docker";
       user = flakeConfig.username;
-      authPath = "/run/user/1000/containers/auth.json";
+      authPath = "%t/containers/auth.json";
     };
 
     environment.etc."libinput/local-overrides.quirks".text = ''
