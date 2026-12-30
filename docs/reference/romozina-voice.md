@@ -105,7 +105,21 @@ GET requests to `/v1/capabilities` and `/v1/toolsets`. The latter exposes tool n
 The verification recipe checks both paths and `/v1/models` with and without credentials.
 A 401 indicates failed authentication.
 The mobile gateway listens only on a Unix socket shared with SWAG. It has no TCP listener. It pairs the rendered device token with the running agent key
-at startup and refreshes on device rotation or successful agent start. No push routes are enabled.
+at startup and refreshes on device rotation or successful agent start.
+
+### Conduit schedules
+
+The registered phone can list all Romozinha jobs, including disabled jobs and
+prompts from other sessions. It can create, edit, delete, pause, resume and
+run jobs. Scheduled prompts may use agent tools. Treat the device as an
+administrator of the entire Romozinha schedule. The token provides no
+per-session isolation.
+
+The list request uses exactly `GET /api/jobs?include_disabled=true`.
+Only Hermes-generated 12-character lowercase hexadecimal IDs are accepted
+for changes to individual jobs. Verify the list without displaying its body.
+Exercise writes only against synthetic jobs in isolation. Removing the routes
+withdraws access and leaves existing schedules running.
 
 To withdraw access, remove the reviewed SWAG route first and revert the
 host change. The OpenBao entry survives rollback. Revoke it separately.

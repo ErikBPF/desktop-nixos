@@ -28,3 +28,10 @@ Feature: Romozinha chat from the registered phone
   Scenario: Isolate the credential exchange from other Docker clients
     When a bridge peer presents a valid phone bearer without the SWAG socket mount
     Then it cannot connect to the mobile gateway
+
+  Scenario: Manage schedules from the registered phone
+    Given the registered phone presents its mobile bearer
+    When Conduit lists all jobs including disabled schedules or creates a job
+    Then the proxy forwards the exact list query and collection POST
+    And only canonical job IDs accept edits, deletion, pause, resume and run
+    And extra queries, encoded actions and other methods fail closed
