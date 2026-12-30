@@ -20,3 +20,9 @@ Feature: Romozina follows the reviewed Discovery configuration
   Scenario: Stage reviewed skills
     When a pinned private skills artifact is staged
     Then the primary agent mounts only the checked release read-only
+
+  Scenario: Allow the transports to connect after HTTP startup
+    Given authorization, credential convergence and runtime checks passed
+    When the HTTP probe succeeds before both transports connect
+    Then retry the gateway snapshot up to six times at three-second intervals
+    And persistent gateway failures still fail the health check

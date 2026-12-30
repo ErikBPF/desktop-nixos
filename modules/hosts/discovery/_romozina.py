@@ -117,6 +117,19 @@ def check(mode, keys):
         return
     require(mode == "health" and matches)
     verify_runtime()
+    # The API can accept HTTP before both transports finish connecting.
+    deadline = time.monotonic() + 18
+    for attempt in range(7):
+        try:
+            check_gateway()
+            return
+        except (ValueError, KeyError, subprocess.CalledProcessError):
+            if attempt == 6 or time.monotonic() >= deadline:
+                raise
+            time.sleep(3)
+
+
+def check_gateway():
     status = docker("exec", "hermes-agent", "/opt/hermes/.venv/bin/python", "-B", "-c", """
 import json,time
 from ruamel.yaml import YAML
