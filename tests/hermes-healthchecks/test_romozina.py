@@ -116,3 +116,25 @@ def test_bad_api_render_never_restarts_hermes(guard, monkeypatch):
         with pytest.raises(ValueError):
             guard.check("reconcile", guard.credentials(["OPENAI_API_KEY=" + KEY, "API_SERVER_KEY=" + bad]))
     restart.assert_not_called()
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_gateway_startup_is_bounded(guard, monkeypatch, recovers):
+    keys = ("model", "server")
+    monkeypatch.setattr(guard, "authorize", Mock())
+    monkeypatch.setattr(guard, "running_keys", lambda: keys)
+    monkeypatch.setattr(guard, "verify_runtime", Mock())
+    sleep = Mock()
+    monkeypatch.setattr(guard.time, "sleep", sleep)
+    ready = '[{"gateway_state":"running","platforms":{"discord":{"state":"connected"},"telegram":{"state":"connected"}}},1,"qwen4-basalt"]'
+    starting = ready.replace('"connected"', '"connecting"')
+    probe = Mock(side_effect=[starting, ready] if recovers else [starting] * 7)
+    monkeypatch.setattr(guard, "docker", probe)
+    if recovers:
+        guard.check("health", keys)
+        sleep.assert_called_once_with(3)
+    else:
+        with pytest.raises(ValueError):
+            guard.check("health", keys)
+        assert sleep.call_count == 6
+        assert probe.call_count == 7
