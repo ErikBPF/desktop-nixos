@@ -118,6 +118,8 @@ REVIEWED_SPANS = {
     # Discord allowed user IDs
     ("desktop-nixos", "4bd23d11c25a3f1e1b6a8fbbd7991183476b8f6b5613dc1ab57d0eea6324f570"): "discord-client-id 106 10 106 53",
     ("desktop-nixos", "4853918d05cbeffe28d02bbe8d784c82474366c306a57d29f32e6c30a2f7adf9"): "discord-client-id 120 10 120 53",
+    ("desktop-nixos", "e79a4d761fce8d39e87d1ba090edd9fbe187d9e3d8b41b0cc7d03c4c4bbdfb06"): "discord-client-id 120 10 120 53",
+    ("desktop-nixos", "b5ea5cb9c043c0faf37d5ca5afe93650a56385fcdd0714839bf8214ea39ba915"): "discord-client-id 126 10 126 53",
     # Kepler migration prerequisites in prose
     ("desktop-nixos", "ef799497290401739014dcb288104faec4f9ae8b4f9861816d91724949624ea0"): "generic-api-key 56 45 56 85",
     # Synthetic PEM delimiters around a non-key test string
