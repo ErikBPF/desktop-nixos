@@ -109,3 +109,26 @@ def test_only_stale_owned_socket_can_be_removed(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         prepare(tmp_path)
     assert node.is_symlink()
+
+
+def test_missed_rotation_is_repaired_without_authorizing_hermes(tmp_path):
+    guard = runpy.run_path(str(HOST / "_romozina.py"))
+    token = tmp_path / "device"
+    active = tmp_path / "config"
+    env = "API_SERVER_KEY=" + "A" * 32
+    token.write_text("T" * 43)
+    active.write_text(guard["render"](token.read_text(), env))
+    check = guard["phone_matches"]
+    assert check(token, active)
+    # No path watcher ran while the render was replaced.
+    token.write_text("R" * 43)
+    assert not check(token, active)
+    active.write_text(guard["render"](token.read_text(), env))
+    assert check(token, active)
+    token.write_text("")
+    assert not check(token, active)
+    token.unlink()
+    assert not check(token, active)
+    unit = (HOST / "_conduit.nix").read_text()
+    assert "systemd.timers.romozinha-conduit-refresh" in unit
+    assert "ExecCondition" in unit and "phone-current" in unit

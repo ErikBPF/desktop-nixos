@@ -56,8 +56,17 @@ in {
     wantedBy = ["multi-user.target"];
     pathConfig.PathChanged = "/run/vault-agent/romozinha-conduit.token";
   };
+  # PathChanged does not replay a rotation missed while the watcher was down.
+  systemd.timers.romozinha-conduit-refresh = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnCalendar = "minutely";
+      AccuracySec = "5s";
+    };
+  };
   systemd.services.romozinha-conduit-refresh.serviceConfig = {
     Type = "oneshot";
-    ExecStart = refresh;
+    ExecCondition = "${pkgs.python3}/bin/python3 -I ${./_romozina.py} phone-current";
+    ExecStart = "${pkgs.systemd}/bin/systemctl --no-block try-restart docker-romozinha-conduit.service";
   };
 }

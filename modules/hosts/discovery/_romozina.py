@@ -201,18 +201,34 @@ def prepare_socket(directory):
     node.unlink()
 
 
+PHONE = Path("/run/vault-agent/romozinha-conduit.token")
+PROXY = Path("/run/romozinha-conduit/nginx.conf")
+
+
+def phone_matches(device, active):
+    # The read-only bind is regenerated only in ExecStartPre, before Nginx
+    # starts. Compare it independently of Hermes and LiteLLM availability.
+    try:
+        token = device.read_text()
+        return bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+                    and f'if ($http_authorization != "Bearer {token}")' in active.read_text())
+    except (OSError, UnicodeError):
+        return False
+
+
 def configure_proxy():
-    root = Path("/run/vault-agent")
-    config = live_config((root / "romozinha-conduit.token").read_text())
+    config = live_config(PHONE.read_text())
     # The non-root container receives just this file via a read-only bind mount.
-    dest = Path("/run/romozinha-conduit/nginx.conf")
-    dest.write_text(config)
-    dest.chmod(0o444)
+    PROXY.write_text(config)
+    PROXY.chmod(0o444)
 
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1] == "prepare-socket":
+        if sys.argv[1] == "phone-current":
+            # ExecCondition skips the refresh only on a verified match.
+            sys.exit(1 if phone_matches(PHONE, PROXY) else 0)
+        elif sys.argv[1] == "prepare-socket":
             prepare_socket(Path(sys.argv[2]))
         elif sys.argv[1] == "conduit":
             configure_proxy()
