@@ -160,6 +160,7 @@ def test_hooks_annotate_once_and_fail_open():
 
 class _FakeMessage:
     def __init__(self, content):
+        self.webhook_id = 123
         self.content = content
         self.channel = types.SimpleNamespace(id="1521191614846865568")
 
@@ -231,10 +232,15 @@ def test_thread_reuse_same_fingerprint_and_changed_fingerprint():
         assert repeat.id == first.id, (repeat.id, first.id)
         assert len(Adapter.created) == 1, Adapter.created
 
+        recovery = _FakeMessage(RESOLVED)
+        assert asyncio.run(adapter._auto_create_thread(recovery)) is first, "recovery split from firing"
+        recovery.webhook_id = None
+        assert asyncio.run(adapter._auto_create_thread(recovery)) is not first, "human message redirected"
+
         changed = FIRING.replace("**orion**", "**kepler**")
         other = asyncio.run(adapter._auto_create_thread(_FakeMessage(changed)))
         assert other.id != first.id, (other.id, first.id)
-        assert len(Adapter.created) == 2, Adapter.created
+        assert len(Adapter.created) == 3, Adapter.created
         first.locked = True
         assert not mod._usable_thread(first, first.parent_id)
     with_fake_adapter(lambda adapter, client: with_ledger(lambda: run(adapter, client)))
@@ -284,9 +290,20 @@ def test_grouped_repeats_require_one_shared_thread():
         grouped = FIRING + "\n" + second
         ledger.commit(mod.classify(grouped, ledger), thread_id="123")
         assert mod.repeat_thread(grouped, ledger) == "123", "lost second family"
+        mixed = RESOLVED + "\n" + second
+        assert mod.repeat_thread(mixed, ledger) == "123", "partial recovery split from firing"
+        assert mod.repeat_thread(mixed.replace("**kepler**", "**unknown**"), ledger) is None
+        for ambiguous in (
+            grouped + "\n" + second.replace("host-systemd-unit-failed", "other"),
+            RESOLVED + "\n🟢 warning · **unknown**",
+            RESOLVED + " · since 2026-10-27 01:00 UTC",
+        ):
+            assert mod.repeat_thread(ambiguous, ledger) is None
+            ledger.commit(mod.classify(ambiguous, ledger), thread_id="989")
+            assert mod.repeat_thread(grouped, ledger) == "123", "fallback changed the ledger"
         ledger.commit(mod.classify(second, ledger), thread_id="456")
         assert mod.repeat_thread(grouped, ledger) is None
-        mixed = RESOLVED + "\n" + second
+        assert mod.repeat_thread(mixed, ledger) is None
         ledger.commit(mod.classify(mixed, ledger), thread_id="456")
         assert mod.repeat_thread(FIRING, ledger) is None
         assert mod.repeat_thread(second, ledger) == "456"
