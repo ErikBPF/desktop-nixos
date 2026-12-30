@@ -8,25 +8,33 @@ import subprocess
 import sys
 
 FIELD = "ROMOZINHA_CONDUIT_TOKEN"
-URL = "http://127.0.0.1:8200/v1/secret/data/home/romozinha-conduit"
+PUBLISHER = "NTFY_PUBLISHER_PASSWORD"
+SUBSCRIBER = "NTFY_SUBSCRIBER_PASSWORD"
+HOME = "http://127.0.0.1:8200/v1/secret/data/home/"
 
 
-def read_handoff(path):
+def read_handoff(path, publisher):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
                 or info.st_uid != os.getuid() or info.st_size > 4096):
             raise ValueError
         pairs = json.load(stream, object_pairs_hook=list)
-    if len(pairs) != 1 or not isinstance(pairs[0], tuple) or pairs[0][0] != FIELD:
+    fields = {PUBLISHER, SUBSCRIBER} if publisher else {FIELD}
+    if len(pairs) != len(fields) or not all(isinstance(pair, tuple) for pair in pairs):
         raise ValueError
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", pairs[0][1]):
+    data = dict(pairs)
+    if set(data) != fields or len(set(data.values())) != len(fields):
         raise ValueError
-    return dict(pairs)
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]{43}", value) for value in data.values()):
+        raise ValueError
+    key = PUBLISHER if publisher else FIELD
+    return {key: data[key]}
 
 
-def seed(path):
-    expected = read_handoff(path)
+def seed(path, publisher):
+    expected = read_handoff(path, publisher)
+    url = HOME + ("romozinha-ntfy" if publisher else "romozinha-conduit")
     with open("fleet.json") as fleet:
         host = ipaddress.ip_address(json.load(fleet)["hosts"]["discovery"]["ip"])
     operator = subprocess.check_output(
@@ -44,7 +52,7 @@ def seed(path):
             config += f'data-binary = {json.dumps(body)}\n'
         response = subprocess.check_output(
             ["ssh", "-T", "-o", "BatchMode=yes", "-p", "2222", f"erik@{host}",
-             f"""curl -q --noproxy '*' --max-time 15 -s -w '\\n%{{http_code}}' --config - {URL}"""],
+             f"""curl -q --noproxy '*' --max-time 15 -s -w '\\n%{{http_code}}' --config - {url}"""],
             input=config, text=True, timeout=30, stderr=subprocess.DEVNULL)
         body, status = response.rstrip().rsplit("\n", 1)
         return status, body
@@ -60,7 +68,9 @@ def seed(path):
 
 if __name__ == "__main__":
     try:
-        seed(sys.argv[1])
+        if sys.argv[2:] not in ([], ["--publisher"]):
+            raise ValueError
+        seed(sys.argv[1], bool(sys.argv[2:]))
     except Exception:
         sys.exit("Conduit seed failed. Check the handoff, operator access and existing KV version.")
     print("Conduit token verified in OpenBao.")

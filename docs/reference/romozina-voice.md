@@ -106,3 +106,29 @@ at startup and refreshes on device rotation or successful agent start. No push r
 
 To withdraw access, remove the reviewed SWAG route first and revert the
 host change. The OpenBao entry survives rollback. Revoke it separately.
+
+## Android UnifiedPush
+
+Stage the GitOps ntfy application first. Its image must pass the age check.
+Before activation, save the read-only subscriber password privately on the
+phone. Use the GitOps operator handoff with two independently generated,
+unpadded base64url passwords of 32 bytes each. With separate authorization
+run the GitOps bootstrap for the two bcrypt records, then
+`just seed-romozinha-ntfy /absolute/path/to/ntfy-runtime.secrets.json`
+here to store only the publisher password. Verify both transfers before
+removing the handoff. No password belongs in the Nix store or Git.
+
+Verify SWAG trusts the namespace CA and denies other peers. Verify that
+Hermes reaches the expected HTTPS host before deploying this plugin.
+Run `bash tests/hermes-healthchecks/conduit-push.sh` against the pinned
+image, preview Discovery and check that chat remains healthy. Enable only
+the mobile POST route for platform events after private delivery is ready.
+The plugin restricts subscriptions and deliveries to the ntfy Android
+endpoint. An absent credential prevents delivery. The dedicated credential
+directory lets the sender read the replacement on its next attempt.
+
+Use the phone's registered Tailscale connection. Set the private server as
+the Android ntfy default and configure the read-only account. Select ntfy
+in Conduit. Device registration and live tests require the phone owner.
+For rollback remove the events route, revert the plugin, and then withdraw
+ntfy and revoke its separate credentials. Keep the chat route unchanged.

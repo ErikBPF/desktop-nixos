@@ -346,3 +346,7 @@ verify-romozinha-conduit:
     test "$(printf 'header = "Authorization: Bearer %s"\n' "$token" | check)" = 200
     echo 'Internal Conduit authorization passed.'
     REMOTE
+
+# Use only the publisher field of the private ntfy handoff. Never send subscriber credentials.
+seed-romozinha-ntfy handoff:
+    @python3 -I scripts/seed-romozinha-conduit.py {{quote(handoff)}} --publisher

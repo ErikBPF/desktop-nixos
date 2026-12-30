@@ -24,7 +24,8 @@ def test_conduit_seed(tmp_path):
     ssh.write_text('''#!/usr/bin/env python3
 import json, os, pathlib, shlex, sys
 assert "synthetic-operator" not in str(sys.argv) and "X" * 43 not in str(sys.argv)
-assert "127.0.0.1:8200/v1/secret/data/home/romozinha-conduit" in sys.argv[-1]
+name = "romozinha-ntfy" if os.environ.get("PUBLISHER") else "romozinha-conduit"
+assert "127.0.0.1:8200/v1/secret/data/home/" + name in sys.argv[-1]
 config = [shlex.split(line) for line in sys.stdin]
 assert ["header", "=", "X-Vault-Token: synthetic-operator"] in config
 db = pathlib.Path(__file__).with_name("db")
@@ -46,9 +47,9 @@ else:
 ''')
     ssh.chmod(0o700)
 
-    def seed(success, **extra):
+    def seed(success, *args, **extra):
         env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], **extra)
-        result = subprocess.run([sys.executable, "-I", "scripts/seed-romozinha-conduit.py", str(handoff)],
+        result = subprocess.run([sys.executable, "-I", "scripts/seed-romozinha-conduit.py", str(handoff), *args],
                                 cwd=ROOT,
                                 capture_output=True, text=True, env=env)
         output = result.stdout + result.stderr
@@ -76,3 +77,10 @@ else:
     db.write_text("{}")
     seed(False)
     assert db.read_text() == "{}"
+
+    db.unlink()
+    handoff.write_text(json.dumps({"NTFY_PUBLISHER_PASSWORD": "Y" * 43,
+                                   "NTFY_SUBSCRIBER_PASSWORD": "Z" * 43}))
+    seed(False)
+    seed(True, "--publisher", PUBLISHER="1")
+    assert json.loads(db.read_text()) == {"NTFY_PUBLISHER_PASSWORD": "Y" * 43}

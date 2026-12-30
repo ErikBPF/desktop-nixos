@@ -18,3 +18,14 @@ def test_private_publisher_directory():
     assert 'destination = "/run/romozinha-ntfy/password"' in template
     assert 'perms = "0400"' in template and "backup = false" in template
     assert '"hermes:hermes", "/run/romozinha-ntfy/password"' in template
+
+
+def test_mobile_proxy_accepts_only_push_events_post():
+    import re
+    import runpy
+    config = runpy.run_path(str(HOST / "_romozina.py"))["render"]("T" * 43, "API_SERVER_KEY=" + "A" * 32)
+    rules = re.findall(r"~(\^\S+) 1;", config)
+    endpoint = "/api/platforms/conduit/events"
+    assert any(re.fullmatch(rule, "POST:" + endpoint) for rule in rules)
+    for other in ("GET:" + endpoint, "POST:" + endpoint + "?test", "POST:/api/plugins/conduit/v1/events"):
+        assert not any(re.fullmatch(rule, other) for rule in rules)
