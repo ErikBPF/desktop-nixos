@@ -35,3 +35,15 @@ Feature: Romozinha chat from the registered phone
     Then the proxy forwards the exact list query and collection POST
     And only canonical job IDs accept edits, deletion, pause, resume and run
     And extra queries, encoded actions and other methods fail closed
+
+  Scenario: Reopen only conversations from the mobile instance
+    Given the registered phone and the primary gateway have separate persistent homes
+    When the phone creates a conversation and later fetches the list, details and messages
+    Then only the mobile instance serves chat, runs, responses, history and push watches
+    And a primary session ID cannot retrieve its metadata or messages
+    And rename, fork and deletion remain unavailable
+
+  Scenario: Preserve the shared Schedule screen
+    When Conduit sends a permitted job request
+    Then only the primary gateway receives it with the primary credential
+    And mobile session headers are omitted

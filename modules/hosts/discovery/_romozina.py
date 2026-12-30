@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import stat
 import subprocess
@@ -141,9 +142,20 @@ print(json.dumps([state,time.monotonic()-heartbeat['monotonic'],model]))
     gateway(*json.loads(status))
 
 
-def render(token, env):
+def write_mobile_env(path, model_key):
+    # A new internal credential lives only for this container generation.
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o400), "w") as out:
+        out.write(f"OPENAI_API_KEY={model_key}\nAPI_SERVER_KEY={secrets.token_urlsafe(32)}\n")
+
+
+def render(token, env, mobile_env):
     upstream = server_key(env.splitlines())
     require(re.fullmatch(r"[A-Za-z0-9_-]{43}", token) and token != upstream)
+    mobile = server_key(mobile_env.splitlines())
+    require(mobile not in (upstream, token))
+    session = (r"(api_[0-9]{10}_[0-9a-f]{8}|run_[0-9a-f]{32}|"
+               r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})")
     return f"""
 pid /tmp/nginx.pid;
 error_log stderr crit;
@@ -161,6 +173,9 @@ http {{
         ~^POST:/api/platforms/conduit/events$ 1;
         ~^GET:/api/jobs[?]include_disabled=true$ 1;
         ~^POST:/api/jobs$ 1;
+        ~^GET:/api/sessions([?]limit=200)?$ 1;
+        ~^POST:/api/sessions$ 1;
+        "~^GET:/api/sessions/{session}(/messages)?$" 1;
         "~^(PATCH|DELETE):/api/jobs/[0-9a-f]{{12}}$" 1;
         "~^POST:/api/jobs/[0-9a-f]{{12}}/(pause|resume|run)$" 1;
         ~^POST:/v1/runs/[A-Za-z0-9_-]+/stop$ 1;
@@ -168,35 +183,44 @@ http {{
     server {{
         listen unix:/run/mobile/chat.sock;
         client_max_body_size 16m;
+        if ($http_authorization != "Bearer {token}") {{ return 401; }}
+        if ($chat = 0) {{ return 404; }}
+        proxy_pass_request_headers off;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_read_timeout 10m;
+        location /api/jobs {{
+            set $primary hermes-agent:8642;
+            proxy_pass http://$primary;
+            proxy_set_header Content-Type $http_content_type;
+            proxy_set_header Authorization "Bearer {upstream}";
+        }}
         location / {{
-            if ($http_authorization != "Bearer {token}") {{ return 401; }}
-            if ($chat = 0) {{ return 404; }}
-            proxy_pass_request_headers off;
             proxy_set_header Accept $http_accept;
             proxy_set_header Content-Type $http_content_type;
             proxy_set_header Last-Event-ID $http_last_event_id;
             proxy_set_header X-Hermes-Session-Id $http_x_hermes_session_id;
             proxy_set_header X-Hermes-Session-Key $http_x_hermes_session_key;
-            set $agent hermes-agent:8642;
+            set $agent hermes-conduit:8642;
             proxy_pass http://$agent;
-            proxy_http_version 1.1;
             proxy_set_header Connection "";
-            proxy_set_header Authorization "Bearer {upstream}";
-            proxy_buffering off;
-            proxy_read_timeout 10m;
+            proxy_set_header Authorization "Bearer {mobile}";
         }}
     }}
 }}
 """
 
 
-def live_config(token):
+def live_env(container):
     # A pending render may not have passed the agent's authorization gate yet.
     raw = subprocess.check_output(
         ["docker", "inspect", "--format", "{{if .State.Running}}{{json .Config.Env}}{{end}}",
-         "hermes-agent"], timeout=8, stderr=subprocess.DEVNULL)
-    return render(token, "\n".join(line for line in json.loads(raw)
-                                    if line.lstrip().startswith("API_SERVER_KEY=")))
+         container], timeout=8, stderr=subprocess.DEVNULL)
+    return "\n".join(line for line in json.loads(raw) if line.lstrip().startswith("API_SERVER_KEY="))
+
+
+def live_config(token):
+    return render(token, live_env("hermes-agent"), live_env("hermes-conduit"))
 
 
 def prepare_socket(directory):
@@ -248,6 +272,10 @@ if __name__ == "__main__":
             sys.exit(1 if phone_matches(PHONE, PROXY) else 0)
         elif sys.argv[1] == "prepare-socket":
             prepare_socket(Path(sys.argv[2]))
+        elif sys.argv[1] == "mobile-env":
+            key, _ = rendered_keys()
+            authorize(key)
+            write_mobile_env(Path("/run/hermes-conduit/api.env"), key)
         elif sys.argv[1] == "conduit":
             configure_proxy()
         else:

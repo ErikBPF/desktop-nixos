@@ -16,7 +16,7 @@
   };
 in {
   # SWAG owns TLS, phone and route allowlists. Only this gateway translates
-  # the device credential into Hermes' shared API credential.
+  # the device credential into the matching upstream credential.
   virtualisation.oci-containers.containers.romozinha-conduit = {
     image = "romozinha-conduit:${proxy.imageTag}";
     imageFile = proxy;
@@ -34,8 +34,9 @@ in {
   };
 
   systemd.services.docker-romozinha-conduit = {
-    after = ["vault-agent.service" "docker-hermes-agent.service"];
+    after = ["vault-agent.service" "docker-hermes-agent.service" "docker-hermes-conduit.service"];
     requires = ["vault-agent.service"];
+    wants = ["docker-hermes-conduit.service"];
     path = [pkgs.docker];
     startLimitIntervalSec = 0;
     serviceConfig = {
@@ -52,6 +53,7 @@ in {
   # Rebind after every successful agent start, including retries after an
   # authorization outage. Device revocation runs independently of that gate.
   systemd.services.docker-hermes-agent.serviceConfig.ExecStartPost = lib.mkAfter [refresh];
+  systemd.services.docker-hermes-conduit.serviceConfig.ExecStartPost = lib.mkAfter [refresh];
   systemd.paths.romozinha-conduit-refresh = {
     wantedBy = ["multi-user.target"];
     pathConfig.PathChanged = "/run/vault-agent/romozinha-conduit.token";

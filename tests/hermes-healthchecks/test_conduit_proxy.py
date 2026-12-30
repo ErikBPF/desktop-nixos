@@ -13,17 +13,17 @@ def test_mobile_credentials_are_separate():
     token = "T" * 43
     upstream = "H" * 32
     env = f"OTHER=private\nAPI_SERVER_KEY={upstream}\n"
-    conf = render(token, env)
+    conf = render(token, env, "API_SERVER_KEY=" + "M" * 32)
     assert "private" not in conf
     assert f'proxy_set_header Authorization "Bearer {upstream}"' in conf
     assert f'if ($http_authorization != "Bearer {token}")' in conf
     for bad in ("", "abc", token + "\n", "!" * 43):
         with pytest.raises(ValueError):
-            render(bad, env)
+            render(bad, env, "API_SERVER_KEY=" + "M" * 32)
     for bad in ("", env + env, env + " API_SERVER_KEY=another", "API_SERVER_KEY=" + token,
                 'API_SERVER_KEY=bad";', "API_SERVER_KEY="):
         with pytest.raises(ValueError):
-            render(token, bad)
+            render(token, bad, "API_SERVER_KEY=" + "M" * 32)
 
 
 def test_reject_spoofed_tailnet_source():
@@ -36,7 +36,7 @@ def test_conduit_responses_discovery():
     import re
 
     render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
-    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32, "API_SERVER_KEY=" + "M" * 32)
     routes = re.findall(r"~(\S+) 1;", config)
     for endpoint in ("capabilities", "toolsets", "models"):
         assert any(re.fullmatch(route, f"GET:/v1/{endpoint}") for route in routes), endpoint
@@ -46,7 +46,7 @@ def test_conduit_responses_discovery():
 
 def test_exchange_restricts_internal_clients():
     render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
-    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32, "API_SERVER_KEY=" + "M" * 32)
     assert "map $request_method:$request_uri $chat" in config
     assert 'if ($chat = 0) { return 404; }' in config
     assert "proxy_pass_request_headers off;" in config
@@ -63,7 +63,7 @@ def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch
 
     def inspect(command, **kwargs):
         calls.append(command)
-        return json.dumps(["API_SERVER_KEY=" + active, "OTHER=private"])
+        return json.dumps(["API_SERVER_KEY=" + (active if command[-1] == "hermes-agent" else "M" * 32), "OTHER=private"])
 
     monkeypatch.setattr(subprocess, "check_output", inspect)
     config = runpy.run_path(str(HOST / "_romozina.py"))["live_config"]
@@ -73,7 +73,7 @@ def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch
     assert "R" * 43 in revoked and active in revoked
     active = "B" * 32
     assert active in config("R" * 43)
-    assert all(cmd[-1] == "hermes-agent" and "inspect" in cmd for cmd in calls)
+    assert {cmd[-1] for cmd in calls} == {"hermes-agent", "hermes-conduit"}
     unit = (HOST / "_conduit.nix").read_text()
     assert "docker-hermes-agent.serviceConfig.ExecStartPost" in unit
     assert "romozina-credential.service" not in unit
@@ -82,6 +82,8 @@ def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch
 def test_recovery_starts_inactive_gateway():
     unit = (HOST / "_conduit.nix").read_text()
     assert "systemctl --no-block restart docker-romozinha-conduit.service" in unit
+    assert 'wants = ["docker-hermes-conduit.service"];' in unit
+    assert "docker-hermes-conduit.serviceConfig.ExecStartPost = lib.mkAfter [refresh]" in unit
     assert "docker-hermes-agent.serviceConfig.ExecStartPost = lib.mkAfter [refresh]" in unit
 
 
@@ -89,7 +91,7 @@ def test_no_mobile_bearer_access_from_docker_bridge():
     import re
 
     render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
-    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32, "API_SERVER_KEY=" + "M" * 32)
     assert re.findall(r"listen (.*?);", config) == ["unix:/run/mobile/chat.sock"]
     unit = (HOST / "_conduit.nix").read_text()
     assert "/config/swag/romozinha-socket" in unit
@@ -129,13 +131,13 @@ def test_missed_rotation_is_repaired_without_authorizing_hermes(tmp_path):
     active = tmp_path / "config"
     env = "API_SERVER_KEY=" + "A" * 32
     token.write_text("T" * 43)
-    active.write_text(guard["render"](token.read_text(), env))
+    active.write_text(guard["render"](token.read_text(), env, "API_SERVER_KEY=" + "M" * 32))
     check = guard["phone_matches"]
     assert check(token, active)
     # No path watcher ran while the render was replaced.
     token.write_text("R" * 43)
     assert not check(token, active)
-    active.write_text(guard["render"](token.read_text(), env))
+    active.write_text(guard["render"](token.read_text(), env, "API_SERVER_KEY=" + "M" * 32))
     assert check(token, active)
     token.write_text("")
     assert not check(token, active)
@@ -150,7 +152,7 @@ def test_conduit_schedule_routes():
     import re
 
     render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
-    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32, "API_SERVER_KEY=" + "M" * 32)
     rules = re.findall(r'^\s*"?~(\^\S+\$)"? 1;', config, re.MULTILINE)
     job = "/api/jobs/abcdef123456"
     for allowed in (
@@ -167,3 +169,43 @@ def test_conduit_schedule_routes():
         "POST:" + job + "/run/", "POST:" + job + "/unknown",
     ):
         assert not any(re.fullmatch(rule, denied) for rule in rules), denied
+
+
+def test_history_and_chat_use_private_hermes_while_jobs_stay_shared():
+    import re
+
+    guard = runpy.run_path(str(HOST / "_romozina.py"))
+    phone, primary, mobile = "T" * 43, "P" * 32, "M" * 32
+    conf = guard["render"](phone, "API_SERVER_KEY=" + primary, "API_SERVER_KEY=" + mobile)
+    jobs, chat = conf.split("location /api/jobs {")[1].split("location / {")
+    assert primary in jobs and "hermes-agent:8642" in jobs and "X-Hermes" not in jobs
+    assert mobile in chat and "hermes-conduit:8642" in chat
+    assert primary not in chat and mobile not in jobs
+    for duplicate in (phone, primary):
+        with pytest.raises(ValueError):
+            guard["render"](phone, "API_SERVER_KEY=" + primary, "API_SERVER_KEY=" + duplicate)
+    rules = re.findall(r'^\s*"?~(\^\S+\$)"? 1;', conf, re.MULTILINE)
+    base = "/api/sessions"
+    ids = ["api_1234567890_abcdef12", "run_" + "a" * 32, "dcfab421-cb3e-41a7-bca9-739ec9748157"]
+    allowed = ["GET:" + base, "GET:" + base + "?limit=200", "POST:" + base]
+    for sid in ids:
+        allowed.extend([f"GET:{base}/{sid}", f"GET:{base}/{sid}/messages"])
+    for target in allowed:
+        assert any(re.fullmatch(rule, target) for rule in rules), target
+    item = base + "/" + ids[0]
+    for target in ("GET:" + base + "?source=discord", "POST:" + base + "?limit=200",
+                   "GET:" + item + "/messages?limit=200", "DELETE:" + item, "PATCH:" + item,
+                   "POST:" + item + "/fork", "GET:" + base + "/other/messages"):
+        assert not any(re.fullmatch(rule, target) for rule in rules), target
+
+
+def test_conduit_env_excludes_primary_credentials(tmp_path):
+    guard = runpy.run_path(str(HOST / "_romozina.py"))
+    env = tmp_path / "api.env"
+    guard["write_mobile_env"](env, "model-key")
+    assert env.stat().st_mode & 0o777 == 0o400
+    lines = env.read_text().splitlines()
+    assert len(lines) == 2 and "OPENAI_API_KEY=model-key" in lines
+    first = guard["server_key"](lines)
+    guard["write_mobile_env"](env, "rotated")
+    assert guard["server_key"](env.read_text().splitlines()) != first
