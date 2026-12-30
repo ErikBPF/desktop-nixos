@@ -1,9 +1,11 @@
 """Readiness, rotation and liveness checks. Never report credentials or responses."""
+import errno
 import hmac
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -179,6 +181,26 @@ def live_config(token):
                                     if line.lstrip().startswith("API_SERVER_KEY=")))
 
 
+def prepare_socket(directory):
+    # Runs as the SWAG uid after the previous container stops. A killed
+    # Nginx can leave a socket inode on the persistent mount.
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+            and stat.S_IMODE(info.st_mode) == 0o700)
+    node = directory / "chat.sock"
+    try:
+        existing = node.lstat()
+    except FileNotFoundError:
+        return
+    require(stat.S_ISSOCK(existing.st_mode) and existing.st_uid == os.geteuid())
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(1)
+        require(probe.connect_ex(str(node)) == errno.ECONNREFUSED)
+    require(os.path.samestat(existing, node.lstat()))
+    node.unlink()
+
+
 def configure_proxy():
     root = Path("/run/vault-agent")
     config = live_config((root / "romozinha-conduit.token").read_text())
@@ -190,7 +212,9 @@ def configure_proxy():
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1] == "conduit":
+        if sys.argv[1] == "prepare-socket":
+            prepare_socket(Path(sys.argv[2]))
+        elif sys.argv[1] == "conduit":
             configure_proxy()
         else:
             check(sys.argv[1], rendered_keys())

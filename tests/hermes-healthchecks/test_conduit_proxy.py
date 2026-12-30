@@ -84,3 +84,28 @@ def test_no_mobile_bearer_access_from_docker_bridge():
     assert '"${socketDir}:/run/mobile:rw"' in unit
     assert 'User = "1000:1000";' in unit
     assert 'ports =' not in unit
+
+
+def test_only_stale_owned_socket_can_be_removed(tmp_path, monkeypatch):
+    import socket
+
+    monkeypatch.chdir(tmp_path)
+    node = Path("chat.sock")
+    with socket.socket(socket.AF_UNIX) as active:
+        active.bind(str(node))
+        active.listen()
+        prepare = runpy.run_path(str(HOST / "_romozina.py"))["prepare_socket"]
+        with pytest.raises(ValueError):
+            prepare(tmp_path)
+        assert node.is_socket()
+    prepare(tmp_path)
+    assert not node.exists()
+    node.write_text("preserve")
+    with pytest.raises(ValueError):
+        prepare(tmp_path)
+    assert node.read_text() == "preserve"
+    node.unlink()
+    node.symlink_to("missing")
+    with pytest.raises(ValueError):
+        prepare(tmp_path)
+    assert node.is_symlink()

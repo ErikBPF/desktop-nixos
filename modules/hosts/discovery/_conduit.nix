@@ -6,16 +6,6 @@
 }: let
   # Use SWAG's existing /config bind. Never create the checkout or its parents.
   socketDir = "${config.homelab.compose.composeDir}/config/swag/romozinha-socket";
-  prepareSocket = pkgs.writeShellScript "prepare-conduit-socket" ''
-    set -eu
-    dir=${lib.escapeShellArg socketDir}
-    if ! test -e "$dir"; then
-      ${pkgs.util-linux}/bin/setpriv --reuid=1000 --regid=1000 --clear-groups \
-        ${pkgs.coreutils}/bin/mkdir -m 0700 "$dir"
-    fi
-    test -d "$dir" && test ! -L "$dir" || exit 1
-    test "$(${pkgs.coreutils}/bin/stat -c %a:%u:%g "$dir")" = 700:1000:1000
-  '';
   refresh = "${pkgs.systemd}/bin/systemctl --no-block restart docker-romozinha-conduit.service";
   proxy = pkgs.dockerTools.buildLayeredImage {
     name = "romozinha-conduit";
@@ -53,7 +43,7 @@ in {
       RuntimeDirectoryMode = "0700";
       RestartSec = "10s";
       ExecStartPre = [
-        "${prepareSocket}"
+        "${pkgs.util-linux}/bin/setpriv --reuid=1000 --regid=1000 --clear-groups ${pkgs.python3}/bin/python3 -I ${./_romozina.py} prepare-socket ${socketDir}"
         "${pkgs.python3}/bin/python3 -I ${./_romozina.py} conduit"
       ];
     };
