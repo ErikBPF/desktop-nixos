@@ -71,3 +71,16 @@ def test_recovery_starts_inactive_gateway():
     unit = (HOST / "_conduit.nix").read_text()
     assert "systemctl --no-block restart docker-romozinha-conduit.service" in unit
     assert "docker-hermes-agent.serviceConfig.ExecStartPost = lib.mkAfter [refresh]" in unit
+
+
+def test_no_mobile_bearer_access_from_docker_bridge():
+    import re
+
+    render = runpy.run_path(str(HOST / "_romozina.py"))["render"]
+    config = render("T" * 43, "API_SERVER_KEY=" + "X" * 32)
+    assert re.findall(r"listen (.*?);", config) == ["unix:/run/mobile/chat.sock"]
+    unit = (HOST / "_conduit.nix").read_text()
+    assert "/config/swag/romozinha-socket" in unit
+    assert '"${socketDir}:/run/mobile:rw"' in unit
+    assert 'User = "1000:1000";' in unit
+    assert 'ports =' not in unit

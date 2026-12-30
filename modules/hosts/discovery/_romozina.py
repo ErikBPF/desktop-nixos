@@ -146,7 +146,7 @@ http {{
         ~^POST:/v1/runs/[A-Za-z0-9_-]+/stop$ 1;
     }}
     server {{
-        listen 8080;
+        listen unix:/run/mobile/chat.sock;
         client_max_body_size 16m;
         location / {{
             if ($http_authorization != "Bearer {token}") {{ return 401; }}

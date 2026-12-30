@@ -19,3 +19,7 @@ Feature: Romozinha chat from the registered phone
     When only the phone token changes
     Then the proxy refreshes without recreating Hermes
     And a changed Hermes API key triggers agent reconciliation before the proxy refresh
+
+  Scenario: Isolate the credential exchange from other Docker clients
+    When a bridge peer presents a valid phone bearer without the SWAG socket mount
+    Then it cannot connect to the mobile gateway

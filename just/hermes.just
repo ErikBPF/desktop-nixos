@@ -336,9 +336,9 @@ verify-romozinha-conduit:
     ssh -p 2222 "erik@$(just _host-ip discovery)" 'bash -se' <<'REMOTE'
     set -euo pipefail
     systemctl is-active --quiet docker-romozinha-conduit.service
-    url=http://romozinha-conduit:8080/v1/models
+    url=http://localhost/v1/models
     check() {
-      sudo -n docker exec -i swag curl -q --noproxy '*' -sS --max-time 15 --config - -o /dev/null -w '%{http_code}' "$url"
+      sudo -n docker exec -i swag curl -q --unix-socket /config/romozinha-socket/chat.sock --noproxy '*' -sS --max-time 15 --config - -o /dev/null -w '%{http_code}' "$url"
     }
     test "$(check </dev/null)" = 401
     token=$(sudo -n cat /run/vault-agent/romozinha-conduit.token)
