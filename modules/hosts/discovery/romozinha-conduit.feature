@@ -14,3 +14,8 @@ Feature: Romozinha chat from the registered phone
   Scenario: Reject forged Tailscale sources before address translation
     When a non-Tailscale interface receives HTTPS for Discovery from a tailnet source
     Then the packet is dropped before Docker destination translation
+
+  Scenario: Rotate the device credential independently
+    When only the phone token changes
+    Then the proxy refreshes without recreating Hermes
+    And a changed Hermes API key triggers agent reconciliation before the proxy refresh

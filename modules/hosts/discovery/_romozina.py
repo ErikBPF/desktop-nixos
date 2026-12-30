@@ -19,20 +19,24 @@ def require(condition):
         raise ValueError("check failed")
 
 
-def parse_key(lines):
-    require(not any(s != s.lstrip() and s.lstrip().partition("=")[0] == "OPENAI_API_KEY"
+def parse_key(lines, name="OPENAI_API_KEY"):
+    require(not any(s != s.lstrip() and s.lstrip().partition("=")[0] == name
                     for s in lines))
-    keys = [s.partition("=")[2] for s in lines if s.startswith("OPENAI_API_KEY=")]
+    keys = [s.partition("=")[2] for s in lines if s.startswith(name + "=")]
     require(len(keys) == 1 and keys[0] and keys[0].isascii() and not any(c.isspace() for c in keys[0]))
     require(not any(s.lstrip().startswith("OPENCODE_GO_API_KEY=") for s in lines))
     return keys[0]
 
 
-def rendered_key():
+def credentials(lines):
+    return parse_key(lines), parse_key(lines, "API_SERVER_KEY")
+
+
+def rendered_keys():
     with os.fdopen(os.open(ENV, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
         st = os.fstat(f.fileno())
         require(stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o400 and st.st_uid == 0)
-        return parse_key(f.read().splitlines())
+        return credentials(f.read().splitlines())
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -58,9 +62,9 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], timeout=8, stderr=subprocess.DEVNULL)
 
 
-def running_key():
+def running_keys():
     env = docker("inspect", "--format", "{{json .Config.Env}}", "hermes-agent")
-    return parse_key(json.loads(env))
+    return credentials(json.loads(env))
 
 
 def restart():
@@ -90,12 +94,12 @@ def verify_runtime():
            "/opt/skills-development/homelab-repo-ops/SKILL.md")
 
 
-def check(mode, key):
-    authorize(key)
+def check(mode, keys):
+    authorize(keys[0])
     if mode == "ready":
         return
     try:
-        matches = hmac.compare_digest(key, running_key())
+        matches = all(hmac.compare_digest(a, b) for a, b in zip(keys, running_keys(), strict=True))
     except ValueError:
         matches = False
     if mode == "reconcile":
@@ -117,6 +121,6 @@ print(json.dumps([state,time.monotonic()-heartbeat['monotonic'],model]))
 
 if __name__ == "__main__":
     try:
-        check(sys.argv[1], rendered_key())
+        check(sys.argv[1], rendered_keys())
     except Exception:
         sys.exit("Romozina check failed: " + sys.argv[1])

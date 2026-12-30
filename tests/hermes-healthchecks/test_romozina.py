@@ -58,16 +58,16 @@ def test_check_scope(guard, monkeypatch):
 def test_rotation(guard, monkeypatch):
     restart = Mock()
     monkeypatch.setattr(guard, "restart", restart)
-    monkeypatch.setattr(guard, "running_key", lambda: KEY)
+    monkeypatch.setattr(guard, "running_keys", lambda: (KEY, "server"))
     monkeypatch.setattr(guard, "authorize", lambda key: None)
-    guard.check("reconcile", KEY)
+    guard.check("reconcile", (KEY, "server"))
     restart.assert_not_called()
-    guard.check("reconcile", "new")
+    guard.check("reconcile", ("new", "server"))
     restart.assert_called_once_with()
     restart.reset_mock()
     monkeypatch.setattr(guard, "authorize", Mock(side_effect=ValueError))
     with pytest.raises(ValueError):
-        guard.check("reconcile", "invalid")
+        guard.check("reconcile", ("invalid", "server"))
     restart.assert_not_called()
 
 
@@ -89,3 +89,19 @@ def test_active_vault_config(guard):
     guard.verify_config(expected, b"bao\0agent\0-config=/nix/store/current\0")
     with pytest.raises(ValueError):
         guard.verify_config(expected, b"bao\0agent\0-config=/nix/store/stale\0")
+
+
+def test_api_rotation_reconciles_only_when_server_changes(guard, monkeypatch):
+    import json
+    restart = Mock()
+    monkeypatch.setattr(guard, "restart", restart)
+    monkeypatch.setattr(guard, "authorize", lambda key: None)
+    env = ["OPENAI_API_KEY=synthetic", "API_SERVER_KEY=existing"]
+    monkeypatch.setattr(guard, "docker", lambda *args: json.dumps(env))
+    guard.check("reconcile", guard.credentials(env + ["ROMOZINHA_CONDUIT_TOKEN=mobile-only"]))
+    restart.assert_not_called()
+    guard.check("reconcile", guard.credentials([env[0], "API_SERVER_KEY=replaced"]))
+    restart.assert_called_once_with()
+    for bad in (env[:1], env + [env[1]], env + [" API_SERVER_KEY=bad"]):
+        with pytest.raises(ValueError):
+            guard.credentials(bad)

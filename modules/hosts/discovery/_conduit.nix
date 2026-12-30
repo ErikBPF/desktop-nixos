@@ -43,6 +43,10 @@ in {
     ];
   };
   systemd.services.romozinha-conduit-refresh = {
+    # Reconcile both credentials before restarting the proxy. The agent is
+    # recreated only when its own rendered environment differs from Docker.
+    wants = ["romozina-credential.service"];
+    after = ["romozina-credential.service"];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${pkgs.systemd}/bin/systemctl --no-block try-restart docker-romozinha-conduit.service";
