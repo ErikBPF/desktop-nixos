@@ -40,3 +40,28 @@ def test_exchange_restricts_internal_clients():
     assert "proxy_pass_request_headers off;" in config
     for header in ("Accept", "Content-Type", "Last-Event-ID", "X-Hermes-Session-Id", "X-Hermes-Session-Key"):
         assert f"proxy_set_header {header} $http_{header.lower().replace('-', '_')};" in config
+
+
+def test_phone_revocation_uses_live_key_during_failed_reconciliation(monkeypatch):
+    import json
+    import subprocess
+
+    calls = []
+    active = "A" * 32
+
+    def inspect(command, **kwargs):
+        calls.append(command)
+        return json.dumps(["API_SERVER_KEY=" + active, "OTHER=private"])
+
+    monkeypatch.setattr(subprocess, "check_output", inspect)
+    config = runpy.run_path(str(HOST / "_conduit.py"))["live_config"]
+    before = config("T" * 43)
+    revoked = config("R" * 43)
+    assert "T" * 43 in before and "T" * 43 not in revoked
+    assert "R" * 43 in revoked and active in revoked
+    active = "B" * 32
+    assert active in config("R" * 43)
+    assert all(cmd[-1] == "hermes-agent" and "inspect" in cmd for cmd in calls)
+    unit = (HOST / "_conduit.nix").read_text()
+    assert "docker-hermes-agent.serviceConfig.ExecStartPost" in unit
+    assert "romozina-credential.service" not in unit

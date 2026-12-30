@@ -1,6 +1,8 @@
 """Generate the mobile proxy config in a root-only runtime directory."""
 from pathlib import Path
+import json
 import re
+import subprocess
 
 
 def render(token, env):
@@ -50,10 +52,18 @@ http {{
 """
 
 
+def live_config(token):
+    # A pending render may not have passed the agent's authorization gate yet.
+    raw = subprocess.check_output(
+        ["docker", "inspect", "--format", "{{if .State.Running}}{{json .Config.Env}}{{end}}",
+         "hermes-agent"], timeout=8, stderr=subprocess.DEVNULL)
+    return render(token, "\n".join(line for line in json.loads(raw)
+                                    if line.lstrip().startswith("API_SERVER_KEY=")))
+
+
 if __name__ == "__main__":
     root = Path("/run/vault-agent")
-    config = render((root / "romozinha-conduit.token").read_text(),
-                    (root / "hermes-agent.env").read_text())
+    config = live_config((root / "romozinha-conduit.token").read_text())
     # The non-root container receives just this file via a read-only bind mount.
     dest = Path("/run/romozinha-conduit/nginx.conf")
     dest.write_text(config)
