@@ -23,6 +23,7 @@ in {
       exec ${pkgs.python3}/bin/python3 -I ${./_romozina.py} "$@"
     '';
 
+    conduit = import ./_conduit-push.nix {inherit pkgs;};
     speech = import ./_hermes-speech.nix {inherit pkgs;};
 
     # rtk (Rust Token Killer) — Erik's CLI-output compressor, store-mounted into
@@ -55,6 +56,9 @@ in {
         message = "Discovery Hermes image must use an immutable sha256 digest";
       }
     ];
+
+    # Bind the dedicated directory so a replacement file is visible without restarting chat.
+    systemd.tmpfiles.rules = ["d /run/romozinha-ntfy 0710 root hermes -"];
 
     # Vault-rendered dotenv with UPSTREAM-BARE names (no HERMES_ bridge on the OCI path):
     # OPENAI_API_KEY, API_SERVER_KEY, TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN,
@@ -105,6 +109,8 @@ in {
         # store mount into the plugin search dir (~/.hermes/plugins = /opt/data
         # /plugins); enabled via settings.plugins.enabled below.
         "${./hermes-plugins/rtk-rewrite}:/opt/data/plugins/rtk-rewrite:ro"
+        "${conduit}:/opt/data/plugins/conduit:ro"
+        "/run/romozinha-ntfy:/run/credentials/romozinha-ntfy:ro"
         # Native LLM-wiki base: a clone of vault.git @ `hermes` branch (Karpathy
         # AGENTS.md schema), bootstrapped declaratively by discovery-hermes-wiki
         # (sops deploy key + clone oneshot + cron seed). The clone + key are NO
@@ -202,9 +208,8 @@ in {
         # approval paths; the shell-command gate is HERMES_YOLO_MODE above.
         approvals.mode = "off";
 
-        # Opt-in the rtk-rewrite plugin (mounted at /opt/data/plugins above).
         # Plugins are opt-in by default; only names listed here load.
-        plugins.enabled = ["rtk-rewrite"];
+        plugins.enabled = ["rtk-rewrite" "conduit"];
 
         # /model <alias> switches — all routed through LiteLLM.
         model_aliases = {
@@ -225,6 +230,8 @@ in {
       startLimitIntervalSec = 0;
       serviceConfig.RestartSec = "10s";
       serviceConfig.ExecStartPre = pkgs.writeShellScript "wait-for-hermes-agent-env" ''
+        test -d /run/romozinha-ntfy || exit 1
+        test "$(${pkgs.coreutils}/bin/stat -c %a:%u:%g /run/romozinha-ntfy)" = 710:0:10000 || exit 1
         test -s ${skillRoot}/development/homelab-repo-ops/SKILL.md || exit 1
         exec ${romozinaGuard} ready
       '';
