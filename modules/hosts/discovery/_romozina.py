@@ -141,7 +141,7 @@ http {{
     map $request_method:$request_uri $chat {{
         default 0;
         ~^GET:/health$ 1;
-        ~^GET:/v1/(models|capabilities)$ 1;
+        ~^GET:/v1/(models|capabilities|toolsets)$ 1;
         ~^GET:/v1/responses/[A-Za-z0-9_-]+$ 1;
         ~^GET:/v1/runs/[A-Za-z0-9_-]+(/events)?$ 1;
         ~^POST:/v1/(responses|runs)$ 1;

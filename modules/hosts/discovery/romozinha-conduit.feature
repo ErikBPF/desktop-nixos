@@ -5,6 +5,11 @@ Feature: Romozinha chat from the registered phone
     Then it creates only an absent mobile secret and verifies it
     And a different existing credential is never overwritten
 
+  Scenario: Test the Responses API connection
+    Given the registered phone presents its mobile bearer
+    When Conduit requests capabilities and toolsets before model discovery
+    Then the proxy forwards the exact GET paths without accepting queries or writes
+
   Scenario: Exchange credentials only for approved chat requests
     Given a mobile bearer distinct from the Hermes server key
     When the mobile proxy receives a discovery, response or run request

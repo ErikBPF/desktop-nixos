@@ -100,7 +100,10 @@ A different existing token requires a separate authorized rotation.
 Preview the Discovery switch, check the Vault Agent and private gateway
 with `just verify-romozinha-conduit` before activating the reviewed SWAG pin, then validate Nginx. Verify an
 unregistered peer receives 403. From the registered phone verify model
-discovery and a streamed chat. A 401 indicates failed authentication.
+discovery and a streamed chat. Conduit tests the Responses API with authenticated
+GET requests to `/v1/capabilities` and `/v1/toolsets`. The latter exposes tool names.
+The verification recipe checks both paths and `/v1/models` with and without credentials.
+A 401 indicates failed authentication.
 The mobile gateway listens only on a Unix socket shared with SWAG. It has no TCP listener. It pairs the rendered device token with the running agent key
 at startup and refreshes on device rotation or successful agent start. No push routes are enabled.
 
