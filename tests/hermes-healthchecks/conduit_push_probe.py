@@ -41,8 +41,26 @@ def receive(request):
 
 
 sender.HTTP_TRANSPORT = httpx.MockTransport(receive)
-invalid_endpoints = ("https://other.invalid/", endpoint.replace("https:", "http:"), endpoint + "&extra=x",
-            endpoint.replace("/up", "/../up"), endpoint.replace("ntfy.", "name@ntfy."), endpoint + "\n")
+# Vary one component at a time so the remaining checks cannot mask a regression.
+host = "ntfy.homelab.pastelariadev.com"
+invalid_endpoints = (
+    endpoint.replace(host, "other.invalid"),
+    endpoint.replace(host, host + ".invalid"),
+    endpoint.replace(host, "name@" + host),
+    endpoint.replace(host, host + ":8443"),
+    endpoint.replace(host, host.replace(".", "x")),
+    endpoint.replace("https:", "http:"),
+    endpoint.replace("/up", "/../up"),
+    endpoint.replace("/up", "/xx"),
+    endpoint.replace("1234", "123"),
+    endpoint.replace("1234", "12345"),
+    endpoint.replace("1234", "123_"),
+    endpoint.split("?")[0],
+    endpoint.replace("?up=1", "?up=0"),
+    endpoint + "&extra=x",
+    endpoint + "#fragment",
+    endpoint + "\n",
+)
 for bad in invalid_endpoints:
     altered = dict(sub, endpoint=bad)
     result = ops.handle({"op": "subscribe", "sub": altered}, home)
