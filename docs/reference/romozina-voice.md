@@ -104,12 +104,37 @@ discovery and a streamed chat. Conduit tests the Responses API with authenticate
 GET requests to `/v1/capabilities` and `/v1/toolsets`. The latter exposes tool names.
 The verification recipe checks both paths and `/v1/models` with and without credentials.
 A 401 indicates failed authentication.
-The mobile gateway listens only on a Unix socket shared with SWAG. It has no TCP listener. It pairs the rendered device token with the running agent key
+The mobile gateway listens only on a Unix socket shared with SWAG. It has no TCP listener. It pairs the rendered device token with the two running API keys
 at startup and refreshes on device rotation or successful agent start.
+
+### Saved mobile conversations
+
+Discovery runs `hermes-conduit` with its own persistent `/opt/data` under
+`homelab/apps/hermes-conduit`. It shares the Qwen route, persona, read-only
+skills and restricted push publisher. Each container start generates a fresh
+internal API key in a root-only runtime directory. The phone keeps its existing
+token. The mobile container has no Discord or Telegram credentials, primary
+state directory or wiki mount.
+
+Chat, runs, response chains, push watches and history go exclusively to the
+mobile instance. A missing mobile upstream must fail closed. The app can
+create sessions and read its list, details and messages. The proxy denies
+rename, deletion and fork. No old conversations or push registrations are
+copied. Existing watches may still deliver from the primary profile. Start a
+new chat after rollout and re-register push on the phone. Use the Schedule
+screen for shared jobs. Tasks created through tools in mobile chat belong
+to the mobile profile and do not appear on that screen.
+
+Run `bash tests/hermes-healthchecks/conduit-history.sh` to check the
+evaluated container and exercise isolated databases offline. After preview
+and activation, run `just verify-romozinha-conduit` to check distinct live
+mounts and authenticated list requests before enabling history in SWAG.
+Do not log transcripts. Withdraw the outer routes first for rollback.
+Keep the private data directory intact.
 
 ### Conduit schedules
 
-The registered phone can list all Romozinha jobs, including disabled jobs and
+The Schedule screen still uses the primary gateway. The registered phone can list all primary Romozinha jobs, including disabled jobs and
 prompts from other sessions. It can create, edit, delete, pause, resume and
 run jobs. Scheduled prompts may use agent tools. Treat the device as an
 administrator of the entire Romozinha schedule. The token provides no

@@ -336,16 +336,23 @@ verify-romozinha-conduit:
     ssh -p 2222 "erik@$(just _host-ip discovery)" 'bash -se' <<'REMOTE'
     set -euo pipefail
     systemctl is-active --quiet docker-romozinha-conduit.service
+    systemctl is-active --quiet docker-hermes-conduit.service
+    sudo -n docker inspect --format '{{"{{"}}json .Mounts}}' hermes-agent hermes-conduit | jq -es '
+      map([.[] | select(.Destination == "/opt/data") | .Source]) as $homes |
+      ($homes | length) == 2 and all($homes[]; length == 1) and
+      $homes[0] != $homes[1] and ($homes[1][0] | endswith("/hermes-conduit")) and
+      all(.[1][]; .Destination == "/opt/data" or .RW == false)
+    ' >/dev/null
     check() {
       sudo -n docker exec -i swag curl -q --unix-socket /config/romozinha-socket/chat.sock --noproxy '*' -sS --max-time 15 --config - -o /dev/null -w '%{http_code}' "$url"
     }
     token=$(sudo -n cat /run/vault-agent/romozinha-conduit.token)
     [[ $token =~ ^[a-zA-Z0-9_-]{43}$ ]]
-    for endpoint in capabilities toolsets models; do
-      url=http://localhost/v1/$endpoint
+    for endpoint in v1/capabilities v1/toolsets v1/models api/sessions 'api/sessions?limit=200' 'api/jobs?include_disabled=true'; do
+      url=http://localhost/$endpoint
       test "$(check </dev/null)" = 401
       test "$(printf 'header = "Authorization: Bearer %s"\n' "$token" | check)" = 200
-      echo "Verified /v1/$endpoint"
+      echo "Verified /$endpoint"
     done
     echo 'Internal Conduit authorization passed.'
     REMOTE

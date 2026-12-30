@@ -23,7 +23,7 @@ def test_private_publisher_directory():
 def test_mobile_proxy_accepts_only_push_events_post():
     import re
     import runpy
-    config = runpy.run_path(str(HOST / "_romozina.py"))["render"]("T" * 43, "API_SERVER_KEY=" + "A" * 32)
+    config = runpy.run_path(str(HOST / "_romozina.py"))["render"]("T" * 43, "API_SERVER_KEY=" + "A" * 32, "API_SERVER_KEY=" + "M" * 32)
     rules = re.findall(r"~(\^\S+) 1;", config)
     endpoint = "/api/platforms/conduit/events"
     assert any(re.fullmatch(rule, "POST:" + endpoint) for rule in rules)

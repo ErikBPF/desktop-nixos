@@ -47,8 +47,77 @@ in {
       '';
       meta.platforms = ["x86_64-linux"];
     };
+    sharedReadOnly = [
+      "${speech}:/opt/speech:ro"
+      "${rtk}/bin/rtk:/usr/local/bin/rtk:ro"
+      "${skillRoot}/meta:/opt/skills-meta:ro"
+      "${skillRoot}/research:/opt/skills-research:ro"
+      "${skillRoot}/development:/opt/skills-development:ro"
+      # Native hermes plugin: pre_tool_call rewrites terminal commands to
+      # `rtk <cmd>` (output compressed before entering context). Read-only
+      # store mount into the plugin search dir (~/.hermes/plugins = /opt/data
+      # /plugins); enabled via settings.plugins.enabled below.
+      "${./hermes-plugins/rtk-rewrite}:/opt/data/plugins/rtk-rewrite:ro"
+      "${conduit}:/opt/data/plugins/conduit:ro"
+      "/run/romozinha-ntfy:/run/credentials/romozinha-ntfy:ro"
+    ];
   in {
-    imports = [inputs.hermes-flake.nixosModules.hermes-agent-oci ./_conduit.nix];
+    imports = [
+      inputs.hermes-flake.nixosModules.hermes-agent-oci
+      ./_conduit.nix
+      ({
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+        import "${inputs.hermes-flake}/nixos/oci.nix" {
+          inherit config lib pkgs;
+          optionName = "hermes-conduit";
+          defaultContainerName = "hermes-conduit";
+        })
+    ];
+
+    # A distinct Hermes home isolates sessions, response chains, tools and
+    # push watches. No primary dotenv, wiki mount or transport credentials.
+    services.hermes-conduit = {
+      inherit
+        (config.services.hermes-agent-oci)
+        image
+        backend
+        networks
+        openBindAddress
+        apiPort
+        openaiBaseUrl
+        memoryMax
+        settings
+        soulFile
+        ;
+      enable = true;
+      enableHealthcheck = true;
+      publishPorts = false;
+      hostDataDir = "/home/${username}/homelab/apps/hermes-conduit";
+      environmentFile = "/run/hermes-conduit/api.env";
+      extraVolumes = sharedReadOnly;
+      extraEnvironment = {
+        HERMES_WRITE_SAFE_ROOT = "/opt/data:/tmp/hermes_voice";
+        WEBHOOK_ENABLED = "false";
+      };
+    };
+
+    systemd.services.docker-hermes-conduit = {
+      after = ["vault-agent.service" "docker-hermes-agent.service"];
+      requires = ["vault-agent.service"];
+      # Recreate the model credential when the primary rotation guard restarts it.
+      partOf = ["docker-hermes-agent.service"];
+      startLimitIntervalSec = 0;
+      serviceConfig = {
+        RuntimeDirectory = "hermes-conduit";
+        RuntimeDirectoryMode = "0700";
+        ExecStartPre = "${romozinaGuard} mobile-env";
+        RestartSec = "10s";
+      };
+    };
 
     assertions = [
       {
@@ -98,27 +167,17 @@ in {
       # reaches the agent by name. Mandatory — litellm/swag/hermes all live here.
       networks = ["homelab-net"];
 
-      extraVolumes = [
-        "${speech}:/opt/speech:ro"
-        "${rtk}/bin/rtk:/usr/local/bin/rtk:ro"
-        "${skillRoot}/meta:/opt/skills-meta:ro"
-        "${skillRoot}/research:/opt/skills-research:ro"
-        "${skillRoot}/development:/opt/skills-development:ro"
-        # Native hermes plugin: pre_tool_call rewrites terminal commands to
-        # `rtk <cmd>` (output compressed before entering context). Read-only
-        # store mount into the plugin search dir (~/.hermes/plugins = /opt/data
-        # /plugins); enabled via settings.plugins.enabled below.
-        "${./hermes-plugins/rtk-rewrite}:/opt/data/plugins/rtk-rewrite:ro"
-        "${conduit}:/opt/data/plugins/conduit:ro"
-        "/run/romozinha-ntfy:/run/credentials/romozinha-ntfy:ro"
-        # Native LLM-wiki base: a clone of vault.git @ `hermes` branch (Karpathy
-        # AGENTS.md schema), bootstrapped declaratively by discovery-hermes-wiki
-        # (sops deploy key + clone oneshot + cron seed). The clone + key are NO
-        # longer manual host state. git ssh is scoped to this repo via
-        # core.sshCommand (set by the clone oneshot, points at /opt/wiki-key).
-        "/var/lib/hermes-wiki:/opt/wiki:rw"
-        "/run/vault-agent/hermes-wiki.key:/opt/wiki-key:ro"
-      ];
+      extraVolumes =
+        sharedReadOnly
+        ++ [
+          # Native LLM-wiki base: a clone of vault.git @ `hermes` branch (Karpathy
+          # AGENTS.md schema), bootstrapped declaratively by discovery-hermes-wiki
+          # (sops deploy key + clone oneshot + cron seed). The clone + key are NO
+          # longer manual host state. git ssh is scoped to this repo via
+          # core.sshCommand (set by the clone oneshot, points at /opt/wiki-key).
+          "/var/lib/hermes-wiki:/opt/wiki:rw"
+          "/run/vault-agent/hermes-wiki.key:/opt/wiki-key:ro"
+        ];
 
       extraEnvironment = {
         HERMES_WRITE_SAFE_ROOT = "/opt/data:/tmp/hermes_voice";
