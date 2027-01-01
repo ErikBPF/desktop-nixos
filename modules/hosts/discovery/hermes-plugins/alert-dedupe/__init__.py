@@ -11,6 +11,7 @@ is never broken or silenced by this plugin.
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 import json
 import logging
 import os
@@ -43,6 +44,8 @@ _SINCE = re.compile(r"· since (\d{4}-\d\d-\d\d \d\d:\d\d [A-Za-z]{2,5})")
 _SAFE = re.compile(r"[^A-Za-z0-9._:/-]+")
 
 # (session_id, turn_id) -> Verdict for the current turn. Bounded FIFO.
+_CURRENT = ContextVar("argus_incident", default=None)
+_ACTIVE_SINCE = None
 _PENDING: dict[tuple[str, str], "Verdict"] = {}
 _EMITTED: dict[tuple[str, str], str] = {}
 
@@ -114,13 +117,18 @@ def parse_instances(text: str) -> list[Instance]:
             return []
         host_match = _HOST.search(first)
         unit_match = _UNIT.search(body or first)
+        unit = unit_match.group(1) if unit_match else ""
+        # Keep container alerts from the same host and minute in distinct episodes.
+        if rule == "container-unhealthy" and host_match:
+            target = re.search(r"(?m)^" + re.escape(host_match.group(1)) + r"/([a-zA-Z0-9_.-]+): container reports unhealthy", body)
+            unit = target.group(1) if target else ""
         out.append(
             Instance(
                 host=host_match.group(1).strip() if host_match else "-",
                 severity=(severity_match.group(1).lower() if severity_match else "unknown"),
                 rule=rule,
                 since=starts[0],
-                unit=unit_match.group(1) if unit_match else "",
+                unit=unit,
                 resolved=("Previous condition:" in block) or ("\U0001F7E2" in block[:2]),
             )
         )
@@ -434,12 +442,22 @@ def _remember(key: tuple[str, str], verdict: Verdict) -> None:
 
 def pre_llm_call(*, session_id: str = "", turn_id: str = "", user_message: Any = "",
                  platform: str = "", **_kw: Any) -> Optional[str]:
+    global _ACTIVE_SINCE
+    _CURRENT.set(None)
     try:
         if _mode() == "off" or not isinstance(user_message, str):
             return None
         ledger = Ledger.load()
         verdict = classify(user_message, ledger, thread_id=_session_thread(session_id))
-        _remember((str(session_id), str(turn_id)), verdict)
+        key = (str(session_id), str(turn_id))
+        _remember(key, verdict)
+        _CURRENT.set(key)
+        for instance in verdict.instances:
+            if instance.family == "container-unhealthy|discovery|prowlarr":
+                if not instance.resolved:
+                    _ACTIVE_SINCE = instance.since
+                elif _ACTIVE_SINCE == instance.since:
+                    _ACTIVE_SINCE = None
         if verdict.kind == "none":
             return None
         if verdict.kind == "new":
@@ -479,6 +497,41 @@ def transform_llm_output(*, response_text: str = "", session_id: str = "",
         if key in _EMITTED:
             return None
         return None
+
+
+def pending_prowlarr(session, thread):
+    """Bind a proposal to the current single-target repeat and recheck it at click time."""
+    if not session or _session_thread(session) != thread:
+        return None
+    key = _CURRENT.get()
+    if not key or key[0] != session or not key[1]:
+        return None
+    verdict = _PENDING.get(key)
+    if not verdict or verdict.kind != "repeat" or len(verdict.instances) != 1:
+        return None
+    instance = verdict.instances[0]
+    if instance.family != "container-unhealthy|discovery|prowlarr" or instance.resolved:
+        return None
+
+    def active(*, reserve=False):
+        ledger = Ledger.load()
+        episode = ledger.find(instance.family, instance.since)
+        if (_ACTIVE_SINCE != instance.since or not episode or episode.get("thread_id") != thread
+                or episode.get("resolved")):
+            return False
+        if reserve:
+            if episode.get("offered"):
+                return False
+            episode["offered"] = True
+            ledger._save()
+            saved = Ledger.load().find(instance.family, instance.since)
+            return bool(saved and saved.get("offered"))
+        return True
+
+    return active
+
+
+pre_llm_call.pending_prowlarr = pending_prowlarr
 
 
 def register(ctx: Any) -> None:

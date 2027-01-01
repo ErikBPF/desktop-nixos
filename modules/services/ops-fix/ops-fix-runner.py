@@ -3,15 +3,18 @@
 
 Listens on a Unix socket, accepts one JSON request per connection, and executes
 only the actions and targets in the allowlist file. No shell, no free-form
-commands, no network. Root-only socket, rate-limited per target, append-only
-audit log.
+commands, no network. The trusted Argus adapter authenticates Discord clicks.
+Only that adapter receives the ticket and the private socket mount.
 """
 from __future__ import annotations
 
 import json
 import os
 import pathlib
+import re
+import secrets
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -21,6 +24,9 @@ DOCKER = os.environ.get("OPS_FIX_DOCKER", "docker")
 ALLOWLIST = os.environ.get("OPS_FIX_ALLOWLIST", "/etc/ops-fix/allowlist.json")
 STATE_DIR = pathlib.Path(os.environ.get("OPS_FIX_STATE", "/var/lib/ops-fix"))
 MIN_INTERVAL = int(os.environ.get("OPS_FIX_MIN_INTERVAL", "1800"))
+APPROVER = os.environ.get("OPS_FIX_APPROVER_ID", "")
+# The server is serial. Restarting it deliberately invalidates every pending ticket.
+PENDING: dict[str, tuple[str, str, float]] = {}
 VERIFY_SECONDS = int(os.environ.get("OPS_FIX_VERIFY_SECONDS", "60"))
 
 
@@ -34,12 +40,10 @@ def load_allowlist(path: str = ALLOWLIST) -> dict:
 
 
 def validate(action: str, target: str, allowlist: dict) -> str | None:
-    if action == "status":
-        return None
-    if action != "restart_container":
-        return f"action {action!r} is not allowed"
+    if action not in ("status", "propose", "approve", "refuse", "diagnose"):
+        return "action not allowed"
     if target not in allowlist["containers"]:
-        return f"target {target!r} is not allowlisted"
+        return "target not allowlisted"
     return None
 
 
@@ -49,9 +53,12 @@ def _state_path() -> pathlib.Path:
 
 def read_state() -> dict:
     try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except Exception:
+        state = json.loads(_state_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {"last_action": {}}
+    if not isinstance(state.get("last_action"), dict):
+        raise ValueError("invalid cooldown state")
+    return state
 
 
 def rate_limited(target: str, now: float | None = None, state: dict | None = None) -> bool:
@@ -63,22 +70,29 @@ def rate_limited(target: str, now: float | None = None, state: dict | None = Non
     return (now - float(entry)) < MIN_INTERVAL
 
 
-def record_action(target: str, detail: str, now: float | None = None) -> None:
-    now = time.time() if now is None else now
+def reserve_restart(target: str) -> None:
+    now = time.time()
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     state = read_state()
     state.setdefault("last_action", {})[target] = now
     tmp = _state_path().with_suffix(".tmp")
     tmp.write_text(json.dumps(state), encoding="utf-8")
     os.replace(tmp, _state_path())
+
+
+def audit(target: str, thread: str, action: str, result: str) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    event = {"ts": time.time(), "target": target, "thread": thread, "action": action, "result": result}
+    if action != "propose":
+        event["actor"] = APPROVER
     with (STATE_DIR / "audit.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"ts": now, "target": target, "detail": detail}) + "\n")
+        handle.write(json.dumps(event) + "\n")
 
 
 def _run(argv: list[str], timeout: int = 30) -> str:
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or proc.stdout or "command failed").strip()[:400])
+        raise RuntimeError("docker command failed")
     return proc.stdout.strip()
 
 
@@ -91,49 +105,113 @@ def container_status(target: str) -> str:
 
 def restart_container(target: str) -> str:
     _run([DOCKER, "restart", target], timeout=90)
-    deadline = time.time() + VERIFY_SECONDS
+    deadline = time.monotonic() + VERIFY_SECONDS
     status = ""
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         try:
             status = container_status(target)
         except Exception:
             status = "inspect-failed"
-        if status.startswith("running") and ("healthy" in status or status.strip() == "running"):
+        if status in ("running", "running healthy"):
             return status
         time.sleep(2)
-    return status or "unknown"
+    raise RuntimeError("restart health check failed")
 
 
 def handle(request: dict, allowlist: dict) -> dict:
-    action = str(request.get("action") or "")
-    target = str(request.get("target") or "")
+    if not all(isinstance(value, str) for value in request.values()):
+        return {"ok": False, "error": "invalid request"}
+    action = request.get("action", "")
+    target = request.get("target", "")
     error = validate(action, target, allowlist)
     if error:
-        return {"ok": False, "error": error, "action": action, "target": target}
+        return {"ok": False, "error": error}
+    base = {"action": action, "target": target}
+    thread = request.get("thread", "")
     try:
         if action == "status":
-            return {"ok": True, "action": action, "target": target,
-                    "detail": container_status(target)}
-        if target not in allowlist["containers"]:
-            return {"ok": False, "error": "target not allowlisted", "action": action, "target": target}
-        if rate_limited(target):
-            return {"ok": False, "error": "rate limited", "action": action, "target": target}
-        detail = restart_container(target)
-        record_action(target, detail)
-        return {"ok": True, "action": action, "target": target, "detail": detail}
-    except Exception as exc:  # never leak a traceback to the caller
-        return {"ok": False, "error": str(exc)[:400], "action": action, "target": target}
+            if request != base:
+                return {"ok": False, "error": "invalid status request"}
+            return dict(base, ok=True, detail=container_status(target))
+
+        if not re.fullmatch(r"[0-9]{17,20}", thread) or not re.fullmatch(r"[0-9]{17,20}", APPROVER):
+            return {"ok": False, "error": "invalid thread or approver"}
+        pending = PENDING.get(target)
+        now = time.monotonic()
+        if pending and now >= pending[2]:
+            del PENDING[target]
+            audit(target, pending[0], "propose", "expired")
+            pending = None
+        if action == "propose":
+            if request != dict(base, thread=thread):
+                return {"ok": False, "error": "invalid proposal"}
+            if pending:
+                return {"ok": False, "error": "already pending"}
+            if rate_limited(target):
+                return {"ok": False, "error": "rate limited"}
+            ticket = secrets.token_urlsafe(24)
+            audit(target, thread, action, "pending")
+            PENDING[target] = (thread, ticket, now + 300)
+            return dict(base, ok=True, ticket=ticket)
+
+        if not pending or request != dict(base, thread=pending[0], ticket=pending[1], actor=APPROVER):
+            return {"ok": False, "error": "invalid or expired decision"}
+        del PENDING[target]
+        if action == "refuse":
+            audit(target, thread, action, "refused")
+            return dict(base, ok=True, detail="refused")
+        if action == "approve":
+            if rate_limited(target):
+                audit(target, thread, action, "rate limited")
+                return {"ok": False, "error": "rate limited"}
+            # A delayed click must not restart a recovered or unverifiable service.
+            try:
+                status = container_status(target)
+            except Exception:
+                status = None
+            if status != "running unhealthy":
+                audit(target, thread, action, "unhealthy state not confirmed")
+                return {"ok": False, "error": "unhealthy state not confirmed"}
+            # Charge before restart, including failed attempts and lost replies.
+            reserve_restart(target)
+        audit(target, thread, action, "started")
+        try:
+            detail = restart_container(target) if action == "approve" else container_status(target)
+        except Exception:
+            audit(target, thread, action, "failed")
+            raise
+        audit(target, thread, action, "completed")
+        return dict(base, ok=True, detail=detail)
+    except Exception:
+        return dict(base, ok=False, error="operation failed")
+
+
+def argus_peer(conn: socket.socket) -> bool:
+    # Other Hermes containers share this UID. Only the private Argus PID namespace qualifies.
+    try:
+        creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+        pid, uid, _ = struct.unpack("iII", creds)
+        if pid <= 0 or uid != 10000:
+            return False
+        init = _run([DOCKER, "inspect", "--type", "container", "-f",
+                     "{{if .State.Running}}{{.State.Pid}}{{end}}", "hermes-argus"], timeout=3)
+        if not re.fullmatch(r"[1-9][0-9]*", init):
+            return False
+        namespace = f"/proc/{init}/ns/pid"
+        return (os.path.samefile(f"/proc/{pid}/ns/pid", namespace)
+                and not os.path.samefile(namespace, "/proc/self/ns/pid"))
+    except (OSError, RuntimeError, ValueError, struct.error, subprocess.SubprocessError):
+        return False
 
 
 def serve(socket_path: str = SOCKET) -> None:
-    allowlist = load_allowlist()
     path = pathlib.Path(socket_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         path.unlink()
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(path))
-    os.chmod(path, 0o600)
+    os.chmod(path, 0o660)
     server.listen(4)
     while True:
         conn, _ = server.accept()
@@ -146,11 +224,17 @@ def serve(socket_path: str = SOCKET) -> None:
                     if not chunk:
                         break
                     raw += chunk
-                request = json.loads(raw.split(b"\n", 1)[0] or b"{}")
-                response = handle(request if isinstance(request, dict) else {}, allowlist)
-            except Exception as exc:
-                response = {"ok": False, "error": f"bad request: {exc}"[:200]}
-            conn.sendall((json.dumps(response) + "\n").encode("utf-8"))
+                if not argus_peer(conn):
+                    response = {"ok": False, "error": "untrusted peer"}
+                else:
+                    request = json.loads(raw.split(b"\n", 1)[0] or b"{}")
+                    response = handle(request if isinstance(request, dict) else {}, load_allowlist())
+            except Exception:
+                response = {"ok": False, "error": "bad request or unavailable policy"}
+            try:
+                conn.sendall((json.dumps(response) + "\n").encode("utf-8"))
+            except OSError:
+                pass  # The caller may disconnect during Docker verification.
 
 
 if __name__ == "__main__":

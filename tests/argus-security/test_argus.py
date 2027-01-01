@@ -166,7 +166,7 @@ class ArgusSecurityContract(unittest.TestCase):
 
         self.assertIn('"${./hermes-plugins/ops-fix}:/opt/data/plugins/ops-fix:ro"', argus)
         self.assertIn('"/run/ops-fix:/run/ops-fix:ro"', argus)
-        self.assertIn('OPS_FIX_MODE = "execute";', argus)
+        self.assertIn('OPS_FIX_MODE = "approval";', argus)
         self.assertIn(
             'plugins.enabled = ["alert-dedupe" "ops-fix" "toolcall-leak-guard"];',
             argus,

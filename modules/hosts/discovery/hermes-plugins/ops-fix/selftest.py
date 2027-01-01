@@ -112,6 +112,17 @@ def test_off_mode_and_registration():
     assert "allowlist" in captured["description"].lower()
 
 
+def test_no_model_restart_or_decision():
+    mod = load()
+    calls = []
+    mod.request = lambda payload: calls.append(payload) or {"ok": True}
+    os.environ["OPS_FIX_MODE"] = "approval"
+    for action in ("restart_container", "approve", "refuse", "diagnose", "propose"):
+        result = json.loads(mod.handler({"action": action, "target": "prowlarr", "actor": "owner"}))
+        assert result["ok"] is False, result
+    assert calls == []
+
+
 def main():
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

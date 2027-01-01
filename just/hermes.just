@@ -360,3 +360,7 @@ verify-romozinha-conduit:
 # Use only the publisher field of the private ntfy handoff. Never send subscriber credentials.
 seed-romozinha-ntfy handoff:
     @python3 -I scripts/seed-romozinha-conduit.py {{quote(handoff)}} --publisher
+
+# Create only the Argus incident publisher password after separate operator approval.
+seed-argus-ntfy handoff:
+    @python3 -I scripts/seed-romozinha-conduit.py {{quote(handoff)}} --argus
