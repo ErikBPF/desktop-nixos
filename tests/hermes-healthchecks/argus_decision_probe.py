@@ -91,7 +91,29 @@ async def main():
                 await view.approve.callback(untrusted)
                 untrusted.response.send_message.assert_awaited_once()
                 assert not view.consumed
-            await asyncio.gather(*(getattr(view, choice).callback(interaction()) for _ in range(2)))
+            rejected = interaction()
+            rejected.response.edit_message.side_effect = OSError("synthetic Discord rejection")
+            with patch.object(fix, "request") as submit:
+                await getattr(view, choice).callback(rejected)
+                assert not view.consumed and not view.is_finished()
+                submit.assert_not_called()
+            admitted = interaction()
+            entered, release = asyncio.Event(), asyncio.Event()
+
+            async def slow_ack(**kwargs):
+                entered.set()
+                await release.wait()
+
+            admitted.response.edit_message.side_effect = slow_ack
+            task = asyncio.create_task(getattr(view, choice).callback(admitted))
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            duplicate = interaction()
+            await view.approve.callback(duplicate)
+            duplicate.response.send_message.assert_awaited_once()
+            release.set()
+            await task
+            assert view.is_finished()
+            await view.approve.callback(interaction())
             assert not json.loads(await asyncio.to_thread(fix.handler, tool))["ok"]
             assert view.consumed and runner.restart_container.call_count == int(choice == "approve")
             assert runner.container_status.call_count == number - 2

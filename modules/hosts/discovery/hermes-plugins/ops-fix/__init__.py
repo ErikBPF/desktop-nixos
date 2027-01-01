@@ -109,6 +109,7 @@ def decision_view(thread, ticket, active):
     class Decision(discord.ui.View):
         message = None
         consumed = False
+        acknowledging = False
 
         def __init__(self):
             super().__init__(timeout=300)
@@ -121,13 +122,20 @@ def decision_view(thread, ticket, active):
         async def decide(self, interaction, action):
             if (interaction.user.bot or interaction.user.id != OWNER or interaction.guild_id != GUILD
                     or interaction.channel_id != thread or not self.message
-                    or interaction.message.id != self.message.id or self.consumed
+                    or interaction.message.id != self.message.id or self.consumed or self.acknowledging
                     or time.monotonic() >= self.deadline):
                 await interaction.response.send_message("Unavailable or unauthorized.", ephemeral=True)
                 return
+            self.acknowledging = True
+            try:
+                await interaction.response.edit_message(content=f"Prowlarr · {action} requested.", view=None)
+            except Exception:
+                logger.warning("Discord acknowledgement failed. No runner decision submitted.")
+                return
+            finally:
+                self.acknowledging = False
             self.consumed = True
             self.stop()
-            await interaction.response.edit_message(content=f"Prowlarr · {action} requested.", view=None)
             try:
                 if action == "approve" and not active():
                     result = "Incident no longer confirmed active. No restart."
