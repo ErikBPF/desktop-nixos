@@ -168,14 +168,14 @@ def decision_view(thread, ticket, active):
 async def post_decision(client, thread, active):
     channel = client.get_channel(thread) or await client.fetch_channel(thread)
     if (channel.guild.id != GUILD or channel.parent_id != INCIDENTS or channel.archived
-            or not active(reserve=True)):
+            or not active(available=True)):
         raise ValueError("not an active incident thread")
     pending = await asyncio.to_thread(request, {
         "action": "propose", "target": "prowlarr", "thread": str(thread),
     }, 8)
     if not pending.get("ok"):
         return {"ok": False, "error": "Proposal unavailable or already pending."}
-    if not active():
+    if not active(available=True):
         return {"ok": False, "error": "Incident no longer active."}
     view = decision_view(thread, pending["ticket"], active)
     view.message = await channel.send(
@@ -183,6 +183,12 @@ async def post_decision(client, thread, active):
         "Expires in five minutes. Diagnose checks status without restarting.",
         view=view,
     )
+    # The runner holds the temporary reservation. Only a delivered message
+    # should suppress subsequent repeats of this episode.
+    if not active(delivered=True):
+        view.stop()
+        await view.message.edit(content="Decision withdrawn. No action taken.", view=None)
+        return {"ok": False, "error": "Decision withdrawn."}
     try:
         await asyncio.to_thread(notify, thread, view.message.id)
         sent = True

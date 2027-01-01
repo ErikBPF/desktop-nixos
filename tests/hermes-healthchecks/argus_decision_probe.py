@@ -81,6 +81,8 @@ async def main():
             assert ledger.pending_prowlarr("phone", str(THREAD)) is None, "wrong container"
             ledger.pre_llm_call(session_id="phone", turn_id=str(number), user_message=alert)
             assert ledger.pending_prowlarr("other", str(THREAD)) is None
+            with patch.object(fix, "request", return_value={"ok": False, "error": "already pending"}):
+                assert not json.loads(await asyncio.to_thread(fix.handler, tool))["ok"]
             result = json.loads(await asyncio.to_thread(fix.handler, tool))
             assert result == {"ok": True, "pending": True, "ntfy_sent": False}, result
             view = chan.send.call_args.kwargs["view"]
@@ -100,7 +102,10 @@ async def main():
         ledger.pre_llm_call(session_id="phone", turn_id="repeat", user_message=ALERT)
         active = ledger.pending_prowlarr("phone", str(THREAD))
         assert active and active()
-        ledger.pre_llm_call(session_id="phone", turn_id="recovery", user_message=ALERT.replace("🔴", "🟢"))
+        ledger.pre_llm_call(session_id="phone", turn_id="late", user_message=ALERT.replace("09:09", "09:02"))
+        assert active(), "delayed alert displaced the current decision"
+        recovered = ALERT.replace("🔴", "🟢").replace("discovery/", "Previous condition: discovery/")
+        ledger.pre_llm_call(session_id="phone", turn_id="recovery", user_message=recovered)
         assert not active(), "observed recovery must invalidate the outstanding view"
         assert ledger.pending_prowlarr("phone", str(THREAD)) is None
     clear_session_vars(session)

@@ -45,6 +45,7 @@ _SAFE = re.compile(r"[^A-Za-z0-9._:/-]+")
 
 # (session_id, turn_id) -> Verdict for the current turn. Bounded FIFO.
 _CURRENT = ContextVar("argus_incident", default=None)
+_LATEST_SINCE = ""
 _ACTIVE_SINCE = None
 _PENDING: dict[tuple[str, str], "Verdict"] = {}
 _EMITTED: dict[tuple[str, str], str] = {}
@@ -120,7 +121,7 @@ def parse_instances(text: str) -> list[Instance]:
         unit = unit_match.group(1) if unit_match else ""
         # Keep container alerts from the same host and minute in distinct episodes.
         if rule == "container-unhealthy" and host_match:
-            target = re.search(r"(?m)^" + re.escape(host_match.group(1)) + r"/([a-zA-Z0-9_.-]+): container reports unhealthy", body)
+            target = re.search(r"(?m)^(?:Previous condition: )?" + re.escape(host_match.group(1)) + r"/([a-zA-Z0-9_.-]+): container reports unhealthy", body)
             unit = target.group(1) if target else ""
         out.append(
             Instance(
@@ -442,7 +443,7 @@ def _remember(key: tuple[str, str], verdict: Verdict) -> None:
 
 def pre_llm_call(*, session_id: str = "", turn_id: str = "", user_message: Any = "",
                  platform: str = "", **_kw: Any) -> Optional[str]:
-    global _ACTIVE_SINCE
+    global _LATEST_SINCE, _ACTIVE_SINCE
     _CURRENT.set(None)
     try:
         if _mode() == "off" or not isinstance(user_message, str):
@@ -452,12 +453,20 @@ def pre_llm_call(*, session_id: str = "", turn_id: str = "", user_message: Any =
         key = (str(session_id), str(turn_id))
         _remember(key, verdict)
         _CURRENT.set(key)
+        # Grafana renders a fixed-width UTC minute. A recovery closes that
+        # minute permanently, even when a delayed firing arrives afterwards.
+        family = "container-unhealthy|discovery|prowlarr"
         for instance in verdict.instances:
-            if instance.family == "container-unhealthy|discovery|prowlarr":
-                if not instance.resolved:
-                    _ACTIVE_SINCE = instance.since
-                elif _ACTIVE_SINCE == instance.since:
-                    _ACTIVE_SINCE = None
+            if instance.family != family or not instance.since.endswith(" UTC"):
+                continue
+            previous = max(ledger.episodes(family), key=lambda ep: ep["since"], default=None)
+            if previous and previous["since"] > _LATEST_SINCE:
+                _LATEST_SINCE = previous["since"]
+                _ACTIVE_SINCE = None if previous.get("resolved") else _LATEST_SINCE
+            if instance.since > _LATEST_SINCE:
+                _LATEST_SINCE = _ACTIVE_SINCE = instance.since
+            if instance.resolved and instance.since == _LATEST_SINCE:
+                _ACTIVE_SINCE = None
         if verdict.kind == "none":
             return None
         if verdict.kind == "new":
@@ -513,15 +522,15 @@ def pending_prowlarr(session, thread):
     if instance.family != "container-unhealthy|discovery|prowlarr" or instance.resolved:
         return None
 
-    def active(*, reserve=False):
+    def active(*, available=False, delivered=False):
         ledger = Ledger.load()
         episode = ledger.find(instance.family, instance.since)
         if (_ACTIVE_SINCE != instance.since or not episode or episode.get("thread_id") != thread
                 or episode.get("resolved")):
             return False
-        if reserve:
-            if episode.get("offered"):
-                return False
+        if available and episode.get("offered"):
+            return False
+        if delivered:
             episode["offered"] = True
             ledger._save()
             saved = Ledger.load().find(instance.family, instance.since)
