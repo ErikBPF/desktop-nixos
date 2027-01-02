@@ -70,7 +70,7 @@ in {
       siteName = "home-discovery";
     };
 
-    # Argus may restart only these containers, once per 30 minutes, through the
+    # With owner approval Argus may restart only these containers, once per 30 minutes, through the
     # ops-fix runner. Everything else stays recommend-only.
     services.opsFix = {
       enable = true;

@@ -33,6 +33,12 @@
         serviceConfig = {
           Type = "simple";
           User = "root";
+          # Only Argus mounts this directory. Keep the bind intact across runner restarts.
+          Group = "hermes";
+          UMask = "0077";
+          StateDirectoryMode = "0700";
+          RuntimeDirectoryMode = "0710";
+          RuntimeDirectoryPreserve = "yes";
           StateDirectory = "ops-fix";
           RuntimeDirectory = "ops-fix";
           Restart = "on-failure";
@@ -40,6 +46,7 @@
           ExecStart = "${pkgs.python3}/bin/python3 ${./ops-fix/ops-fix-runner.py}";
         };
         environment = {
+          OPS_FIX_APPROVER_ID = "319270715129856010";
           OPS_FIX_SOCKET = "/run/ops-fix/ops.sock";
           OPS_FIX_ALLOWLIST = "/etc/ops-fix/allowlist.json";
           OPS_FIX_STATE = "/var/lib/ops-fix";

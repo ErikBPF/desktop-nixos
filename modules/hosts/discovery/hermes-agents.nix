@@ -204,6 +204,8 @@ in {
         };
     };
 
+    systemd.tmpfiles.rules = ["d /run/argus-ntfy 0710 root hermes -"];
+
     services.hermes-agent-oci-argus = {
       enable = true;
       enableHealthcheck = true;
@@ -237,6 +239,7 @@ in {
         # limit and audit; this mount only exposes the socket path.
         "${./hermes-plugins/ops-fix}:/opt/data/plugins/ops-fix:ro"
         "/run/ops-fix:/run/ops-fix:ro"
+        "/run/argus-ntfy:/run/credentials/argus-ntfy:ro"
       ];
       extraEnvironment = {
         # N0 channel scoping. Deliberately NO DISCORD_ALLOWED_USERS: with a
@@ -254,7 +257,7 @@ in {
         ALERT_DEDUPE_MODE = "annotate";
         ALERT_DEDUPE_LEDGER = "/opt/data/state/alert-dedupe/ledger.json";
         OPS_FIX_SOCKET = "/run/ops-fix/ops.sock";
-        OPS_FIX_MODE = "execute";
+        OPS_FIX_MODE = "approval";
       };
       settings = lib.recursiveUpdate commonSettings {
         # Cleytin answers alerts on the Codex subscription route. Auxiliary
@@ -332,7 +335,8 @@ in {
     };
 
     systemd.services.docker-hermes-argus = {
-      after = ["vault-agent.service"];
+      wants = ["ops-fix-runner.service"];
+      after = ["vault-agent.service" "ops-fix-runner.service"];
       requires = ["vault-agent.service"];
       # The first render can lag the agent start while OpenBao is unsealing.
       # Retry without the default 5-in-10s start limit.

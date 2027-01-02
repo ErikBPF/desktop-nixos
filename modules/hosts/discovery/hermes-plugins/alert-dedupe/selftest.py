@@ -345,6 +345,15 @@ def test_no_network_or_subprocess_imports():
         assert banned not in src, banned
 
 
+def test_prefixed_container_recovery():
+    mod = load_plugin()
+    current = """🔴 warning · **discovery**
+discovery/prowlarr: container reports unhealthy for >5 min · since 2026-10-26 09:09 UTC
+[Rule](https://example.org/alerting/grafana/container-unhealthy/view)"""
+    recovery = current.replace("🔴", "🟢").replace("discovery/", "Previous condition: discovery/")
+    assert mod.parse_instances(recovery)[0].family == "container-unhealthy|discovery|prowlarr"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in tests:

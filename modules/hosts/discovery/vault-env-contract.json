@@ -258,5 +258,5 @@
     "user": "root"
   },
   "source": "modules/hosts/discovery/_vault-agent.nix",
-  "source_sha256": "05776ee4cf70189b9ecbe98dfa52f9a1917a42a4221faf1167c50d73dbb8231d"
+  "source_sha256": "253355cad13770f0a89998f996613aef88e496471bfcebec3c81dac8b35b25ff"
 }

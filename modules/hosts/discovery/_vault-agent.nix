@@ -170,6 +170,15 @@ in {
           }
         }
         template {
+          contents = "{{ with secret \"secret/data/home/argus-ntfy\" }}{{ .Data.data.ARGUS_NTFY_PASSWORD }}{{ end }}"
+          destination = "/run/argus-ntfy/password"
+          perms = "0400"
+          backup = false
+          exec {
+            command = ["${pkgs.coreutils}/bin/chown", "hermes:hermes", "/run/argus-ntfy/password"]
+          }
+        }
+        template {
           contents = "${hermesEnv "DAEDALUS_ENV"}"
           destination = "/run/vault-agent/hermes-daedalus.env"
           perms = "0400"

@@ -24,7 +24,7 @@ def test_conduit_seed(tmp_path):
     ssh.write_text('''#!/usr/bin/env python3
 import json, os, pathlib, shlex, sys
 assert "synthetic-operator" not in str(sys.argv) and "X" * 43 not in str(sys.argv)
-name = "romozinha-ntfy" if os.environ.get("PUBLISHER") else "romozinha-conduit"
+name = "argus-ntfy" if os.environ.get("ARGUS") else "romozinha-ntfy" if os.environ.get("PUBLISHER") else "romozinha-conduit"
 assert "127.0.0.1:8200/v1/secret/data/home/" + name in sys.argv[-1]
 config = [shlex.split(line) for line in sys.stdin]
 assert ["header", "=", "X-Vault-Token: synthetic-operator"] in config
@@ -84,3 +84,10 @@ else:
     seed(False)
     seed(True, "--publisher", PUBLISHER="1")
     assert json.loads(db.read_text()) == {"NTFY_PUBLISHER_PASSWORD": "Y" * 43}
+
+    db.unlink()
+    seed(False, "--argus", ARGUS="1")
+    handoff.write_text(json.dumps({"ARGUS_NTFY_PASSWORD": "X" * 43}))
+    seed(False)
+    seed(True, "--argus", ARGUS="1")
+    assert json.loads(db.read_text()) == {"ARGUS_NTFY_PASSWORD": "X" * 43}

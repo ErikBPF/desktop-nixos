@@ -1,4 +1,4 @@
-"""Create one mobile token in Discovery OpenBao. Never rotate or print credentials."""
+"""Create one scoped runtime credential in Discovery OpenBao. Never rotate or print credentials."""
 import ipaddress
 import json
 import os
@@ -13,14 +13,14 @@ SUBSCRIBER = "NTFY_SUBSCRIBER_PASSWORD"
 HOME = "http://127.0.0.1:8200/v1/secret/data/home/"
 
 
-def read_handoff(path, publisher):
+def read_handoff(path, publisher, argus=False):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
                 or info.st_uid != os.getuid() or info.st_size > 4096):
             raise ValueError
         pairs = json.load(stream, object_pairs_hook=list)
-    fields = {PUBLISHER, SUBSCRIBER} if publisher else {FIELD}
+    fields = {"ARGUS_NTFY_PASSWORD"} if argus else {PUBLISHER, SUBSCRIBER} if publisher else {FIELD}
     if len(pairs) != len(fields) or not all(isinstance(pair, tuple) for pair in pairs):
         raise ValueError
     data = dict(pairs)
@@ -28,13 +28,13 @@ def read_handoff(path, publisher):
         raise ValueError
     if not all(re.fullmatch(r"[A-Za-z0-9_-]{43}", value) for value in data.values()):
         raise ValueError
-    key = PUBLISHER if publisher else FIELD
+    key = "ARGUS_NTFY_PASSWORD" if argus else PUBLISHER if publisher else FIELD
     return {key: data[key]}
 
 
-def seed(path, publisher):
-    expected = read_handoff(path, publisher)
-    url = HOME + ("romozinha-ntfy" if publisher else "romozinha-conduit")
+def seed(path, publisher, argus=False):
+    expected = read_handoff(path, publisher, argus)
+    url = HOME + ("argus-ntfy" if argus else "romozinha-ntfy" if publisher else "romozinha-conduit")
     with open("fleet.json") as fleet:
         host = ipaddress.ip_address(json.load(fleet)["hosts"]["discovery"]["ip"])
     operator = subprocess.check_output(
@@ -68,9 +68,9 @@ def seed(path, publisher):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[2:] not in ([], ["--publisher"]):
+        if sys.argv[2:] not in ([], ["--publisher"], ["--argus"]):
             raise ValueError
-        seed(sys.argv[1], bool(sys.argv[2:]))
+        seed(sys.argv[1], sys.argv[2:] == ["--publisher"], sys.argv[2:] == ["--argus"])
     except Exception:
-        sys.exit("Conduit seed failed. Check the handoff, operator access and existing KV version.")
-    print("Conduit token verified in OpenBao.")
+        sys.exit("Runtime seed failed. Check the handoff, operator access and existing KV version.")
+    print("Runtime credential verified in OpenBao.")
